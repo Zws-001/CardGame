@@ -1,2 +1,13 @@
 # slay-the-homework
-è¿™æ˜¯ä¸€ä¸ªå­˜å‚¨åŒæµå¤§å­¦2025çº§ç¨‹åºè®¾è®¡èŒƒå¼è¯¾ç¨‹æœŸæœ«å¤§ä½œä¸šé€‰é¢˜â€œslay the webâ€å„ä¸ªç‰ˆæœ¬ä»£ç çš„ä»“åº“
+ÕâÊÇÒ»¸ö´æ´¢Í¬¼Ã´óÑ§2025¼¶³ÌĞòÉè¼Æ·¶Ê½¿Î³ÌÆÚÄ©´ó×÷ÒµÑ¡Ìâ¡°slay the web¡±¸÷¸ö°æ±¾´úÂëµÄ²Ö¿â
+# CardGame
+
+A C++ card game project.
+
+## Development Environment
+
+- C++
+- Visual Studio 2026
+- CMake
+- Cocos2d-x
+- Git

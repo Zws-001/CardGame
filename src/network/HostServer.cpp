@@ -73,7 +73,7 @@ void HostServer::stop()
 		// TcpSession::close() 会投递关闭操作。
 		// 会话稍后在各自的关闭回调中从连接表移除。
 		for (const auto& entry : self->sessions_) {
-			entry.second->close();
+			entry.second->closeAfterWrites();
 		}
 		});
 }
@@ -132,4 +132,20 @@ void HostServer::addSession(asio::ip::tcp::socket socket)
 	if (onConnect_) {
 		onConnect_(id);
 	}
+}
+
+void HostServer::closePeer(SessionId id, bool drainWrites)
+{
+    auto self = shared_from_this();
+    asio::post(acceptor_.get_executor(), [self, id, drainWrites] {
+        const auto it = self->sessions_.find(id);
+        if (it == self->sessions_.end()) {
+            return;
+        }
+        if (drainWrites) {
+            it->second->closeAfterWrites();
+        } else {
+            it->second->close();
+        }
+    });
 }

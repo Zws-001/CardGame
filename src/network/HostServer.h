@@ -31,6 +31,7 @@ public:
 
 	// 停止接受连接，并请求现有会话关闭。
 	void stop();
+    void closePeer(SessionId id, bool drainWrites);
 
 private:
 	void acceptNext();

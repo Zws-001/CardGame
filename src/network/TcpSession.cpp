@@ -35,10 +35,14 @@ void TcpSession::enqueueWrite(std::string payload)
 
 	asio::post(socket_.get_executor(),
 		[self, frame = std::move(frame)]() mutable {
-			if (self->closed_) {
+			if (self->closed_ || self->draining_) {
 				return;
 			}
 
+            if (self->writeQueue_.size() >= 64) {
+                self->closeImpl(asio::error::no_buffer_space);
+                return;
+            }
 			const bool wasEmpty = self->writeQueue_.empty();
 			self->writeQueue_.push_back(std::move(frame));
 
@@ -124,9 +128,11 @@ void TcpSession::writeNext()
 				return;
 			}
 
-			if (!self->writeQueue_.empty()) {
-				self->writeNext();
-			}
+            if (!self->writeQueue_.empty()) {
+                self->writeNext();
+            } else if (self->draining_) {
+                self->finishWrites();
+            }
 		});
 }
 
@@ -138,10 +144,42 @@ void TcpSession::closeImpl(asio::error_code reason)
 
 	closed_ = true;
 	asio::error_code ignored;
+    drainTimer_.cancel(ignored);
 	socket_.close(ignored);
 
 	// 正在发送的帧仍由异步写操作使用，留到写回调里释放。
 	if (onClose_) {
 		onClose_(reason);
 	}
+}
+
+void TcpSession::closeAfterWrites()
+{
+    auto self = shared_from_this();
+    asio::post(socket_.get_executor(), [self] {
+        if (self->closed_ || self->draining_) {
+            return;
+        }
+        self->draining_ = true;
+        self->drainTimer_.expires_after(std::chrono::seconds(2));
+        self->drainTimer_.async_wait([self](const asio::error_code& error) {
+            if (!error) {
+                self->closeImpl(asio::error::timed_out);
+            }
+        });
+        if (self->writeQueue_.empty()) {
+            self->finishWrites();
+        }
+    });
+}
+
+void TcpSession::finishWrites()
+{
+    // Send FIN after queued writes, but keep reading until the peer closes
+    // or the deadline expires. Closing a Windows socket immediately can reset it.
+    asio::error_code error;
+    socket_.shutdown(asio::ip::tcp::socket::shutdown_send, error);
+    if (error) {
+        closeImpl(error);
+    }
 }

@@ -5,6 +5,7 @@
 *.sln.docstates
 
 # CMake
+/CMakeUserPresets.json
 build/
 cmake-build-*/
 CMakeFiles/

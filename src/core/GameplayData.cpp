@@ -40,6 +40,7 @@ GameplayData load() {
                 effect.at("amount").get<int>(), effect.value("hitCount", 1)});
         }
         const auto id = def.id;
+        if (entry.value("starterOnly", false)) result.starterOnlyCards.insert(id);
         if (id.empty() || !result.cards.emplace(id, std::move(def)).second)
             throw std::invalid_argument("Empty or repeated card ID: " + id);
     }

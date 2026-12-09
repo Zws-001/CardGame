@@ -1,6 +1,7 @@
 #include "core/AdventureController.h"
 #include "core/replay/BattleReplay.h"
 #include "core/replay/AdventureReplay.h"
+#include "core/replay/AdventureHistory.h"
 
 #include <algorithm>
 #include <iostream>
@@ -97,6 +98,12 @@ MapDTO seededMap(unsigned seed) {
 void checkMapRoutes() {
     const auto example = seededMap(55);
     require(sameMap(example, seededMap(55)), "Same seed changed the map");
+    AdventureController automatic;
+    require(automatic.startAdventure("engineer"), "Automatic adventure start failed");
+    const auto originalSeed = automatic.seed();
+    require(sameMap(automatic.getMap(), seededMap(originalSeed)), "Saved seed did not reproduce map");
+    require(automatic.startAdventure("engineer") && automatic.seed() != originalSeed,
+            "Automatic adventure seed did not change");
     bool changed = false;
     int mapsWithoutFullEliteFloor = 0;
     int mapsWithEarlyElite = 0;
@@ -405,8 +412,45 @@ void showTrialEffects() {
     std::cout << "Counterplate: player block 0 -> 4 -> 8.\n";
 }
 
+void testAdventureHistory(const std::filesystem::path& root) {
+    using namespace cardgame::replay;
+    std::filesystem::create_directories(root);
+    const auto recording = root / "source.replay";
+    recordAdventure(recording);
+    const auto complete = AdventureReplay::loadAndVerify(recording);
+    AdventureHistory history(root / "runs");
+    const auto first = history.saveCompleted(complete);
+    require(first.result == "VICTORY" && first.floor == AdventureController::FinalFloor &&
+            first.characterId == "engineer" && !first.name.empty(), "Wrong victory labels");
+    AdventureReplay earlyExit(55, "engineer");
+    const auto start = earlyExit.adventure().getSnapshot().availableNodeIds.front();
+    require(earlyExit.submit({AdventureReplay::Kind::Enter, start}) &&
+            earlyExit.submit({AdventureReplay::Kind::Abort, 0, "PLAYER_LEFT"}), "Could not record exit");
+    const auto second = history.saveCompleted(earlyExit);
+    require(second.id != first.id && second.result == "ABORTED" && second.floor == 1 &&
+            second.seed == first.seed, "Wrong stage or same-seed records collided");
+    const auto renamed = history.rename(second.id, "Early exit test");
+    require(renamed.name == "Early exit test" && renamed.id == second.id, "Rename altered identity");
+    const auto entries = history.list();
+    require(std::any_of(entries.begin(), entries.end(), [&](const auto& entry) {
+        return entry.id == second.id && entry.name == renamed.name;
+    }), "Rename not visible in history");
+    auto playback = history.play(first.id);
+    require(playback.position() == 0 && playback.step() && !playback.current().lastEvents().empty(),
+            "Playback could not provide the first battle events");
+    while (playback.step()) {}
+    require(playback.position() == complete.actionCount() &&
+            playback.current().adventure().getSnapshot().phase == "VICTORY", "History playback diverged");
+    require(history.open(second.id).adventure().getSnapshot().phase == "ABORTED", "Rename broke replay");
+    std::cout << "PASS: separate same-seed records, labels, rename and step-by-step playback.\n";
+}
+
 int main(int argc, char** argv) {
     try {
+        if (argc == 3 && std::string(argv[1]) == "--history-test") {
+            testAdventureHistory(argv[2]);
+            return 0;
+        }
         if (argc == 3 && std::string(argv[1]) == "--map") {
             showMap(seededMap(static_cast<unsigned>(std::stoul(argv[2]))));
             return 0;

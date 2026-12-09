@@ -33,7 +33,9 @@ class AdventureController {
 public:
     static constexpr const char* MapVersion = "map-0.9";
     static constexpr int FinalFloor = 13;
-    explicit AdventureController(std::uint32_t seed = 1) : seed_(seed) {}
+    AdventureController() = default;
+    explicit AdventureController(std::uint32_t seed) : fixedSeed_(seed), seed_(seed) {}
+    std::uint32_t seed() const { return seed_; }
     bool startAdventure(const std::string& characterId);
     AdventureSnapshot getSnapshot() const { return state_; }
     MapDTO getMap() const { return map_; }
@@ -61,7 +63,8 @@ private:
     const MapNode& currentNode() const;
     std::vector<ShopItem> createShop(int nodeId) const;
     void advance();
-    std::uint32_t seed_;
+    std::optional<std::uint32_t> fixedSeed_;
+    std::uint32_t seed_ = 0;
     std::uint64_t run_ = 0;
     AdventureSnapshot state_;
     MapDTO map_;

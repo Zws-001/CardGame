@@ -1,4 +1,5 @@
 #include "core/BattleEngine.h"
+#include "core/GameplayData.h"
 #include "core/HostBattleSession.h"
 #include "core/HostBattleDispatch.h"
 
@@ -252,7 +253,7 @@ void checkDrawExhaustion() {
     }) == 1, "Expected one shuffle and a draw event with the actual count");
 }
 
-void checkShuffleBeforeDraw() {
+void checkShuffleAfterExhaustion() {
     auto config = fixture();
     config.players.front().draw = 3;
     BattleEngine engine;
@@ -267,9 +268,11 @@ void checkShuffleBeforeDraw() {
     });
     const auto view = engine.snapshotFor(1);
     require(next.success && shuffled != next.events.end() && drawn != next.events.end() &&
-            shuffled < drawn && shuffled->amount == 5 && drawn->amount == 3 &&
+            drawn < shuffled && shuffled->amount == 3 && drawn->amount == 2 &&
+            std::next(shuffled) != next.events.end() && std::next(shuffled)->type == "CARD_DRAWN" &&
+            std::next(shuffled)->amount == 1 &&
             view.selfHand.size() == 3 && view.players.front().drawCount == 2 &&
-            view.players.front().discardCount == 0, "Expected all five cards shuffled before drawing");
+            view.players.front().discardCount == 0, "Expected old pile to be drawn before recycling the three discards");
 
     config.players.front().draw = 10;
     const CardDefinition refill{"refill", CardType::Skill, TargetType::Self, 0, {{EffectType::Draw, 8}}};
@@ -334,6 +337,47 @@ void checkExtendedCombatRules() {
             "Metallicize, Barricade, exhaust or next-round fumes mismatch");
 }
 
+void checkPlayableCharacterRules() {
+    const auto& data = gameplayData();
+    auto engineer = data.players.front();
+    require(engineer.relics == std::vector<std::string>{"field_kit"}, "Unexpected starter relics");
+    engineer.relics.insert(engineer.relics.end(), {"precision_badge", "reserve_plating"});
+    BattleConfig config{"characters", "training", 55, {engineer},
+        {{101, 100, {2}}}, data.cards};
+    BattleEngine engine;
+    engine.initialize(config);
+    require(engine.snapshotFor(1).players.front().statuses.at(EffectType::Strength) == 1,
+            "Field kit must apply at battle start");
+    require(engine.playCard(play(engine, "anchored_frame")).success &&
+            engine.playCard(play(engine, "bulkhead")).success, "Engineer starter cards failed");
+    auto end = engine.endTurn({1, 1, engine.getRevision()});
+    require(end.success && engine.snapshotFor(1).players.front().block == 7 &&
+            std::count_if(end.events.begin(), end.events.end(), [](const auto& event) {
+                return event.type == "RELIC_TRIGGERED" && event.relicId == "reserve_plating";
+            }) == 1, "End-turn relic must trigger once and its block must be retained");
+    require(!engine.endTurn({1, 1, engine.getRevision()}).success, "An old round cannot trigger the relic again");
+
+    require(engine.playCard(play(engine, "arc_pulse", {101})).success &&
+            engine.playCard(play(engine, "arc_pulse", {101})).success, "Engineer attacks failed");
+    const auto thirdAttack = engine.playCard(play(engine, "arc_pulse", {101}));
+    require(thirdAttack.success && std::any_of(thirdAttack.events.begin(), thirdAttack.events.end(),
+            [](const auto& event) { return event.type == "RELIC_TRIGGERED" && event.relicId == "precision_badge"; }),
+            "Precision badge did not trigger alongside the other equipped relics");
+
+    auto pathfinder = data.players.back();
+    pathfinder.id = 1;
+    config.players = {pathfinder};
+    engine.initialize(config);
+    require(engine.playCard(play(engine, "corrode", {101})).success &&
+            engine.playCard(play(engine, "toxin_amplifier", {101})).success &&
+            engine.snapshotFor(1).enemies.front().statuses.at(EffectType::Poison) == 12 &&
+            engine.snapshotFor(1).players.front().exhaustCount == 2, "Pathfinder poison combo failed");
+    end = engine.endTurn({1, 1, engine.getRevision()});
+    require(end.success && engine.snapshotFor(1).enemies.front().hp == 88 &&
+            engine.snapshotFor(1).enemies.front().statuses.at(EffectType::Poison) == 11,
+            "Poison tick and decay failed");
+}
+
 int main() {
     try {
         deathAndRejections();
@@ -343,8 +387,9 @@ int main() {
         departureAndCapacity();
         checkDepartureDispatch();
         checkDrawExhaustion();
-        checkShuffleBeforeDraw();
+        checkShuffleAfterExhaustion();
         checkExtendedCombatRules();
+        checkPlayableCharacterRules();
         std::cout << "Passed: rejection, lethal resolution, rollback, deduplication, privacy, departure and draw exhaustion.\n";
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';

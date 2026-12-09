@@ -1,6 +1,7 @@
 #include "core/AdventureController.h"
 #include "core/AdventureRoom.h"
 #include "core/GameplayData.h"
+#include "core/GameplaySeed.h"
 
 #include <algorithm>
 #include <cstdlib>
@@ -10,7 +11,7 @@
 namespace {
 const std::vector<std::string> eliteRelics{
     "recovery_patch", "field_kit", "spare_pouch", "shock_lining", "reserve_cell",
-    "precision_badge", "reinforced_brace", "momentum_coil"
+    "precision_badge", "reinforced_brace", "momentum_coil", "reserve_plating"
 };
 
 void sampleChoices(std::vector<std::string>& options, std::size_t maximum, std::mt19937& random) {
@@ -51,12 +52,16 @@ BattleConfig demoBattle(std::uint32_t seed, bool cooperative) {
 
 bool AdventureController::startAdventure(const std::string& characterId) {
     if (characterId != "engineer" && characterId != "pathfinder") return false;
-    const auto setup = demoBattle(seed_, true);
+    auto nextSeed = fixedSeed_ ? *fixedSeed_ : newGameplaySeed();
+    if (!fixedSeed_)
+        while (nextSeed == seed_) nextSeed = newGameplaySeed();
+    const auto setup = demoBattle(nextSeed, true);
     const auto& player = setup.players[characterId == "engineer" ? 0 : 1];
-    auto map = generateMap(seed_);
+    auto map = generateMap(nextSeed);
     state_ = {characterId, "MAP", map.startNodeId, player.hp, player.maxHp, player.deck,
               player.relics, map.nodes.front().next};
     map_ = std::move(map);
+    seed_ = nextSeed;
     ++run_;
     offeredRelics_.clear();
     shop_.clear();
@@ -340,7 +345,8 @@ RewardDTO AdventureController::getReward() const {
     RewardDTO reward;
     for (const auto& [id, definition] : definitions) {
         if (!id.empty() && id.back() != '+' && definition.type != CardType::Status &&
-            definition.type != CardType::Curse) reward.choices.push_back(id);
+            definition.type != CardType::Curse && !gameplayData().starterOnlyCards.count(id))
+            reward.choices.push_back(id);
     }
     // A reward roll has a separate random stream from combat and shops.
     std::seed_seq domain{seed_, static_cast<std::uint32_t>(state_.currentNodeId), 0x43415244U};
@@ -411,6 +417,7 @@ std::vector<ShopItem> AdventureController::createShop(int nodeId) const {
     std::vector<ShopItem> items{{cards[first], "CARD", 28}, {cards[second], "CARD", 36}};
     std::vector<std::string> unowned;
     for (const auto& id : eliteRelics) {
+        if (id == "reserve_plating") continue;
         if (std::find(state_.relicIds.begin(), state_.relicIds.end(), id) == state_.relicIds.end() &&
             std::find(state_.relicIds.begin(), state_.relicIds.end(), id + "+") == state_.relicIds.end())
             unowned.push_back(id);

@@ -1,0 +1,36 @@
+#pragma once
+
+#include "application/IBattleGateway.h"
+#include "network/NetworkBattleGateway.h"
+
+#include <deque>
+#include <mutex>
+#include <unordered_set>
+
+// receive() may run on the network thread. All other methods belong to the UI thread.
+class RemoteBattleGateway final : public IBattleGateway {
+public:
+    explicit RemoteBattleGateway(NetworkBattleGateway::Submit);
+    std::string playCard(const PlayCardCommand&) override;
+    std::string endTurn(const EndTurnCommand&) override;
+    void requestSnapshot() override;
+    void clearHandlers() override;
+    void setResultHandler(ResultHandler handler) override { result_ = std::move(handler); }
+    void setUpdateHandler(UpdateHandler handler) override { update_ = std::move(handler); }
+    void setFinishHandler(FinishHandler handler) override { finish_ = std::move(handler); }
+    void receive(nlohmann::json message);
+    void pumpCallbacks();
+private:
+    void deliver(const nlohmann::json&);
+    NetworkBattleGateway transport_;
+    std::mutex mutex_;
+    std::deque<nlohmann::json> inbox_;
+    bool overflow_ = false, pumping_ = false, finished_ = false;
+    std::uint64_t generation_ = 0, cursor_ = 0;
+    Revision revision_ = 0;
+    std::string battleId_;
+    std::unordered_set<std::string> pending_;
+    ResultHandler result_;
+    UpdateHandler update_;
+    FinishHandler finish_;
+};

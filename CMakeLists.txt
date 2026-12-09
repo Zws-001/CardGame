@@ -30,15 +30,39 @@ add_library(CardGameNetwork
 )
 target_include_directories(CardGameNetwork PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_link_libraries(CardGameNetwork PUBLIC asio::asio nlohmann_json::nlohmann_json)
+
 if(WIN32)
     target_compile_definitions(CardGameNetwork PUBLIC _WIN32_WINNT=0x0A00)
 endif()
 
+add_library(GameCore
+    src/core/BattleEngine.cpp
+    src/core/GameplayData.cpp
+    src/core/AdventureController.cpp
+    src/core/HostBattleSession.cpp
+    src/core/replay/AdventureReplay.cpp
+)
+target_include_directories(GameCore PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
+target_link_libraries(GameCore PRIVATE nlohmann_json::nlohmann_json)
+
+configure_file(data/cardgame.json data/cardgame.json COPYONLY)
+
 add_executable(CardGame src/main.cpp)
 target_link_libraries(CardGame PRIVATE CardGameNetwork)
 
+add_executable(CardGameCoreDemo src/core_demo.cpp)
+target_link_libraries(CardGameCoreDemo PRIVATE GameCore)
+
 include(CTest)
 if(BUILD_TESTING)
+    add_executable(CardGameCombatTests tests/CombatTests.cpp)
+    target_link_libraries(CardGameCombatTests PRIVATE GameCore)
+
+    add_test(NAME CombatBoundaries COMMAND CardGameCombatTests)
+    add_test(NAME CoreDemo COMMAND CardGameCoreDemo)
+    add_test(NAME AdventureReplayRoundTrip COMMAND CardGameCoreDemo --record
+        "${CMAKE_CURRENT_BINARY_DIR}/AdventureRoundTrip.replay")
+
     add_executable(JsonCheck tests/network/JsonCheck.cpp)
     target_link_libraries(JsonCheck PRIVATE CardGameNetwork)
 
@@ -55,5 +79,10 @@ if(BUILD_TESTING)
     add_test(NAME JsonCheck COMMAND JsonCheck)
     add_test(NAME AsioCheck COMMAND AsioCheck)
     add_test(NAME TcpSessionLoopbackTest COMMAND TcpSessionLoopbackTest)
-    set_tests_properties(JsonCheck AsioCheck TcpSessionLoopbackTest NetworkFlowTest PROPERTIES TIMEOUT 30)
+
+    set_tests_properties(
+        JsonCheck AsioCheck TcpSessionLoopbackTest NetworkFlowTest
+        PROPERTIES TIMEOUT 30
+    )
 endif()
+

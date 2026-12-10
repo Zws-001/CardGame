@@ -15,6 +15,23 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 option(CARDGAME_BUILD_NETWORK "Build the network module and its tests" ON)
+option(CARDGAME_BUILD_CORE "Build the pure C++ game core and its tests" ON)
+
+if(CARDGAME_BUILD_CORE)
+    find_package(nlohmann_json CONFIG REQUIRED)
+
+    add_library(GameCore
+        src/core/BattleEngine.cpp
+        src/core/GameplayData.cpp
+        src/core/AdventureController.cpp
+        src/core/HostBattleSession.cpp
+        src/core/replay/AdventureReplay.cpp
+    )
+    target_include_directories(GameCore PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
+    target_link_libraries(GameCore PRIVATE nlohmann_json::nlohmann_json)
+
+    configure_file(data/cardgame.json data/cardgame.json COPYONLY)
+endif()
 
 if(CARDGAME_BUILD_NETWORK)
     find_package(nlohmann_json CONFIG REQUIRED)
@@ -38,7 +55,6 @@ if(CARDGAME_BUILD_NETWORK)
         target_compile_definitions(CardGameNetwork PUBLIC _WIN32_WINNT=0x0A00)
     endif()
 endif()
-
 if(NOT DEFINED COCOS2DX_ROOT_PATH OR COCOS2DX_ROOT_PATH STREQUAL "")
     if(DEFINED ENV{COCOS2DX_ROOT})
         set(COCOS2DX_ROOT_PATH "$ENV{COCOS2DX_ROOT}")
@@ -189,8 +205,23 @@ if(LINUX OR WINDOWS)
     cocos_copy_target_res(${APP_NAME} LINK_TO ${APP_RES_DIR} FOLDERS ${GAME_RES_FOLDER})
 endif()
 
+if(TARGET GameCore)
+    add_executable(CardGameCoreDemo src/core_demo.cpp)
+    target_link_libraries(CardGameCoreDemo PRIVATE GameCore)
+endif()
+
 include(CTest)
 if(BUILD_TESTING)
+    if(TARGET GameCore)
+        add_executable(CardGameCombatTests tests/CombatTests.cpp)
+        target_link_libraries(CardGameCombatTests PRIVATE GameCore)
+
+        add_test(NAME CombatBoundaries COMMAND CardGameCombatTests)
+        add_test(NAME CoreDemo COMMAND CardGameCoreDemo)
+        add_test(NAME AdventureReplayRoundTrip COMMAND CardGameCoreDemo --record
+            "${CMAKE_CURRENT_BINARY_DIR}/AdventureRoundTrip.replay")
+    endif()
+
     add_executable(
         UiStateMachineTest
         tests/frontend/UiStateMachineTest.cpp
@@ -223,24 +254,28 @@ if(BUILD_TESTING)
         target_compile_options(CoopRunSessionTest PRIVATE /utf-8)
     endif()
     add_test(NAME CoopRunSessionTest COMMAND CoopRunSessionTest)
-endif()
 
-if(BUILD_TESTING AND TARGET CardGameNetwork)
-    add_executable(JsonCheck tests/network/JsonCheck.cpp)
-    target_link_libraries(JsonCheck PRIVATE CardGameNetwork)
+    if(TARGET CardGameNetwork)
+        add_executable(JsonCheck tests/network/JsonCheck.cpp)
+        target_link_libraries(JsonCheck PRIVATE CardGameNetwork)
 
-    add_executable(AsioCheck tests/network/AsioCheck.cpp)
-    target_link_libraries(AsioCheck PRIVATE CardGameNetwork)
+        add_executable(AsioCheck tests/network/AsioCheck.cpp)
+        target_link_libraries(AsioCheck PRIVATE CardGameNetwork)
 
-    add_executable(TcpSessionLoopbackTest tests/network/TcpSessionLoopbackTest.cpp)
-    target_link_libraries(TcpSessionLoopbackTest PRIVATE CardGameNetwork)
+        add_executable(TcpSessionLoopbackTest tests/network/TcpSessionLoopbackTest.cpp)
+        target_link_libraries(TcpSessionLoopbackTest PRIVATE CardGameNetwork)
 
-    add_executable(NetworkFlowTest tests/network/NetworkFlowTest.cpp)
-    target_link_libraries(NetworkFlowTest PRIVATE CardGameNetwork)
+        add_executable(NetworkFlowTest tests/network/NetworkFlowTest.cpp)
+        target_link_libraries(NetworkFlowTest PRIVATE CardGameNetwork)
 
-    add_test(NAME NetworkFlowTest COMMAND NetworkFlowTest)
-    add_test(NAME JsonCheck COMMAND JsonCheck)
-    add_test(NAME AsioCheck COMMAND AsioCheck)
-    add_test(NAME TcpSessionLoopbackTest COMMAND TcpSessionLoopbackTest)
-    set_tests_properties(JsonCheck AsioCheck TcpSessionLoopbackTest NetworkFlowTest PROPERTIES TIMEOUT 30)
+        add_test(NAME NetworkFlowTest COMMAND NetworkFlowTest)
+        add_test(NAME JsonCheck COMMAND JsonCheck)
+        add_test(NAME AsioCheck COMMAND AsioCheck)
+        add_test(NAME TcpSessionLoopbackTest COMMAND TcpSessionLoopbackTest)
+
+        set_tests_properties(
+            JsonCheck AsioCheck TcpSessionLoopbackTest NetworkFlowTest
+            PROPERTIES TIMEOUT 30
+        )
+    endif()
 endif()

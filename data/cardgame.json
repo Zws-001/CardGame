@@ -1,0 +1,453 @@
+{
+  "version": "trial-1",
+  "cards": [
+    {
+      "cost": 1,
+      "destination": "Power",
+      "effects": [
+        {
+          "amount": 2,
+          "hitCount": 1,
+          "type": "NoxiousFumes"
+        }
+      ],
+      "id": "acid_circuit",
+      "target": "Self",
+      "type": "Power",
+      "name": "酸蚀回路"
+    },
+    {
+      "cost": 1,
+      "destination": "Discard",
+      "effects": [
+        {
+          "amount": 7,
+          "hitCount": 1,
+          "type": "Damage"
+        }
+      ],
+      "id": "arc_pulse",
+      "target": "SingleEnemy",
+      "type": "Attack",
+      "name": "电弧脉冲"
+    },
+    {
+      "cost": 1,
+      "destination": "Discard",
+      "effects": [
+        {
+          "amount": 6,
+          "hitCount": 1,
+          "type": "Block"
+        }
+      ],
+      "id": "bulkhead",
+      "target": "Self",
+      "type": "Skill",
+      "name": "隔离护板"
+    },
+    {
+      "cost": 1,
+      "destination": "Exhaust",
+      "effects": [
+        {
+          "amount": 2,
+          "hitCount": 1,
+          "type": "MultiplyPoison"
+        }
+      ],
+      "id": "compound_reagent",
+      "target": "SingleEnemy",
+      "type": "Skill",
+      "name": "复合试剂"
+    },
+    {
+      "cost": 1,
+      "destination": "Exhaust",
+      "effects": [
+        {
+          "amount": 4,
+          "hitCount": 1,
+          "type": "Poison"
+        }
+      ],
+      "id": "corrode",
+      "target": "SingleEnemy",
+      "type": "Skill",
+      "name": "腐蚀剂"
+    },
+    {
+      "cost": 1,
+      "destination": "Discard",
+      "effects": [
+        {
+          "amount": 4,
+          "hitCount": 2,
+          "type": "Damage"
+        }
+      ],
+      "id": "crossfire",
+      "target": "AllEnemies",
+      "type": "Attack",
+      "name": "交叉火力"
+    },
+    {
+      "cost": 1,
+      "destination": "Power",
+      "effects": [
+        {
+          "amount": 2,
+          "hitCount": 1,
+          "type": "Metallicize"
+        }
+      ],
+      "id": "iron_shell",
+      "target": "Self",
+      "type": "Power",
+      "name": "铁壳"
+    },
+    {
+      "cost": 1,
+      "destination": "Power",
+      "effects": [
+        {
+          "amount": 2,
+          "hitCount": 1,
+          "type": "Strength"
+        }
+      ],
+      "id": "overcharge",
+      "target": "Self",
+      "type": "Power",
+      "name": "过载"
+    },
+    {
+      "cost": 1,
+      "destination": "Discard",
+      "effects": [
+        {
+          "amount": 0,
+          "hitCount": 1,
+          "type": "BlockDamage"
+        }
+      ],
+      "id": "pressure_ram",
+      "target": "SingleEnemy",
+      "type": "Attack",
+      "name": "压力冲锤"
+    },
+    {
+      "cost": 0,
+      "destination": "Discard",
+      "effects": [
+        {
+          "amount": 1,
+          "hitCount": 1,
+          "type": "Discard"
+        },
+        {
+          "amount": 2,
+          "hitCount": 1,
+          "type": "Draw"
+        }
+      ],
+      "id": "recycle",
+      "target": "Self",
+      "type": "Skill",
+      "name": "回收"
+    },
+    {
+      "cost": 2,
+      "destination": "Power",
+      "effects": [
+        {
+          "amount": 1,
+          "hitCount": 1,
+          "type": "Barricade"
+        }
+      ],
+      "id": "seal_bulkhead",
+      "target": "Self",
+      "type": "Power",
+      "name": "封闭舱门"
+    },
+    {
+      "cost": 0,
+      "destination": "Discard",
+      "effects": [
+        {
+          "amount": 2,
+          "hitCount": 1,
+          "type": "Draw"
+        }
+      ],
+      "id": "signal_boost",
+      "target": "Self",
+      "type": "Skill",
+      "name": "信号增强"
+    },
+    {
+      "target": "AllEnemies",
+      "id": "static_shower",
+      "name": "静电暴雨",
+      "effects": [
+        {
+          "hitCount": 2,
+          "type": "Damage",
+          "amount": 3
+        }
+      ],
+      "destination": "Discard",
+      "type": "Attack",
+      "cost": 1
+    },
+    {
+      "target": "SingleEnemy",
+      "id": "fault_line",
+      "name": "断层冲击",
+      "effects": [
+        {
+          "hitCount": 1,
+          "type": "Damage",
+          "amount": 5
+        },
+        {
+          "hitCount": 1,
+          "type": "Vulnerable",
+          "amount": 2
+        }
+      ],
+      "destination": "Discard",
+      "type": "Attack",
+      "cost": 1
+    },
+    {
+      "target": "SingleEnemy",
+      "id": "dampener",
+      "name": "消能脉冲",
+      "effects": [
+        {
+          "hitCount": 1,
+          "type": "Weak",
+          "amount": 1
+        }
+      ],
+      "destination": "Discard",
+      "type": "Skill",
+      "cost": 0
+    },
+    {
+      "target": "Self",
+      "id": "counterplate",
+      "name": "反冲护板",
+      "effects": [
+        {
+          "hitCount": 1,
+          "type": "Block",
+          "amount": 4
+        },
+        {
+          "hitCount": 1,
+          "type": "DoubleBlock",
+          "amount": 0
+        }
+      ],
+      "destination": "Discard",
+      "type": "Skill",
+      "cost": 1
+    },
+    {
+      "target": "SingleEnemy",
+      "id": "acid_spark",
+      "name": "酸蚀火花",
+      "effects": [
+        {
+          "hitCount": 1,
+          "type": "Damage",
+          "amount": 4
+        },
+        {
+          "hitCount": 1,
+          "type": "ConditionalDamage",
+          "amount": 6
+        }
+      ],
+      "destination": "Discard",
+      "type": "Attack",
+      "cost": 1
+    },
+    {
+      "target": "Self",
+      "id": "focus_lens",
+      "name": "聚焦镜",
+      "effects": [
+        {
+          "hitCount": 1,
+          "type": "Dexterity",
+          "amount": 1
+        }
+      ],
+      "destination": "Power",
+      "type": "Power",
+      "cost": 1
+    }
+  ],
+  "players": [
+    {
+      "characterId": "engineer",
+      "deck": [
+        "arc_pulse",
+        "arc_pulse",
+        "bulkhead",
+        "signal_boost",
+        "corrode"
+      ],
+      "draw": 4,
+      "energy": 3,
+      "hp": 40,
+      "maxHp": 40,
+      "playerId": 1,
+      "relics": [
+        "field_kit"
+      ],
+      "nickname": "工程师"
+    },
+    {
+      "characterId": "pathfinder",
+      "deck": [
+        "arc_pulse",
+        "crossfire",
+        "bulkhead",
+        "recycle",
+        "corrode"
+      ],
+      "draw": 4,
+      "energy": 3,
+      "hp": 36,
+      "maxHp": 36,
+      "playerId": 2,
+      "relics": [
+        "spare_pouch"
+      ],
+      "nickname": "探路者"
+    }
+  ],
+  "encounters": {
+    "relay-yard": [
+      {
+        "phaseBlock": 0,
+        "phaseAttacks": [],
+        "id": 101,
+        "hp": 30,
+        "name": "中继守卫",
+        "attacks": [
+          5,
+          8
+        ],
+        "phaseThreshold": 0
+      }
+    ],
+    "drone-yard": [
+      {
+        "phaseBlock": 0,
+        "phaseAttacks": [],
+        "id": 101,
+        "hp": 13,
+        "name": "巡逻无人机",
+        "attacks": [
+          3,
+          5
+        ],
+        "phaseThreshold": 0
+      },
+      {
+        "phaseBlock": 0,
+        "phaseAttacks": [],
+        "id": 102,
+        "hp": 11,
+        "name": "扰频无人机",
+        "attacks": [
+          4,
+          2
+        ],
+        "phaseThreshold": 0
+      }
+    ],
+    "scrap-crossing": [
+      {
+        "phaseBlock": 0,
+        "phaseAttacks": [],
+        "id": 101,
+        "hp": 19,
+        "name": "拾荒机械",
+        "attacks": [
+          4,
+          5,
+          6
+        ],
+        "phaseThreshold": 0
+      }
+    ],
+    "furnace-sentinel": [
+      {
+        "phaseBlock": 0,
+        "phaseAttacks": [],
+        "id": 101,
+        "hp": 38,
+        "name": "熔炉哨兵",
+        "attacks": [
+          4,
+          8,
+          13
+        ],
+        "phaseThreshold": 0
+      }
+    ],
+    "vault-warden": [
+      {
+        "phaseBlock": 0,
+        "phaseAttacks": [],
+        "id": 101,
+        "hp": 32,
+        "name": "金库守卫",
+        "attacks": [
+          6,
+          11,
+          7
+        ],
+        "phaseThreshold": 0
+      },
+      {
+        "phaseBlock": 0,
+        "phaseAttacks": [],
+        "id": 102,
+        "hp": 12,
+        "name": "警报无人机",
+        "attacks": [
+          3,
+          4
+        ],
+        "phaseThreshold": 0
+      }
+    ],
+    "signal-tower": [
+      {
+        "phaseBlock": 6,
+        "phaseAttacks": [
+          10,
+          7,
+          13
+        ],
+        "id": 101,
+        "hp": 43,
+        "name": "信号塔",
+        "attacks": [
+          5,
+          9,
+          12
+        ],
+        "phaseThreshold": 21
+      }
+    ]
+  }
+}

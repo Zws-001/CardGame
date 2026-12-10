@@ -15,6 +15,48 @@
         "CMAKE_TOOLCHAIN_FILE": "${sourceDir}/tools/vcpkg/scripts/buildsystems/vcpkg.cmake",
         "VCPKG_TARGET_TRIPLET": "x64-windows"
       }
+    },
+    {
+      "name": "windows-x86-debug",
+      "displayName": "Windows x86 Debug (Cocos + Network)",
+      "generator": "Visual Studio 18 2026",
+      "binaryDir": "${sourceDir}/build32-vcpkg",
+      "architecture": {
+        "value": "Win32",
+        "strategy": "set"
+      },
+      "cacheVariables": {
+        "CMAKE_TOOLCHAIN_FILE": "${sourceDir}/tools/vcpkg/scripts/buildsystems/vcpkg.cmake",
+        "VCPKG_TARGET_TRIPLET": "x86-windows",
+        "COCOS2DX_ROOT_PATH": "D:/cocos/cocos2d-x-git",
+        "CARDGAME_BUILD_NETWORK": "ON"
+      }
+    },
+    {
+      "name": "windows-x86-frontend",
+      "displayName": "Windows x86 Debug (Frontend Only)",
+      "generator": "Visual Studio 18 2026",
+      "binaryDir": "${sourceDir}/build32-frontend",
+      "architecture": {
+        "value": "Win32",
+        "strategy": "set"
+      },
+      "cacheVariables": {
+        "COCOS2DX_ROOT_PATH": "D:/cocos/cocos2d-x-git",
+        "CARDGAME_BUILD_NETWORK": "OFF"
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "windows-x86-frontend",
+      "configurePreset": "windows-x86-frontend",
+      "configuration": "Debug"
+    },
+    {
+      "name": "windows-x86-debug",
+      "configurePreset": "windows-x86-debug",
+      "configuration": "Debug"
     }
   ]
 }

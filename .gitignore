@@ -7,6 +7,9 @@
 # CMake
 /CMakeUserPresets.json
 build/
+build32/
+build32-*/
+out/
 cmake-build-*/
 CMakeFiles/
 CMakeCache.txt
@@ -28,3 +31,6 @@ Win32/
 # 临时文件
 *.log
 *.tmp
+
+# 原始提取、下载工具和缓存；成品素材位于 Resources/asset-library
+.asset-research/

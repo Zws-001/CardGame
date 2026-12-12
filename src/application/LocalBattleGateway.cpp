@@ -10,7 +10,7 @@ struct LocalBattleGateway::Impl {
     struct SnapshotRequest {};
     struct Pending {
         std::string id;
-        std::variant<PlayCardCommand, EndTurnCommand, SnapshotRequest> action;
+        std::variant<PlayCardCommand, EndTurnCommand, PotionCommand, SnapshotRequest> action;
     };
     BattleEngine engine;
     PlayerId viewer = 0;
@@ -59,6 +59,15 @@ std::string LocalBattleGateway::endTurn(const EndTurnCommand& command) {
     return id;
 }
 
+std::string LocalBattleGateway::usePotion(const PotionCommand& command) {
+    impl_->requireOwner();
+    auto action=command;
+    action.playerId=impl_->viewer;
+    const auto id="local-"+std::to_string(impl_->nextId++);
+    impl_->pending.push_back({id,action});
+    return id;
+}
+
 void LocalBattleGateway::requestSnapshot() {
     impl_->requireOwner();
     impl_->pending.push_back({{}, Impl::SnapshotRequest{}});
@@ -104,6 +113,8 @@ void LocalBattleGateway::pumpCallbacks() {
         }
         auto settled = std::holds_alternative<PlayCardCommand>(item.action)
             ? state->engine.playCard(std::get<PlayCardCommand>(item.action))
+            : std::holds_alternative<PotionCommand>(item.action)
+            ? state->engine.usePotion(std::get<PotionCommand>(item.action))
             : state->engine.endTurn(std::get<EndTurnCommand>(item.action));
         if (settled.success && !settled.events.empty()) state->cursor = settled.events.back().eventId;
         if (auto handler = state->result)

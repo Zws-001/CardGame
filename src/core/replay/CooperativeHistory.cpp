@@ -115,7 +115,7 @@ void CooperativeHistory::rename(const std::string& id, const std::string& name) 
 void CooperativeHistory::play(const std::string& id, std::uint32_t viewer, const Observer& observer) const {
     const auto data = read(entry(id) / "run.json", 8 * 1024 * 1024);
     if (data.at("format") != 1 || data.at("mapVersion") != AdventureController::MapVersion ||
-        data.at("rulesVersion") != BattleEngine::RulesVersion || data.at("dataVersion") != gameplayData().version)
+        data.at("rulesVersion") != BattleEngine::CooperativeRulesVersion || data.at("dataVersion") != gameplayData().version)
         throw std::runtime_error("Cooperative replay version mismatch");
     const auto& steps = data.at("actions");
     if (!steps.is_array() || steps.size() > 4096) throw std::runtime_error("Invalid cooperative action list");
@@ -136,7 +136,12 @@ void CooperativeHistory::play(const std::string& id, std::uint32_t viewer, const
         for (const auto& step : steps) {
             const auto type = step.at("type").get<std::string>();
             bool battleFrame = false;
-            if (type == "BATTLE") {
+            if (type=="POTION") {
+                if (game.applyPotion(step.at("actor"),step.at("battleId"),step.at("round"),
+                        step.at("revision"),step.at("index"),step.at("discard")).errorCode!="OK")
+                    throw std::runtime_error("Cooperative potion replay diverged");
+                battleFrame=true;
+            } else if (type == "BATTLE") {
                 const BattleAction action{step.at("play").get<bool>() ? BattleAction::Kind::PlayCard : BattleAction::Kind::EndTurn,
                     step.at("round"), step.at("revision"), step.at("card"), step.at("targets"), step.at("discards")};
                 if (game.apply(step.at("actor"), action).errorCode != "OK")

@@ -17,6 +17,8 @@ public:
     BattleBackendResult start(const std::string&, const std::string&,
                               const std::vector<RoomMemberSnapshot>&) override;
     BattleBackendResult apply(std::uint32_t, const BattleAction&) override;
+    BattleBackendResult applyPotion(PlayerId actor, const std::string& battleId, int round,
+                                    Revision expected, std::size_t index, bool discard);
     BattleView view(std::uint32_t) const override;
     BattleBackendResult abort(const std::string&) override;
     ChapterCommandResult chapterCommand(const std::string&, const std::string&, std::uint32_t,

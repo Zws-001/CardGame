@@ -44,6 +44,14 @@ bool AdventureReplay::submit(Action action) {
 bool AdventureReplay::apply(AdventureController& adventure, std::optional<BattleEngine>& battle,
                             const Action& action, std::vector<BattleEvent>& events) {
     switch (action.kind) {
+    case Kind::ClaimPotion: return adventure.claimPotionReward()=="OK";
+    case Kind::SkipPotion: return adventure.skipPotionReward();
+    case Kind::DiscardPotion:
+        if (adventure.getSnapshot().phase!="BATTLE") return adventure.discardPotion(action.index);
+        [[fallthrough]];
+    case Kind::UsePotion:
+        if (!action.targets.empty() || !action.discards.empty()) return false;
+        break;
     case Kind::Enter:
         if (!adventure.selectMapNode(action.index)) return false;
         if (adventure.getSnapshot().phase == "BATTLE") {
@@ -74,7 +82,9 @@ bool AdventureReplay::apply(AdventureController& adventure, std::optional<Battle
         battle->abortBattle(action.id);
         events = battle->currentEvents();
     } else {
-        auto result = action.kind == Kind::Play
+        auto result = (action.kind==Kind::UsePotion || action.kind==Kind::DiscardPotion)
+            ? battle->usePotion({1,round,std::size_t(action.index),revision,action.kind==Kind::DiscardPotion})
+            : action.kind == Kind::Play
             ? battle->playCard({1, round, action.id, action.targets, action.discards, revision})
             : battle->endTurn({1, round, revision});
         if (!result.success) return false;
@@ -90,8 +100,9 @@ std::uint64_t AdventureReplay::checkpoint(const AdventureController& adventure,
     const auto view = adventure.getSnapshot();
     state << std::quoted(view.characterId) << ' ' << std::quoted(view.phase) << ' '
           << view.currentNodeId << ' ' << view.hp << ' ' << view.maxHp << ' ' << view.gold;
+    state << " potion " << std::quoted(view.potionReward) << ' ' << view.potionCapacity;
     for (int id : view.availableNodeIds) state << ' ' << id;
-    for (const auto& list : {view.masterDeck, view.relicIds, adventure.getReward().choices,
+    for (const auto& list : {view.masterDeck, view.relicIds, view.potionIds, adventure.getReward().choices,
                              adventure.getRelicReward()}) {
         state << " | " << list.size();
         for (const auto& value : list) state << ' ' << std::quoted(value);
@@ -154,7 +165,7 @@ AdventureReplay AdventureReplay::loadAndVerify(const std::filesystem::path& file
         std::size_t size;
         std::uint64_t expected;
         if (!(in >> kind >> action.index >> std::quoted(action.id) >> size) ||
-            kind < 0 || kind > static_cast<int>(Kind::Abort) || size > 1) throw failure();
+            kind < 0 || kind > static_cast<int>(Kind::DiscardPotion) || size > 1) throw failure();
         action.kind = static_cast<Kind>(kind);
         action.targets.resize(size);
         for (auto& target : action.targets) if (!(in >> target)) throw failure();

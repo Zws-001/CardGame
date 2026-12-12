@@ -6,7 +6,8 @@
 
 struct CooperativeRoomAction {
     enum class Kind { ChooseCard, ChooseRelic, SkipReward, Rest, UpgradeCard,
-                      UpgradeRelic, RemoveCard, BuyItem, LeaveShop };
+                      UpgradeRelic, RemoveCard, BuyItem, LeaveShop, ClearSelection, SkipPurchase,
+                      ClaimPotion, SkipPotion, DiscardPotion };
     Kind kind;
     std::size_t index = 0;
     std::string id;
@@ -20,6 +21,7 @@ struct CooperativeAdventureView {
     std::vector<CardDefinitionId> cardRewards;
     std::vector<std::string> relicRewards;
     std::vector<ShopItem> shop;
+    ShopView shopView;
 };
 
 // Network serializes host commands. Core validates the phase and expected chapter
@@ -32,6 +34,7 @@ public:
     MapDTO map() const { return players_.front().getMap(); }
     std::optional<CooperativeAdventureView> view(PlayerId player) const;
     bool selectNode(PlayerId player, int nodeId, Revision expected);
+    std::string tryAct(PlayerId, const CooperativeRoomAction&, Revision expected);
     bool act(PlayerId player, const CooperativeRoomAction& action, Revision expected);
     std::optional<BattleConfig> battleConfig() const;
     bool completeBattle(const BattleSummary& summary);
@@ -41,6 +44,10 @@ private:
     std::optional<std::size_t> memberIndex(PlayerId player) const;
     std::string battleId(int nodeId) const;
 
+    std::string shopAction(std::size_t, const CooperativeRoomAction&);
+    std::vector<ShopItem> sharedShop_;
+    std::array<ShopSelectionView,2> choices_{};
+    std::string resolution_;
     std::string runId_;
     std::array<Member, 2> members_;
     std::array<AdventureController, 2> players_;

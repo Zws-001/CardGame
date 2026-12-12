@@ -1,0 +1,188 @@
+#include "core/NetworkBattleBackend.h"
+#include "core/GameplaySeed.h"
+#include "application/RemoteBattleGateway.h"
+
+#include <algorithm>
+#include <iostream>
+#include <stdexcept>
+
+namespace {
+using Json = nlohmann::json;
+
+void require(bool condition, const char* message) {
+    if (!condition) throw std::runtime_error(message);
+}
+
+// Replace only the TCP transport. Both the gateway and authoritative Core are real.
+void potionRoundTrip(NetworkBattleBackend& game, const std::string& battleId, bool discard) {
+    std::string request;
+    Json payload;
+    RemoteBattleGateway remote([&, serial=0](std::string type, Json body) mutable {
+        request = std::move(type);
+        payload = std::move(body);
+        return std::to_string(++serial);
+    });
+    IBattleGateway& gateway = remote;
+    int replies=0, updates=0;
+    CommandResponse response{};
+    BattleSnapshot latest{};
+    std::string effect;
+    gateway.setResultHandler([&](const auto& r) { ++replies; response=r; });
+    gateway.setUpdateHandler([&](Revision, const auto& s, const auto& events, auto) {
+        ++updates;
+        latest=s;
+        if (!events.empty()) effect=events.front().type;
+    });
+    auto publish = [&](const char* type, Revision revision) {
+        auto view=game.view(1);
+        remote.receive({{"type",type},{"battleId",battleId},{"payload",{
+            {"snapshot",view.snapshot},{"events",view.events},{"lastEventId",view.lastEventId},{"revision",revision}}}});
+        remote.pumpCallbacks();
+    };
+    publish("BATTLE_START",0);
+    const auto count=latest.selfPotions.size();
+    require(count && updates==1,"Initial remote potion snapshot missing");
+    gateway.requestSnapshot();
+    const auto id=gateway.usePotion({999,1,0,0,discard});
+    require(id=="2" && request==(discard?"DISCARD_POTION_REQ":"USE_POTION_REQ") &&
+            payload==Json{{"round",1},{"index",0},{"expectedRevision",0}},"Invalid remote potion request");
+    const auto result=game.applyPotion(1,battleId,payload.at("round"),payload.at("expectedRevision"),
+                                       payload.at("index"),request=="DISCARD_POTION_REQ");
+    const Json reply={{"type","COMMAND_RES"},{"battleId",battleId},{"requestId",id},{"payload",{
+        {"ok",result.errorCode=="OK"},{"errorCode",result.errorCode},{"message",""},{"revision",result.revision}}}};
+    remote.receive(reply);
+    remote.receive(reply);
+    require(!replies,"Potion callback dispatched on receive");
+    publish("BATTLE_UPDATE",result.revision);
+    require(replies==1 && response.success && response.requestId==id && updates==2 &&
+            latest.selfPotions.size()+1==count && effect==(discard?"POTION_DISCARDED":"POTION_USED"),
+            "Remote potion response/update mismatch");
+}
+
+void winBattle(NetworkBattleBackend& game, std::uint64_t revision=0) {
+    for (int round = 1; round <= 15; ++round) {
+        for (const auto actor : {1u, 2u}) {
+            for (int step = 0; step < 4; ++step) {
+                const auto view = game.view(actor);
+                const auto& snapshot = view.snapshot;
+                const auto& player = snapshot.at("players").at(actor - 1);
+                if (!player.at("alive").get<bool>()) break;
+                BattleAction action;
+                action.round = round;
+                action.expectedRevision = revision;
+                const auto& hand = snapshot.at("selfHand");
+                const auto card = std::find_if(hand.begin(), hand.end(), [](const auto& c) {
+                    return c.at("definitionId") == "arc_pulse" && c.at("playable") == true;
+                });
+                if (card != hand.end() && step < 3) {
+                    const auto& enemies = snapshot.at("enemies");
+                    const auto enemy = std::find_if(enemies.begin(), enemies.end(), [](const auto& e) {
+                        return e.at("alive") == true;
+                    });
+                    require(enemy != enemies.end(), "No living enemy before terminal summary");
+                    action.kind = BattleAction::Kind::PlayCard;
+                    action.cardInstanceId = card->at("instanceId");
+                    action.targetIds = {enemy->at("entityId")};
+                }
+                const auto result = game.apply(actor, action);
+                require(result.errorCode == "OK", "Simulated battle command rejected");
+                revision = result.revision;
+                if (result.summary.is_object()) {
+                    require(result.summary.at("result") == "VICTORY", "Simulated chapter battle was lost");
+                    return;
+                }
+                if (action.kind == BattleAction::Kind::EndTurn) break;
+            }
+        }
+    }
+    throw std::runtime_error("Simulated chapter battle did not finish");
+}
+}
+
+int main() {
+    try {
+        const auto directory = std::filesystem::current_path() /
+            ("OfflineChapterTest-" + std::to_string(newGameplaySeed()));
+        NetworkBattleBackend game(55, directory);
+        const std::vector<RoomMemberSnapshot> members{
+            {1, "Host", "ironclad", true, true}, {2, "Guest", "ironclad", true, true}};
+        const std::string runId = "offline-chapter";
+        require(game.chapterCommand("START_CHAPTER_REQ", runId, 1, Json::object(), members).errorCode == "OK",
+                "Could not start offline chapter");
+        int battles = 0, potions = 0, shops = 0;
+        for (int floor = 1; floor <= AdventureController::FinalFloor; ++floor) {
+            const auto state = game.chapterView(1);
+            const auto room = game.chapterCommand("CHAPTER_SELECT_NODE_REQ", runId, 1,
+                {{"nodeId", state.at("availableNodeIds").front()}, {"expectedRevision", state.at("revision")}}, members);
+            require(room.errorCode == "OK", "Could not advance offline chapter");
+            if (!room.battleId.empty()) {
+                if (!game.view(1).snapshot.at("potionIds").empty()) {
+                    require(game.applyPotion(1,"wrong",1,0,0,false).errorCode=="STALE_STATE","Old battle accepted");
+                    potionRoundTrip(game,room.battleId,potions==1);
+                    require(game.applyPotion(1,room.battleId,1,0,0,false).errorCode=="STALE_STATE","Repeated potion");
+                    ++potions;
+                    winBattle(game,1);
+                } else winBattle(game);
+                ++battles;
+            }
+            if (game.chapterView(1).at("phase") == "VICTORY") break;
+            if (game.chapterView(1).at("phase")=="SHOP") {
+                ++shops;
+                const auto command=[&](int actor,const char* name) {
+                    const auto s=game.chapterView(actor).at("shopView");
+                    return game.chapterCommand("CHAPTER_ACTION_REQ",runId,actor,{{"action",name},
+                        {"index",0},{"id",s.at("shopId")},{"expectedRevision",s.at("revision")}},members).errorCode;
+                };
+                const auto before=game.chapterView(1);
+                require(game.chapterCommand("CHAPTER_ACTION_REQ",runId,1,
+                    {{"action","SELECT_SHOP_ITEM"},{"expectedRevision",before.at("revision")}},members).errorCode=="INVALID_SHOP_SLOT" &&
+                    game.chapterView(1)==before,"Missing slot purchased first item");
+                require(command(1,"SELECT_SHOP_ITEM")=="OK" && command(2,"SELECT_SHOP_ITEM")=="OK" &&
+                    game.chapterView(1)["shopView"]["lastResolution"]=="SAME_SHOP_ITEM","Same item conflict");
+                require(command(1,"SELECT_SHOP_ITEM")=="OK" && command(2,"SKIP_SHOP_PURCHASE")=="OK" &&
+                    game.chapterView(2)["shop"][0]["sold"]==true,"Shared stock");
+            }
+            for (const auto actor : {1u, 2u}) {
+                const auto rewards=game.chapterView(actor);
+                if (rewards.at("potionReward").at("present").get<bool>()) {
+                    const auto action=rewards.at("potionSlotsFree").get<int>()?"CLAIM_POTION_REWARD":"SKIP_POTION_REWARD";
+                    require(game.chapterCommand("CHAPTER_ACTION_REQ",runId,actor,
+                        {{"action",action},{"expectedRevision",rewards.at("revision")}},members).errorCode=="OK","Potion decision");
+                }
+                const auto own = game.chapterView(actor);
+                const auto phase = own.at("phase").get<std::string>();
+                Json payload{{"expectedRevision", own.at("revision")}};
+                if (phase == "REST") payload["action"] = "REST";
+                else if (phase == "SHOP") payload["action"] = "LEAVE_SHOP";
+                else if (actor == 2 && floor == 1 && phase == "REWARD") {
+                    payload["action"] = "CHOOSE_CARD";
+                    payload["id"] = own.at("cardRewards").front();
+                } else payload["action"] = "SKIP_REWARD";
+                require(game.chapterCommand("CHAPTER_ACTION_REQ", runId, actor, payload, members).errorCode == "OK",
+                        "Could not complete offline chapter room");
+            }
+        }
+        const auto history = cardgame::replay::CooperativeHistory(directory);
+        const auto entries = history.list();
+        require(battles > 1 && game.chapterView(2).at("phase") == "VICTORY" &&
+                entries.size() == 1 && entries.front().at("floor") == AdventureController::FinalFloor &&
+                !game.savedChapterId().empty(), "Offline run did not reach the boss or save");
+        std::cout<<"Shops "<<shops<<", potions "<<potions<<std::endl;
+        require(shops && potions>=2,"Offline replay did not exercise shop and potion");
+        int battleFrames = 0;
+        history.play(game.savedChapterId(), 2, [&](const Json& progress, const Json& battle, const Json&) {
+            require(progress.at("selfPlayerId") == 2, "Wrong replay perspective");
+            if (battle.is_object()) ++battleFrames;
+        });
+        require(battleFrames > battles, "Playback omitted battle actions");
+        const auto entry = directory / game.savedChapterId();
+        std::filesystem::remove(entry / "entry.json");
+        std::filesystem::remove(entry / "run.json");
+        std::filesystem::remove(entry);
+        std::filesystem::remove(directory);
+        std::cout << "PASS: offline chapter, " << battles << " battles and validated replay\n";
+    } catch (const std::exception& error) {
+        std::cerr << error.what() << '\n';
+        return 1;
+    }
+}

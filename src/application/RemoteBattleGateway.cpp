@@ -57,6 +57,7 @@ BattleSnapshot snapshot(const Json& j) {
             next ? next->damage : 0, next && !next->targetIds.empty() ? next->targetIds.front() : 0,
             statuses(e.at("statuses")), e.at("definitionId"), e.at("name"), e.at("alive"), std::move(next)});
     }
+    result.selfPotions=j.value("potionIds",std::vector<std::string>{});
     for (const auto& item : j.at("selfHand")) {
         auto own = card(item);
         if (own.ownerId != result.selfPlayerId) throw std::invalid_argument("Unexpected private hand owner");
@@ -75,6 +76,7 @@ BattleEvent event(const Json& j, PlayerId viewer) {
     e.target = d.value("targetId", e.type == "ENTITY_DIED" ? e.actor : EntityId{});
     e.amount = d.value("amount", d.value("count", d.value("round", d.value("counter", 0))));
     e.definitionId = d.value("definitionId", d.value("encounterId", std::string{}));
+    if (e.actor==viewer && d.contains("potionId")) e.definitionId=d.at("potionId");
     e.damageType = d.value("damageType", std::string{});
     e.statusId = d.value("statusId", std::string{});
     e.relicId = d.value("relicId", std::string{});
@@ -109,7 +111,10 @@ BattleEvent event(const Json& j, PlayerId viewer) {
 }
 }
 
-RemoteBattleGateway::RemoteBattleGateway(NetworkBattleGateway::Submit submit) : transport_(std::move(submit)) {}
+RemoteBattleGateway::RemoteBattleGateway(NetworkBattleGateway::Submit submit)
+    : submit_(std::move(submit)), transport_(std::ref(submit_)) {
+    if (!submit_) throw std::invalid_argument("Missing battle request sender");
+}
 
 std::string RemoteBattleGateway::playCard(const PlayCardCommand& command) {
     if (command.round < 1) throw std::invalid_argument("Invalid turn number");
@@ -122,6 +127,14 @@ std::string RemoteBattleGateway::playCard(const PlayCardCommand& command) {
 std::string RemoteBattleGateway::endTurn(const EndTurnCommand& command) {
     if (command.round < 1) throw std::invalid_argument("Invalid turn number");
     const auto id = transport_.endTurn(static_cast<std::uint32_t>(command.round), command.expectedRevision);
+    pending_.insert(id);
+    return id;
+}
+
+std::string RemoteBattleGateway::usePotion(const PotionCommand& command) {
+    if (command.round < 1) throw std::invalid_argument("Invalid turn number");
+    const auto id = submit_(command.discard ? "DISCARD_POTION_REQ" : "USE_POTION_REQ",
+        {{"round", command.round}, {"index", command.index}, {"expectedRevision", command.expectedRevision}});
     pending_.insert(id);
     return id;
 }

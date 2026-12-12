@@ -12,6 +12,8 @@ public:
 
     virtual std::string playCard(const PlayCardCommand&) = 0;
     virtual std::string endTurn(const EndTurnCommand&) = 0;
+    // discard=true removes the item without applying it. The sender determines ownership.
+    virtual std::string usePotion(const PotionCommand&) = 0;
     virtual void requestSnapshot() = 0;
     virtual void clearHandlers() = 0;
     virtual void setResultHandler(ResultHandler) = 0;

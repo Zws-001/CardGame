@@ -1,6 +1,7 @@
 #include "core/BattleEngine.h"
 
 #include <algorithm>
+#include "core/GameplayData.h"
 #include <iterator>
 #include <locale>
 #include <set>
@@ -23,6 +24,13 @@ void BattleEngine::initialize(const BattleConfig& config) {
             playerConfig.maxHp > 1000000 || playerConfig.energy < 0 ||
             playerConfig.energy > 10000 || playerConfig.draw < 0 || playerConfig.draw > 10)
             throw std::invalid_argument("Invalid player configuration");
+        if (!playerConfig.potionIds.empty()) {
+            const auto& data=gameplayData();
+            if (playerConfig.potionIds.size()>std::size_t(data.shop.capacity))
+                throw std::invalid_argument("Too many potions");
+            for (const auto& id:playerConfig.potionIds)
+                if (!data.potions.count(id)) throw std::invalid_argument("Unknown potion");
+        }
         Player player{};
         player.config = playerConfig;
         player.unit = {playerConfig.hp, playerConfig.maxHp};
@@ -94,11 +102,25 @@ BattleEngine::Enemy* BattleEngine::findEnemy(EntityId id) {
     return nullptr;
 }
 
-const BattleEngine::Player* BattleEngine::enemyTarget() const {
-    const Player* target = nullptr;
-    for (const auto& player : players_)
-        if (player.unit.hp && (!target || player.unit.hp < target->unit.hp)) target = &player;
-    return target;
+std::size_t BattleEngine::preferredTargetSlot(const Enemy& enemy) const {
+    // The seed chooses the opening side. Fixed enemy slots stagger attacks even if another enemy dies.
+    const auto slot = static_cast<std::size_t>(&enemy - enemies_.data());
+    return (static_cast<std::size_t>(config_.seed % players_.size()) +
+            static_cast<std::size_t>(round_ - 1) + slot) % players_.size();
+}
+
+const BattleEngine::Player* BattleEngine::enemyTarget(const Enemy& enemy) const {
+    if (players_.empty()) return nullptr;
+    const auto first = preferredTargetSlot(enemy);
+    for (std::size_t offset = 0; offset < players_.size(); ++offset) {
+        const auto& candidate = players_[(first + offset) % players_.size()];
+        if (candidate.unit.hp) return &candidate;
+    }
+    return nullptr;
+}
+
+bool BattleEngine::hasLivingPlayer() const {
+    return std::any_of(players_.begin(), players_.end(), [](const Player& player) { return player.unit.hp > 0; });
 }
 
 std::string BattleEngine::validate(const Player* player, int round, Revision revision) const {
@@ -130,6 +152,10 @@ CommandResult BattleEngine::transact(const Command& command, Apply apply) {
     } catch (const std::exception&) {
         return reject("INTERNAL_ERROR");
     }
+}
+
+CommandResult BattleEngine::usePotion(const PotionCommand& command) {
+    return transact(command,&BattleEngine::applyPotion);
 }
 
 CommandResult BattleEngine::playCard(const PlayCardCommand& command) {
@@ -267,6 +293,7 @@ CommandResult BattleEngine::applyEndTurn(const EndTurnCommand& command) {
         events_.back().relicId = upgraded ? "reserve_plating+" : "reserve_plating";
         gainBlock(player->unit, command.playerId, upgraded ? 4 : 3);
     }
+    tickRegeneration(*player);
     std::vector<CardInstanceId> discarded;
     for (auto& card : player->hand) {
         discarded.push_back(card.instanceId);
@@ -326,18 +353,28 @@ void BattleEngine::enemyPhase() {
     phase_ = BattlePhase::Enemy;
     addEvent("PHASE_CHANGED");
     events_.back().phase = phase_;
-    for (auto& enemy : enemies_) {
-        if (!enemyTarget()) break;
+    for (std::size_t index = 0; index < enemies_.size(); ++index) {
+        if (!hasLivingPlayer()) break;
+        auto& enemy = enemies_[index];
         if (!enemy.unit.hp) continue;
         enemy.unit.block = 0;
         poisonTick(enemy.unit, enemy.config.id);
         if (!enemy.unit.hp) continue;
         updateEnemyPhase(enemy);
-        const auto* target = enemyTarget();
+        const auto* target = enemyTarget(enemy);
         if (!target) break;
         auto* player = findPlayer(target->config.id);
         player->damageTaken += damage(player->unit, enemy.unit, attacks(enemy)[enemy.action],
                                       enemy.config.id, player->config.id);
+        if (!player->unit.hp && hasLivingPlayer()) {
+            const auto downedSlot = static_cast<std::size_t>(player - players_.data());
+            for (std::size_t following = index + 1; following < enemies_.size(); ++following) {
+                const auto& pending = enemies_[following];
+                if (!pending.unit.hp || preferredTargetSlot(pending) != downedSlot) continue;
+                addEvent("ENEMY_INTENT_CHANGED", pending.config.id);
+                events_.back().intent = intentFor(pending);
+            }
+        }
         enemy.action = (enemy.action + 1) % attacks(enemy).size();
         decay(enemy.unit, enemy.config.id);
     }
@@ -347,7 +384,7 @@ void BattleEngine::enemyPhase() {
 
 void BattleEngine::checkOutcome() {
     if (isFinished()) return;
-    if (!enemyTarget()) {
+    if (!hasLivingPlayer()) {
         phase_ = BattlePhase::Defeat;
         reason_ = "ALL_PLAYERS_DEAD";
     } else if (std::none_of(enemies_.begin(), enemies_.end(), [](const Enemy& e) { return e.unit.hp > 0; })) {
@@ -551,6 +588,10 @@ std::vector<BattleEvent> BattleEngine::eventsFor(const std::vector<BattleEvent>&
         if (event.privateTo && event.privateTo != viewer) {
             event.cards.clear();
             event.drawnCards.clear();
+            if (event.type=="POTION_USED" || event.type=="POTION_DISCARDED") {
+                event.definitionId.clear();
+                event.amount=0;
+            }
         }
     return visible;
 }
@@ -567,7 +608,7 @@ CardInstance BattleEngine::visibleCard(const Player& player, CardInstance card) 
 }
 
 std::optional<IntentView> BattleEngine::intentFor(const Enemy& enemy) const {
-    const auto* target = enemyTarget();
+    const auto* target = enemyTarget(enemy);
     if (!target || !enemy.unit.hp || isFinished()) return std::nullopt;
     const int damage = attackAmount(enemy.unit, target->unit, attacks(enemy)[enemy.action]);
     return IntentView{"ATTACK", damage, 1, {target->config.id}, 0, {},
@@ -586,6 +627,7 @@ BattleSnapshot BattleEngine::snapshotFor(PlayerId viewer) const {
                 ? p.attacksPlayed % 3 : 0;
             snapshot.players.back().relics.push_back({id, counter, true});
         }
+        if (viewer == p.config.id) snapshot.selfPotions=p.config.potionIds;
         if (viewer == p.config.id)
             for (const auto& card : p.hand) snapshot.selfHand.push_back(visibleCard(p, card));
     }
@@ -623,7 +665,7 @@ BattleSummary BattleEngine::summary() const {
     BattleSummary result{config_.battleId, reason_, phase_, round_, {}};
     for (const auto& p : players_)
         result.players.push_back({p.config.id, p.unit.hp, p.damageDealt, p.damageTaken, p.cardsPlayed,
-                                  p.config.characterId});
+                                  p.config.characterId,p.config.potionIds});
     if (isFinished()) result.durationMs = static_cast<std::uint64_t>(
         std::chrono::duration_cast<std::chrono::milliseconds>(endedAt_ - startedAt_).count());
     return result;
@@ -641,6 +683,10 @@ std::string BattleEngine::stateDigest() const {
     for (const auto& p : players_) {
         out << ' ' << p.config.id;
         unit(p.unit);
+        out << " potions " << p.config.potionIds.size();
+        for (const auto& id:p.config.potionIds) out << ' ' << id.size() << ':' << id;
+        out << " regen " << p.regeneration.size();
+        for (auto tick:p.regeneration) out << ' ' << tick.first << ' ' << tick.second;
         out << ' ' << p.energy << ' ' << p.ended << ' ' << p.cardsPlayed << ' ' << p.attacksPlayed
             << ' ' << p.damageDealt << ' ' << p.damageTaken;
         for (const auto* pile : {&p.hand, &p.draw, &p.discard, &p.exhaust, &p.power}) {

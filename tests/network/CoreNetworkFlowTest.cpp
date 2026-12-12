@@ -244,6 +244,18 @@ void verifyNetwork(Flow flow, bool useCore = false, bool chapter = false, bool f
         };
         winBattle(firstBattle);
         waitFor(io, [&] { return state(guestMessages)["phase"] == "REWARD"; }, "Victory did not open chapter rewards");
+        // Resolve each private drop before making the main reward choice.
+        for (int actor=1; actor<=2; ++actor) {
+            auto& gateway=actor==1 ? hostGateway : guestGateway;
+            const auto& messages=actor==1 ? hostMessages : guestMessages;
+            const auto current=state(messages);
+            if (current.at("potionReward").at("present").get<bool>()) {
+                const auto rev=current.at("revision").get<std::uint64_t>();
+                require(reply(io,messages,gateway.chapterAction("SKIP_POTION_REWARD",rev)).at("ok"),"Skip potion");
+                waitFor(io,[&]{return state(guestMessages)["revision"]>rev && state(hostMessages)["revision"]>rev;},
+                        "Potion decision not published");
+            }
+        }
         const auto rewards = state(guestMessages);
         const auto card = rewards["cardRewards"][0].get<std::string>();
         require(reply(io, hostMessages, hostGateway.chapterAction("SKIP_REWARD", rewards["revision"])).at("ok"),
@@ -296,6 +308,7 @@ void verifyNetwork(Flow flow, bool useCore = false, bool chapter = false, bool f
                         waitFor(io, [&] { return state(guestMessages)["revision"] > revision; },
                                 "Chapter room action did not reach guest");
                     };
+                    if (progress.at("potionReward").at("present").get<bool>()) send("SKIP_POTION_REWARD");
                     if (progress["phase"] == "RELIC_REWARD" && !progress["relicRewards"].empty()) {
                         send("CHOOSE_RELIC", progress["relicRewards"][0]);
                         choseRelic = true;
@@ -304,7 +317,13 @@ void verifyNetwork(Flow flow, bool useCore = false, bool chapter = false, bool f
                         rested = true;
                     } else if (progress["phase"] == "SHOP") {
                         if (!boughtCard && progress["gold"] >= progress["shop"][0]["price"]) {
-                            send("BUY_ITEM");
+                            send("SELECT_SHOP_ITEM",progress.at("shopView").at("shopId").get<std::string>());
+                            const auto rev=state(guestMessages).at("revision").get<std::uint64_t>();
+                            require(reply(io,guestMessages,guestGateway.chapterAction("SKIP_SHOP_PURCHASE",rev)).at("ok"),
+                                    "Partner did not skip");
+                            waitFor(io,[&]{return state(hostMessages)["revision"]>rev && state(guestMessages)["revision"]>rev;},
+                                    "Shop selection not settled");
+                            require(state(hostMessages)["shop"][0]["sold"]==true,"Purchase not committed");
                             boughtCard = true;
                         }
                         send("LEAVE_SHOP");

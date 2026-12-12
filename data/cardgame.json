@@ -1,5 +1,5 @@
 {
-  "version": "trial-3",
+  "version": "trial-5-shop",
   "cards": [
     {
       "cost": 1,
@@ -14,7 +14,15 @@
       "id": "acid_circuit",
       "target": "Self",
       "type": "Power",
-      "name": "酸蚀回路"
+      "name": "酸蚀回路",
+      "characterId": "pathfinder",
+      "rarity": "RARE",
+      "keywordIds": [
+        "NoxiousFumes",
+        "Poison"
+      ],
+      "assetId": "cards/acid_circuit",
+      "description": "每回合开始时对所有敌人施加2层中毒。"
     },
     {
       "cost": 1,
@@ -29,7 +37,14 @@
       "id": "arc_pulse",
       "target": "SingleEnemy",
       "type": "Attack",
-      "name": "电弧脉冲"
+      "name": "电弧脉冲",
+      "characterId": "common",
+      "rarity": "COMMON",
+      "keywordIds": [
+        "Damage"
+      ],
+      "assetId": "cards/arc_pulse",
+      "description": "对一个敌人造成7点伤害。"
     },
     {
       "cost": 1,
@@ -44,7 +59,14 @@
       "id": "bulkhead",
       "target": "Self",
       "type": "Skill",
-      "name": "隔离护板"
+      "name": "隔离护板",
+      "characterId": "common",
+      "rarity": "COMMON",
+      "keywordIds": [
+        "Block"
+      ],
+      "assetId": "cards/bulkhead",
+      "description": "获得6点格挡。"
     },
     {
       "cost": 1,
@@ -59,7 +81,16 @@
       "id": "compound_reagent",
       "target": "SingleEnemy",
       "type": "Skill",
-      "name": "复合试剂"
+      "name": "复合试剂",
+      "characterId": "pathfinder",
+      "rarity": "RARE",
+      "keywordIds": [
+        "MultiplyPoison",
+        "Exhaust",
+        "Poison"
+      ],
+      "assetId": "cards/compound_reagent",
+      "description": "使目标的中毒层数翻倍。消耗。"
     },
     {
       "cost": 1,
@@ -74,7 +105,15 @@
       "id": "corrode",
       "target": "SingleEnemy",
       "type": "Skill",
-      "name": "腐蚀剂"
+      "name": "腐蚀剂",
+      "characterId": "pathfinder",
+      "rarity": "COMMON",
+      "keywordIds": [
+        "Poison",
+        "Exhaust"
+      ],
+      "assetId": "cards/corrode",
+      "description": "对目标施加4层中毒。消耗。"
     },
     {
       "cost": 1,
@@ -89,7 +128,14 @@
       "id": "crossfire",
       "target": "AllEnemies",
       "type": "Attack",
-      "name": "交叉火力"
+      "name": "交叉火力",
+      "characterId": "common",
+      "rarity": "COMMON",
+      "keywordIds": [
+        "Damage"
+      ],
+      "assetId": "cards/crossfire",
+      "description": "对所有敌人各造成两次4点伤害。"
     },
     {
       "cost": 1,
@@ -104,7 +150,15 @@
       "id": "iron_shell",
       "target": "Self",
       "type": "Power",
-      "name": "铁壳"
+      "name": "铁壳",
+      "characterId": "engineer",
+      "rarity": "RARE",
+      "keywordIds": [
+        "Metallicize",
+        "Block"
+      ],
+      "assetId": "cards/iron_shell",
+      "description": "每次结束回合时获得2点格挡。"
     },
     {
       "cost": 1,
@@ -119,7 +173,14 @@
       "id": "overcharge",
       "target": "Self",
       "type": "Power",
-      "name": "过载"
+      "name": "过载",
+      "characterId": "engineer",
+      "rarity": "COMMON",
+      "keywordIds": [
+        "Strength"
+      ],
+      "assetId": "cards/overcharge",
+      "description": "本场战斗获得2点力量。"
     },
     {
       "cost": 1,
@@ -134,7 +195,15 @@
       "id": "pressure_ram",
       "target": "SingleEnemy",
       "type": "Attack",
-      "name": "压力冲锤"
+      "name": "压力冲锤",
+      "characterId": "engineer",
+      "rarity": "COMMON",
+      "keywordIds": [
+        "BlockDamage",
+        "Block"
+      ],
+      "assetId": "cards/pressure_ram",
+      "description": "对目标造成等同于当前格挡值的伤害。"
     },
     {
       "cost": 0,
@@ -154,7 +223,15 @@
       "id": "recycle",
       "target": "Self",
       "type": "Skill",
-      "name": "回收"
+      "name": "回收",
+      "characterId": "common",
+      "rarity": "COMMON",
+      "keywordIds": [
+        "Discard",
+        "Draw"
+      ],
+      "assetId": "cards/recycle",
+      "description": "选择1张手牌弃掉，然后抽2张牌。"
     },
     {
       "cost": 2,
@@ -169,7 +246,15 @@
       "id": "seal_bulkhead",
       "target": "Self",
       "type": "Power",
-      "name": "封闭舱门"
+      "name": "封闭舱门",
+      "characterId": "engineer",
+      "rarity": "RARE",
+      "keywordIds": [
+        "Barricade",
+        "Block"
+      ],
+      "assetId": "cards/seal_bulkhead",
+      "description": "本场战斗在回合开始时保留格挡。"
     },
     {
       "cost": 0,
@@ -184,7 +269,14 @@
       "id": "signal_boost",
       "target": "Self",
       "type": "Skill",
-      "name": "信号增强"
+      "name": "信号增强",
+      "characterId": "common",
+      "rarity": "RARE",
+      "keywordIds": [
+        "Draw"
+      ],
+      "assetId": "cards/signal_boost",
+      "description": "抽2张牌。"
     },
     {
       "target": "AllEnemies",
@@ -199,7 +291,14 @@
       ],
       "destination": "Discard",
       "type": "Attack",
-      "cost": 1
+      "cost": 1,
+      "characterId": "common",
+      "rarity": "RARE",
+      "keywordIds": [
+        "Damage"
+      ],
+      "assetId": "cards/static_shower",
+      "description": "对所有敌人各造成两次3点伤害。"
     },
     {
       "target": "SingleEnemy",
@@ -219,7 +318,15 @@
       ],
       "destination": "Discard",
       "type": "Attack",
-      "cost": 1
+      "cost": 1,
+      "characterId": "common",
+      "rarity": "RARE",
+      "keywordIds": [
+        "Damage",
+        "Vulnerable"
+      ],
+      "assetId": "cards/fault_line",
+      "description": "对目标造成5点伤害并施加2层易伤。"
     },
     {
       "target": "SingleEnemy",
@@ -234,7 +341,14 @@
       ],
       "destination": "Discard",
       "type": "Skill",
-      "cost": 0
+      "cost": 0,
+      "characterId": "common",
+      "rarity": "COMMON",
+      "keywordIds": [
+        "Weak"
+      ],
+      "assetId": "cards/dampener",
+      "description": "对目标施加1层虚弱。"
     },
     {
       "target": "Self",
@@ -254,7 +368,15 @@
       ],
       "destination": "Discard",
       "type": "Skill",
-      "cost": 1
+      "cost": 1,
+      "characterId": "engineer",
+      "rarity": "COMMON",
+      "keywordIds": [
+        "Block",
+        "DoubleBlock"
+      ],
+      "assetId": "cards/counterplate",
+      "description": "获得4点格挡，再使格挡翻倍。"
     },
     {
       "target": "SingleEnemy",
@@ -274,7 +396,16 @@
       ],
       "destination": "Discard",
       "type": "Attack",
-      "cost": 1
+      "cost": 1,
+      "characterId": "pathfinder",
+      "rarity": "COMMON",
+      "keywordIds": [
+        "Damage",
+        "ConditionalDamage",
+        "Poison"
+      ],
+      "assetId": "cards/acid_spark",
+      "description": "对目标造成4点伤害。若目标已中毒，追加6点伤害。"
     },
     {
       "target": "Self",
@@ -289,7 +420,14 @@
       ],
       "destination": "Power",
       "type": "Power",
-      "cost": 1
+      "cost": 1,
+      "characterId": "pathfinder",
+      "rarity": "COMMON",
+      "keywordIds": [
+        "Dexterity"
+      ],
+      "assetId": "cards/focus_lens",
+      "description": "本场战斗获得1点敏捷。"
     },
     {
       "id": "anchored_frame",
@@ -305,7 +443,15 @@
           "amount": 1,
           "hitCount": 1
         }
-      ]
+      ],
+      "characterId": "engineer",
+      "rarity": "COMMON",
+      "keywordIds": [
+        "Barricade",
+        "Block"
+      ],
+      "assetId": "cards/anchored_frame",
+      "description": "本场战斗在回合开始时保留格挡。"
     },
     {
       "id": "toxin_amplifier",
@@ -326,7 +472,16 @@
           "amount": 2,
           "hitCount": 1
         }
-      ]
+      ],
+      "characterId": "pathfinder",
+      "rarity": "COMMON",
+      "keywordIds": [
+        "Poison",
+        "MultiplyPoison",
+        "Exhaust"
+      ],
+      "assetId": "cards/toxin_amplifier",
+      "description": "对目标施加2层中毒，再使其中毒层数翻倍。消耗。"
     }
   ],
   "players": [
@@ -339,7 +494,7 @@
         "anchored_frame",
         "arc_pulse"
       ],
-      "draw": 5,
+      "draw": 4,
       "energy": 3,
       "hp": 40,
       "maxHp": 40,
@@ -486,5 +641,334 @@
         "phaseThreshold": 21
       }
     ]
-  }
+  },
+  "shop": {
+    "solo": [
+      [
+        3,
+        4
+      ],
+      [
+        1,
+        2
+      ],
+      [
+        1,
+        2
+      ],
+      [
+        2,
+        3
+      ]
+    ],
+    "duo": [
+      [
+        5,
+        6
+      ],
+      [
+        2,
+        3
+      ],
+      [
+        2,
+        3
+      ],
+      [
+        3,
+        4
+      ]
+    ],
+    "prices": [
+      [
+        25,
+        40
+      ],
+      [
+        45,
+        75
+      ],
+      [
+        70,
+        120
+      ],
+      [
+        15,
+        35
+      ]
+    ],
+    "capacity": 3,
+    "normalDrop": 40,
+    "eliteDrop": 60
+  },
+  "keywords": [
+    {
+      "id": "Damage",
+      "name": "伤害",
+      "description": "扣除格挡后减少生命"
+    },
+    {
+      "id": "Block",
+      "name": "格挡",
+      "description": "优先抵挡攻击伤害"
+    },
+    {
+      "id": "Draw",
+      "name": "抽牌",
+      "description": "从抽牌堆抽取卡牌"
+    },
+    {
+      "id": "Poison",
+      "name": "中毒",
+      "description": "回合结算时失去生命并衰减"
+    },
+    {
+      "id": "Strength",
+      "name": "力量",
+      "description": "提高攻击伤害"
+    },
+    {
+      "id": "Weak",
+      "name": "虚弱",
+      "description": "降低造成的攻击伤害"
+    },
+    {
+      "id": "Vulnerable",
+      "name": "易伤",
+      "description": "提高受到的攻击伤害"
+    },
+    {
+      "id": "Discard",
+      "name": "弃牌",
+      "description": "移入弃牌堆"
+    },
+    {
+      "id": "Dexterity",
+      "name": "敏捷",
+      "description": "提高卡牌格挡"
+    },
+    {
+      "id": "Metallicize",
+      "name": "回合末格挡",
+      "description": "结束回合时获得格挡"
+    },
+    {
+      "id": "Barricade",
+      "name": "保留格挡",
+      "description": "跨回合保留格挡"
+    },
+    {
+      "id": "NoxiousFumes",
+      "name": "持续施毒",
+      "description": "每回合向敌人施加中毒"
+    },
+    {
+      "id": "MultiplyPoison",
+      "name": "中毒翻倍",
+      "description": "将目标的中毒层数乘以指定倍数"
+    },
+    {
+      "id": "DoubleBlock",
+      "name": "格挡翻倍",
+      "description": "使当前格挡翻倍"
+    },
+    {
+      "id": "BlockDamage",
+      "name": "格挡转伤害",
+      "description": "按当前格挡造成伤害"
+    },
+    {
+      "id": "ConditionalDamage",
+      "name": "条件伤害",
+      "description": "满足条件时追加伤害"
+    },
+    {
+      "id": "Exhaust",
+      "name": "消耗",
+      "description": "移入消耗堆"
+    },
+    {
+      "id": "Heal",
+      "name": "治疗",
+      "description": "回复生命，不超过上限"
+    },
+    {
+      "id": "Energy",
+      "name": "能量",
+      "description": "本回合增加可用能量"
+    },
+    {
+      "id": "Cleanse",
+      "name": "净化",
+      "description": "移除虚弱、易伤与中毒"
+    },
+    {
+      "id": "Regen",
+      "name": "再生",
+      "description": "每次结束回合时恢复生命"
+    }
+  ],
+  "potions": [
+    {
+      "potionId": "heal_potion",
+      "name": "治疗药水",
+      "effect": "Heal",
+      "amount": 15,
+      "turns": 1,
+      "description": "恢复15点生命",
+      "assetId": "potions/heal",
+      "keywordIds": [
+        "Heal"
+      ]
+    },
+    {
+      "potionId": "block_potion",
+      "name": "格挡药水",
+      "effect": "Block",
+      "amount": 12,
+      "turns": 1,
+      "description": "获得12点格挡",
+      "assetId": "potions/block",
+      "keywordIds": [
+        "Block"
+      ]
+    },
+    {
+      "potionId": "strength_potion",
+      "name": "力量药水",
+      "effect": "Strength",
+      "amount": 2,
+      "turns": 1,
+      "description": "本场战斗获得2点力量",
+      "assetId": "potions/strength",
+      "keywordIds": [
+        "Strength"
+      ]
+    },
+    {
+      "potionId": "dexterity_potion",
+      "name": "敏捷药水",
+      "effect": "Dexterity",
+      "amount": 2,
+      "turns": 1,
+      "description": "本场战斗获得2点敏捷",
+      "assetId": "potions/dexterity",
+      "keywordIds": [
+        "Dexterity"
+      ]
+    },
+    {
+      "potionId": "energy_potion",
+      "name": "能量药水",
+      "effect": "Energy",
+      "amount": 2,
+      "turns": 1,
+      "description": "本回合获得2点能量",
+      "assetId": "potions/energy",
+      "keywordIds": [
+        "Energy"
+      ]
+    },
+    {
+      "potionId": "draw_potion",
+      "name": "抽牌药水",
+      "effect": "Draw",
+      "amount": 3,
+      "turns": 1,
+      "description": "抽取3张牌",
+      "assetId": "potions/draw",
+      "keywordIds": [
+        "Draw"
+      ]
+    },
+    {
+      "potionId": "cleanse_potion",
+      "name": "净化药水",
+      "effect": "Cleanse",
+      "amount": 1,
+      "turns": 1,
+      "description": "清除中毒、虚弱和易伤",
+      "assetId": "potions/cleanse",
+      "keywordIds": [
+        "Cleanse"
+      ]
+    },
+    {
+      "potionId": "regen_potion",
+      "name": "再生药水",
+      "effect": "Regen",
+      "amount": 4,
+      "turns": 3,
+      "description": "连续3次回合结束时恢复4点生命",
+      "assetId": "potions/regen",
+      "keywordIds": [
+        "Regen"
+      ]
+    }
+  ],
+  "relics": [
+    {
+      "id": "recovery_patch",
+      "name": "恢复贴片",
+      "description": "战后恢复生命",
+      "assetId": "relics/recovery_patch",
+      "shop": true
+    },
+    {
+      "id": "field_kit",
+      "name": "急救包",
+      "description": "战斗开始时获得1点力量",
+      "assetId": "relics/field_kit",
+      "shop": true
+    },
+    {
+      "id": "spare_pouch",
+      "name": "备用口袋",
+      "description": "首回合额外抽牌",
+      "assetId": "relics/spare_pouch",
+      "shop": true
+    },
+    {
+      "id": "shock_lining",
+      "name": "缓冲内衬",
+      "description": "首回合获得格挡",
+      "assetId": "relics/shock_lining",
+      "shop": true
+    },
+    {
+      "id": "reserve_cell",
+      "name": "备用电池",
+      "description": "首回合获得能量",
+      "assetId": "relics/reserve_cell",
+      "shop": true
+    },
+    {
+      "id": "precision_badge",
+      "name": "精密徽章",
+      "description": "每回合每打出三张攻击牌获得1点敏捷",
+      "assetId": "relics/precision_badge",
+      "shop": true
+    },
+    {
+      "id": "reinforced_brace",
+      "name": "加固护腕",
+      "description": "每三次攻击获得格挡",
+      "assetId": "relics/reinforced_brace",
+      "shop": true
+    },
+    {
+      "id": "momentum_coil",
+      "name": "动能线圈",
+      "description": "每回合每打出三张攻击牌获得1点力量",
+      "assetId": "relics/momentum_coil",
+      "shop": true
+    },
+    {
+      "id": "reserve_plating",
+      "name": "备用护甲",
+      "description": "回合结束时获得格挡",
+      "assetId": "relics/reserve_plating",
+      "shop": false
+    }
+  ]
 }

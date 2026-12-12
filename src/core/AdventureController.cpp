@@ -1,4 +1,5 @@
 #include "core/AdventureController.h"
+#include "core/ShopSystem.h"
 #include "core/AdventureRoom.h"
 #include "core/GameplayData.h"
 #include "core/GameplaySeed.h"
@@ -60,6 +61,8 @@ bool AdventureController::startAdventure(const std::string& characterId) {
     auto map = generateMap(nextSeed);
     state_ = {characterId, "MAP", map.startNodeId, player.hp, player.maxHp, player.deck,
               player.relics, map.nodes.front().next};
+    state_.potionCapacity = gameplayData().shop.capacity;
+    shopRevision_ = 0;
     map_ = std::move(map);
     seed_ = nextSeed;
     ++run_;
@@ -263,7 +266,7 @@ bool AdventureController::selectMapNode(int id) {
                                   [&](const MapNode& item) { return item.id == id; });
     if (node == map_.nodes.end()) return false;
     std::string nextPhase = cardgame::detail::roomFor(node->type).entryPhase();
-    if (nextPhase == "SHOP") shop_ = createShop(id);
+    if (nextPhase == "SHOP" && !cooperative_) shop_ = ShopSystem::generate(seed_,id,state_);
     state_.currentNodeId = id;
     state_.availableNodeIds.clear();
     state_.phase = std::move(nextPhase);
@@ -293,6 +296,7 @@ BattleConfig AdventureController::createBattleConfig() const {
     player.maxHp = state_.maxHp;
     player.deck = state_.masterDeck;
     player.relics = state_.relicIds;
+    player.potionIds = state_.potionIds;
     for (const auto& id : player.deck) {
         if (!id.empty() && id.back() == '+') {
             const auto base = id.substr(0, id.size() - 1);
@@ -308,6 +312,14 @@ bool AdventureController::completeBattle(const BattleSummary& summary) {
         summary.players.size() != 1 || summary.players.front().id != 1 ||
         summary.players.front().finalHp < 0 || summary.players.front().finalHp > state_.maxHp)
         return false;
+    // Combat may consume items but cannot invent, duplicate or reorder them.
+    auto remaining = summary.players.front().potionIds;
+    auto cursor = state_.potionIds.begin();
+    for (const auto& id : remaining) {
+        cursor = std::find(cursor,state_.potionIds.end(),id);
+        if (cursor == state_.potionIds.end()) return false;
+        ++cursor;
+    }
     switch (summary.result) {
     case BattlePhase::Victory: {
         if (!summary.players.front().finalHp) return false;
@@ -322,6 +334,15 @@ bool AdventureController::completeBattle(const BattleSummary& summary) {
             sampleChoices(options, 3, rewardRandom);
             offeredRelics_ = std::move(options);
         }
+        if (std::string_view(reward.nextPhase) != "VICTORY") {
+            const auto& data = gameplayData();
+            const auto chance = std::string_view(reward.nextPhase)=="RELIC_REWARD" ?
+                data.shop.eliteDrop : data.shop.normalDrop;
+            std::seed_seq domain{seed_, static_cast<std::uint32_t>(state_.currentNodeId), rewardOwner_, 0x504f544eU};
+            std::mt19937 rng(domain);
+            if (int(rng()%100)<chance)
+                state_.potionReward=std::next(data.potions.begin(),rng()%data.potions.size())->first; // One roll per victory.
+        }
         state_.phase = reward.nextPhase;
         state_.gold += reward.gold;
         break;
@@ -335,6 +356,7 @@ bool AdventureController::completeBattle(const BattleSummary& summary) {
         break;
     default: return false;
     }
+    state_.potionIds=std::move(remaining);
     state_.hp = summary.players.front().finalHp;
     return true;
 }
@@ -408,36 +430,51 @@ bool AdventureController::removeCard(std::size_t deckIndex) {
     return true;
 }
 
-std::vector<ShopItem> AdventureController::createShop(int nodeId) const {
-    std::seed_seq domain{seed_, static_cast<std::uint32_t>(nodeId), 0x53484f50U};
-    std::mt19937 random(domain);
-    const std::vector<std::string> cards{"crossfire", "overcharge", "recycle", "corrode", "bulkhead"};
-    const auto first = random() % cards.size();
-    const auto second = (first + 1 + random() % (cards.size() - 1)) % cards.size();
-    std::vector<ShopItem> items{{cards[first], "CARD", 28}, {cards[second], "CARD", 36}};
-    std::vector<std::string> unowned;
-    for (const auto& id : eliteRelics) {
-        if (id == "reserve_plating") continue;
-        if (std::find(state_.relicIds.begin(), state_.relicIds.end(), id) == state_.relicIds.end() &&
-            std::find(state_.relicIds.begin(), state_.relicIds.end(), id + "+") == state_.relicIds.end())
-            unowned.push_back(id);
-    }
-    if (!unowned.empty()) items.push_back({unowned[random() % unowned.size()], "RELIC", 72});
-    return items;
+std::vector<ShopItem> AdventureController::getShop() const {
+    return state_.phase=="SHOP" ? shop_ : std::vector<ShopItem>{};
 }
 
-std::vector<ShopItem> AdventureController::getShop() const {
-    return state_.phase == "SHOP" ? shop_ : std::vector<ShopItem>{};
+ShopView AdventureController::getShopView() const {
+    if (state_.phase!="SHOP") return {};
+    return ShopSystem::view(state_,shop_,battleId(),shopRevision_);
+}
+
+std::string AdventureController::tryBuyShopItem(std::size_t index) {
+    auto state = state_;
+    auto stock = shop_;
+    auto error=ShopSystem::buy(state,stock,index);
+    if (!error.empty()) return error;
+    state_=std::move(state);
+    shop_=std::move(stock);
+    ++shopRevision_;
+    return "OK";
 }
 
 bool AdventureController::buyShopItem(std::size_t index) {
-    if (state_.phase != "SHOP" || index >= shop_.size()) return false;
-    auto& item = shop_[index];
-    if (item.sold || state_.gold < item.price) return false;
-    auto& inventory = item.type == "CARD" ? state_.masterDeck : state_.relicIds;
-    inventory.push_back(item.id);
-    state_.gold -= item.price;
-    item.sold = true;
+    return tryBuyShopItem(index)=="OK";
+}
+
+std::string AdventureController::claimPotionReward() {
+    if (state_.potionReward.empty()) return "NO_POTION_REWARD";
+    if (state_.potionIds.size()>=std::size_t(state_.potionCapacity)) return "POTION_SLOTS_FULL";
+    auto next=*this;
+    next.state_.potionIds.push_back(state_.potionReward);
+    next.skipPotionReward();
+    *this=std::move(next);
+    return "OK";
+}
+
+bool AdventureController::skipPotionReward() {
+    if (state_.potionReward.empty()) return false;
+    if (state_.phase=="POTION_REWARD") advance();
+    state_.potionReward.clear();
+    return true;
+}
+
+bool AdventureController::discardPotion(std::size_t slot) {
+    if (state_.phase=="BATTLE" || isFinished() || slot>=state_.potionIds.size()) return false;
+    state_.potionIds.erase(state_.potionIds.begin()+slot);
+    if (state_.phase=="SHOP") ++shopRevision_;
     return true;
 }
 
@@ -466,6 +503,10 @@ bool AdventureController::claimTreasure() {
 }
 
 void AdventureController::advance() {
+    if ((state_.phase=="REWARD" || state_.phase=="RELIC_REWARD") && !state_.potionReward.empty()) {
+        state_.phase="POTION_REWARD";
+        return;
+    }
     state_.availableNodeIds = currentNode().next;
     state_.phase = "MAP";
 }

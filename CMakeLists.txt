@@ -40,6 +40,8 @@ add_library(GameCore
     src/application/FrontendBattleFixture.cpp
     src/core/BattleEngine.cpp
     src/core/GameplayData.cpp
+    src/core/ShopSystem.cpp
+    src/core/PotionSystem.cpp
     src/core/CooperativeAdventure.cpp
     src/core/AdventureController.cpp
     src/core/HostBattleSession.cpp
@@ -65,9 +67,17 @@ target_link_libraries(CardGameCoreDemo PRIVATE GameCore)
 
 include(CTest)
 if(BUILD_TESTING)
+    add_executable(ShopPotionTest tests/ShopPotionTest.cpp)
+    target_link_libraries(ShopPotionTest PRIVATE GameCore)
+    add_test(NAME ShopPotionTest COMMAND ShopPotionTest)
+
     add_executable(CooperativeAdventureTest tests/CooperativeAdventureTest.cpp)
     target_link_libraries(CooperativeAdventureTest PRIVATE GameCore)
     add_test(NAME CooperativeAdventureTest COMMAND CooperativeAdventureTest)
+
+    add_executable(CooperativeChapterOfflineTest tests/CooperativeChapterOfflineTest.cpp)
+    target_link_libraries(CooperativeChapterOfflineTest PRIVATE CardGameBattleBackend)
+    add_test(NAME CooperativeChapterOfflineTest COMMAND CooperativeChapterOfflineTest)
 
     add_executable(CardGameCombatTests tests/CombatTests.cpp)
     target_link_libraries(CardGameCombatTests PRIVATE GameCore)

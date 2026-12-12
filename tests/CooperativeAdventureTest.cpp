@@ -30,6 +30,7 @@ void requireUnchanged(const CooperativeAdventureView& before, const CooperativeA
     const auto& b = after.player;
     require(before.revision == after.revision && before.waitingForPartner == after.waitingForPartner &&
             a.currentNodeId == b.currentNodeId && a.phase == b.phase && a.hp == b.hp &&
+            a.potionIds==b.potionIds && a.potionReward==b.potionReward &&
             a.gold == b.gold && a.masterDeck == b.masterDeck && a.relicIds == b.relicIds &&
             a.availableNodeIds == b.availableNodeIds && before.cardRewards == after.cardRewards &&
             before.relicRewards == after.relicRewards &&
@@ -120,6 +121,13 @@ int main() {
                 std::cout << "PASS: shared chapter, separate rewards, persistent decks and HP, authority and revisions\n";
                 return 0;
             }
+            for (auto actor:{11u,22u}) {
+                auto v=run.view(actor).value();
+                if (!v.player.potionReward.empty())
+                    require(run.act(actor,{Kind::SkipPotion},v.revision),"Could not skip potion");
+            }
+            a=run.view(11).value();
+            b=run.view(22).value();
             if (a.player.phase == "REWARD") {
                 require(!b.cardRewards.empty(), "Guest has no reward");
                 require(run.act(11, {Kind::SkipReward}, a.revision), "Host could not skip reward");
@@ -136,6 +144,58 @@ int main() {
                     verifyRollback(run, [&] { return run.act(11, {Kind::BuyItem}, a.revision); });
                     require(!run.act(11, {Kind::BuyItem}, a.revision) &&
                             !run.act(11, {Kind::BuyItem}, a.revision + 1), "Shop charged for a repeated purchase");
+                    require(run.view(11)->player.gold==a.player.gold && !run.view(11)->shop[0].sold,
+                            "Charged before partner decision");
+                    auto expected=run.view(22)->revision;
+                    auto both=run;
+                    const auto second=b.shop.at(1);
+                    require(b.player.gold>=second.price,"Test shop too expensive");
+                    verifyRollback(both,[&]{return both.act(22,{Kind::BuyItem,1},expected);});
+                    auto left=both.view(11).value(), right=both.view(22).value();
+                    require(left.player.gold==a.player.gold-a.shop[0].price &&
+                            right.player.gold==b.player.gold-second.price &&
+                            left.shop[1].sold && right.shop[0].sold &&
+                            left.player.masterDeck.size()==a.player.masterDeck.size()+1 &&
+                            right.player.masterDeck.size()==b.player.masterDeck.size()+1 &&
+                            left.shopView.lastResolution=="PURCHASED","Pair failed");
+                    auto poor=run;
+                    require(poor.act(11,{Kind::ClearSelection},expected),"Reset choice failed");
+                    for (int n=0;n<16;++n) {
+                        auto guest=poor.view(22).value();
+                        auto slot=std::find_if(guest.shopView.slots.begin()+1,guest.shopView.slots.end(),
+                            [](const auto& s){return s.available && s.type=="CARD";});
+                        if (slot==guest.shopView.slots.end()) break;
+                        require(poor.act(22,{Kind::BuyItem,slot->slotIndex},guest.revision) &&
+                                poor.act(11,{Kind::SkipPurchase},guest.revision+1),"Guest purchase failed");
+                    }
+                    auto wallet=poor.view(22).value();
+                    auto expensive=std::find_if(wallet.shopView.slots.begin()+1,wallet.shopView.slots.end(),
+                        [](const auto& s){return s.disabledReason=="NOT_ENOUGH_GOLD";});
+                    require(expensive!=wallet.shopView.slots.end(),"Missing unaffordable item");
+                    require(poor.act(11,{Kind::BuyItem},wallet.revision) &&
+                            poor.act(22,{Kind::BuyItem,expensive->slotIndex},wallet.revision+1) &&
+                            poor.view(11)->shopView.lastResolution=="SHOP_TRANSACTION_REJECTED" &&
+                            poor.view(11)->player.gold==a.player.gold && !poor.view(11)->shop[0].sold &&
+                            poor.view(22)->player.gold==wallet.player.gold &&
+                            poor.view(11)->shopView.selections.front().choice=="NONE","Partial transaction");
+                    auto cancel=run;
+                    require(cancel.act(11,{Kind::ClearSelection},expected) &&
+                            cancel.act(22,{Kind::LeaveShop},expected+1) &&
+                            cancel.act(11,{Kind::BuyItem},expected+2) &&
+                            cancel.view(11)->shop[0].sold &&
+                            !cancel.act(22,{Kind::BuyItem,1},expected+3),"Cancel or solo purchase after departure failed");
+                    auto disconnected=run;
+                    require(disconnected.abort() && disconnected.view(11)->player.gold==a.player.gold &&
+                            !disconnected.act(22,{Kind::SkipPurchase},expected),"Abort settled pending purchase");
+                    auto skips=run;
+                    require(skips.act(11,{Kind::ClearSelection},expected) &&
+                            skips.act(11,{Kind::SkipPurchase},expected+1) &&
+                            skips.act(22,{Kind::SkipPurchase},expected+2) &&
+                            skips.view(11)->shopView.lastResolution=="SKIPPED" &&
+                            skips.view(11)->player.gold==a.player.gold,"Double skip failed");
+                    verifyRollback(run,[&]{return run.act(22,{Kind::SkipPurchase},expected);});
+                    require(run.view(11)->player.gold==a.player.gold-a.shop[0].price && run.view(22)->shop[0].sold,
+                            "Skip did not settle purchase");
                     a = run.view(11).value();
                     b = run.view(22).value();
                     purchased = true;

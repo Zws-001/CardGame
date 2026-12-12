@@ -18,6 +18,27 @@ struct ShopItem {
     int price;
     bool sold = false;
 };
+struct ShopItemView {
+    std::size_t slotIndex;
+    std::string type, itemId;
+    int price;
+    bool sold, available;
+    std::string disabledReason;
+};
+struct ShopSelectionView {
+    PlayerId playerId;
+    std::string choice = "NONE";
+    int slotIndex = -1;
+};
+struct ShopView {
+    std::string shopId;
+    Revision revision = 0;
+    std::vector<ShopItemView> slots;
+    std::vector<ShopSelectionView> selections;
+    bool waitingForPartner = false;
+    std::string lastResolution;
+};
+struct PotionRewardView { bool present; std::string potionId; };
 struct AdventureSnapshot {
     std::string characterId, phase = "IDLE";
     int currentNodeId = 0, hp = 0, maxHp = 0;
@@ -26,6 +47,8 @@ struct AdventureSnapshot {
     std::vector<int> availableNodeIds;
     int gold = 0;
     std::vector<std::string> potionIds;
+    std::string potionReward;
+    int potionCapacity = 0;
 };
 
 BattleConfig demoBattle(std::uint32_t seed, bool cooperative);
@@ -38,17 +61,12 @@ public:
     explicit AdventureController(std::uint32_t seed) : fixedSeed_(seed), seed_(seed) {}
     std::uint32_t seed() const { return seed_; }
     bool startAdventure(const std::string& characterId);
-    const AdventureSnapshot& getSnapshot() const { return state_; }
-    const MapDTO& getMap() const { return map_; }
+    AdventureSnapshot getSnapshot() const { return state_; }
+    MapDTO getMap() const { return map_; }
     bool selectMapNode(int nodeId);
-    bool debugJumpToNode(int nodeId);
     BattleConfig createBattleConfig() const;
     bool completeBattle(const BattleSummary& summary);
     RewardDTO getReward() const;
-    int getPendingGoldReward() const { return pendingGold_; }
-    std::string getPendingPotionReward() const { return pendingPotion_; }
-    bool claimGoldReward();
-    bool claimPotionReward();
     bool chooseCardReward(const CardDefinitionId& cardId);
     bool skipReward();
     bool rest();
@@ -60,6 +78,12 @@ public:
     std::vector<ShopItem> getShop() const;
     bool buyShopItem(std::size_t index);
     bool leaveShop();
+    ShopView getShopView() const;
+    std::string tryBuyShopItem(std::size_t);
+    PotionRewardView getPotionReward() const { return {!state_.potionReward.empty(), state_.potionReward}; }
+    std::string claimPotionReward();
+    bool skipPotionReward();
+    bool discardPotion(std::size_t);
     bool claimTreasure();
     bool isFinished() const;
 
@@ -67,7 +91,10 @@ private:
     std::string battleId() const;
     static MapDTO generateMap(std::uint32_t seed);
     const MapNode& currentNode() const;
-    std::vector<ShopItem> createShop(int nodeId) const;
+    friend class CooperativeAdventure;
+    bool cooperative_ = false;
+    PlayerId rewardOwner_ = 1;
+    Revision shopRevision_ = 0;
     void advance();
     std::optional<std::uint32_t> fixedSeed_;
     std::uint32_t seed_ = 0;
@@ -76,6 +103,4 @@ private:
     MapDTO map_;
     std::vector<std::string> offeredRelics_;
     std::vector<ShopItem> shop_;
-    int pendingGold_ = 0;
-    std::string pendingPotion_;
 };

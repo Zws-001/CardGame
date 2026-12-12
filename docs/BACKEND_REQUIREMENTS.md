@@ -499,3 +499,45 @@ public:
 - `targetIds` 必须能明确指向具体敌人。
 - 敌人死亡后不得作为合法目标。
 - 多敌人意图必须逐实体提供。
+
+## 17. 客户端 `abort()` 崩溃记录（待 Core / 后端核查）
+
+### 17.1 现象
+
+Debug 版 `CardGame.exe` 曾弹出 Microsoft Visual C++ Runtime Library 的
+“Debug Error!”窗口，进程信息为：
+
+```text
+D:\2026\fans\tower\CardGame\build32-frontend\bin\CardGame\Debug\CardGame.exe
+abort() has been called
+```
+
+弹窗出现后进程不会自动退出，需要人工选择“中止”。事件日志中曾记录同一
+Debug 客户端的 APPCRASH `0xc0000005`，偏移 `0x005eed54`，但当前弹窗本身
+没有提供 C++ 异常类型或调用栈。
+
+该问题在一次旧版 `CardGame.exe` 仍可能驻留时再次启动 Debug 客户端后出现。
+关闭全部残留进程后，从干净状态启动可以正常进入主菜单，当前标准输出没有
+断言文本。
+
+### 17.2 目前确认的归属边界
+
+- 前端 `Classes/` 目录没有主动调用 `std::abort()` 或 `std::terminate()`。
+- 弹窗中的 `abort()` 是 MSVC 运行库在未捕获异常、断言或运行时终止后的提示，
+  不能仅凭弹窗判断具体抛错模块。
+- Core、Network 和 Application 层存在大量抛出 `invalid_argument`、
+  `logic_error`、`runtime_error` 等异常的路径。
+- 按当前项目分工，此问题交由 Core / 后端检查异常边界和调试堆栈；前端不增加
+  `abort()` 屏蔽或异常吞没逻辑。
+
+### 17.3 请后端协助确认
+
+1. 在 Debug 构建中复现并保存 `abort()` 前的第一次异常、调用栈和触发线程。
+2. 检查应用层调用 Core / Network 的边界是否存在未捕获异常；对外应返回明确错误，
+   不应让异常越过模块边界触发 `std::terminate()`。
+3. 确认残留客户端或重复实例不会共享、覆盖或破坏网络会话、Core 状态和本地文件。
+4. 修复后提供：
+   - 触发条件；
+   - 根因文件与函数；
+   - 修复提交；
+   - 连续正常启动、关闭后重开以及重复启动的验证结果。

@@ -538,3 +538,53 @@ Core 地图改为三张原作羊皮纸纵向拼接的长卷：
 - 精英奖励沿用同一流程，点击遗物奖励后进入遗物选择页。
 - Core 快照新增 `potionIds`，战斗和地图 HUD 会同步显示已领取药水。
 
+### 9.13 联机正式流程接入
+
+联机入口已从演示状态切换为真实 TCP 会话：
+
+- `MultiplayerScene` 创建或加入真实房间，默认端口为 `7777`。
+- `RoomScene` 读取 `ROOM_STATE`，使用 `SELECT_CHARACTER_REQ` 和
+  `READY_REQ`；只有房主在两名玩家都准备后可开始整章。
+- `AdventureMapScene` 读取每人独享的 `CHAPTER_STATE`，房主通过
+  `CHAPTER_SELECT_NODE_REQ` 推进共享路线。
+- 战斗使用 `RemoteBattleGateway`，手牌、费用、玩家列表、敌人、
+  意图和状态均来自后端战斗快照；队友只显示公开状态和手牌数。
+- `RewardScene` 使用 `CHOOSE_CARD`、`CHOOSE_RELIC` 和 `SKIP_REWARD`。
+- `RestSiteScene` 使用 `REST` 和 `UPGRADE_CARD`；锻造面板读取
+  `CHAPTER_STATE.masterDeck`。当前后端没有 `MEND` 动作，因此没有伪造
+  队友愈合入口。
+- 战斗结束后等待 `BATTLE_END` 与后续 `CHAPTER_STATE`，再按
+  `phase` 进入奖励、营火、地图或结算页，不再回到本地模拟联机。
+- `COMMAND_RES`、`SYNC_RES` 和本地错误已转发给
+  `RemoteBattleGateway`，避免请求回执和断线重同步被吞掉。
+
+当前构建入口：
+
+```text
+D:\2026\fans\tower\CardGame\build32-frontend\bin\CardGame\Debug\CardGame.exe
+```
+
+本机界面冒烟已进入“房间 · 房主”页面。继续开始真实房间时，Windows
+防火墙弹出了 `game Module` 的公共/专用网络访问授权提示；该提示属于
+系统安全权限，前端没有自动处理。允许该程序访问后，才能在同一台机器
+启动房主与加入者，或在两台设备上完成端到端联机验收。
+
+尚未在正式联机流程中接入的页面：
+
+- 商店：单机和联机已接入共享 `ShopScene`，读取 `ShopView/shopView`；
+  支持商品槽、空槽、悬停说明、双方选择头像、撤回、跳过和离店。
+- 宝箱和未知事件：当前 Core 的整章地图没有向这两个房间阶段推进；
+  前后端补齐房间动作后再接入，不使用演示奖励替代。
+- 联机战斗药水请求：Core 和 `RemoteBattleGateway` 已实现，但
+  `NetworkClient`、`NetworkHost` 与 `HostCommandDispatcher` 尚未注册
+  `USE_POTION_REQ` / `DISCARD_POTION_REQ`，真实 TCP 仍不可用。
+
+本轮 `ctest` 仍记录到两个后端测试失败：
+
+- `CooperativeAdventureTest`：在 `complete-battle` 故障注入点抛出未捕获
+  `bad allocation`。
+- `CoreNetworkFlowTest`：返回 `Chapter end turn failed`。
+
+这两个失败均位于后端测试/实现，不应通过前端模拟数据绕过；前端正式
+联机接线不依赖这两个失败用例作为通过条件，但整章两端验收需要后端先修复。
+

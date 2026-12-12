@@ -13,6 +13,7 @@ public:
 
     std::string playCard(const PlayCardCommand&) override;
     std::string endTurn(const EndTurnCommand&) override;
+    std::string usePotion(const PotionCommand&) override;
     void requestSnapshot() override;
     void clearHandlers() override;
     void setResultHandler(ResultHandler) override;

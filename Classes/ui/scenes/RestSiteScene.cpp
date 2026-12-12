@@ -11,7 +11,9 @@
 #include "ui/demo/CoopRunSession.h"
 #include "ui/demo/MultiplayerMapSession.h"
 #include "ui/runtime/AdventureRuntime.h"
+#include "ui/runtime/CoopNetworkRuntime.h"
 #include "ui/scenes/AdventureMapScene.h"
+#include "ui/scenes/ResultScene.h"
 #include "ui/widgets/CardGridPanel.h"
 #include "ui/widgets/BattleHud.h"
 #include "ui/widgets/TeammatePanel.h"
@@ -193,6 +195,14 @@ bool RestSiteScene::initWithOptions(
             runtime.adventure().phase == "REST") {
             return buildOriginalRestCore();
         }
+    } else {
+        auto& network =
+            ui::runtime::CoopNetworkRuntime::instance();
+        if (network.active() && network.hasChapter()) {
+            networkMode_ = true;
+            return buildNetworkRest();
+        }
+        return buildOriginalRestCoop();
     }
 
     ui::addLabel(
@@ -355,6 +365,486 @@ bool RestSiteScene::initWithOptions(
     hint_->setPosition(Vec2(center.x, origin.y + 55.0f));
     hint_->setHorizontalAlignment(TextHAlignment::CENTER);
     addChild(hint_, 2);
+    refreshUI();
+    return true;
+}
+
+bool RestSiteScene::buildNetworkRest() {
+    auto& network =
+        ui::runtime::CoopNetworkRuntime::instance();
+    if (!network.hasChapter()) {
+        return false;
+    }
+    const auto& chapter = network.chapter();
+    if (chapter.value("phase", std::string{}) != "REST") {
+        if (chapter.value("phase", std::string{}) == "MAP") {
+            ui::SceneNavigator::replace(
+                AdventureMapScene::createScene(
+                    true, localPlayerIsHost_));
+            return true;
+        }
+        return false;
+    }
+
+    const Size visible = Director::getInstance()->getVisibleSize();
+    const Vec2 origin = Director::getInstance()->getVisibleOrigin();
+    const Vec2 center(
+        origin.x + visible.width * 0.5f,
+        origin.y + visible.height * 0.5f);
+    Director::getInstance()->setClearColor(
+        ui::toColor4F(Color4B(5, 10, 8, 255)));
+
+    auto background = Sprite::create(
+        ui::AssetLibrary::sceneBackground(
+            "rest_overgrowth_bg"));
+    if (background) {
+        const float scale = std::max(
+            visible.width /
+                background->getContentSize().width,
+            visible.height /
+                background->getContentSize().height);
+        background->setScale(scale);
+        background->setPosition(center);
+        addChild(background, -5);
+    }
+    auto leftLog = ui::AssetLibrary::createSprite(
+        ui::AssetLibrary::sceneBackground(
+            "rest_overgrowth_log_left"),
+        Size(285.0f, 185.0f));
+    if (leftLog) {
+        leftLog->setPosition(
+            Vec2(center.x - 150.0f, center.y - 160.0f));
+        addChild(leftLog, 0);
+    }
+    auto rightLog = ui::AssetLibrary::createSprite(
+        ui::AssetLibrary::sceneBackground(
+            "rest_overgrowth_log_right"),
+        Size(285.0f, 180.0f));
+    if (rightLog) {
+        rightLog->setPosition(
+            Vec2(center.x + 165.0f, center.y - 165.0f));
+        addChild(rightLog, 0);
+    }
+    auto fire = ui::AssetLibrary::createSprite(
+        ui::AssetLibrary::sceneBackground(
+            "rest_overgrowth_fire"),
+        Size(190.0f, 132.0f));
+    if (fire) {
+        fire->setPosition(
+            Vec2(center.x, center.y - 190.0f));
+        addChild(fire, 2);
+    }
+    auto flame = Sprite::create(
+        ui::AssetLibrary::sceneBackground(
+            "rest_overgrowth_flame"));
+    if (flame) {
+        flame->setScale(0.30f);
+        flame->setPosition(
+            Vec2(center.x, center.y - 145.0f));
+        flame->setColor(Color3B(121, 232, 65));
+        flame->setBlendFunc(BlendFunc::ADDITIVE);
+        addChild(flame, 4);
+    }
+
+    const bool silent =
+        chapter.value("characterId", std::string{}) ==
+        "pathfinder";
+    auto character = ui::AssetLibrary::createSprite(
+        ui::AssetLibrary::characterRest(
+            silent ? "silent" : "ironclad"),
+        Size(235.0f, 235.0f));
+    if (character) {
+        character->setPosition(
+            Vec2(center.x - 245.0f, center.y - 150.0f));
+        addChild(character, 1);
+    }
+
+    auto prompt = ui::makeLabel(
+        chapter.value("waitingForPartner", false)
+            ? "正在等待队友完成营火选择。"
+            : "我该做什么呢？",
+        33.0f,
+        Color4B(246, 236, 208, 255));
+    prompt->enableOutline(
+        Color4B(8, 14, 10, 230), 3.0f);
+    prompt->setPosition(
+        Vec2(center.x,
+             origin.y + visible.height - 205.0f));
+    addChild(prompt, 5);
+
+    ui::BattleHudData hudData;
+    hudData.title = "营火";
+    hudData.characterId =
+        silent ? "silent" : "ironclad";
+    hudData.hp = chapter.value("hp", 0);
+    hudData.maxHp = chapter.value("maxHp", 0);
+    hudData.gold = chapter.value("gold", 0);
+    hudData.act = 1;
+    int floor = 1;
+    const int currentId =
+        chapter.value("currentNodeId", 0);
+    for (const auto& node : chapter["map"]["nodes"]) {
+        if (node.value("id", 0) == currentId) {
+            floor = node.value("floor", 0) + 1;
+            break;
+        }
+    }
+    hudData.floor = floor;
+    hudData.deckCount =
+        static_cast<int>(chapter["masterDeck"].size());
+    hudData.roomType = "map_rest";
+    hudData.roomName = "营火";
+    for (const auto& relic : chapter["relicIds"]) {
+        if (relic.is_string()) {
+            hudData.relicIds.push_back(
+                relic.get<std::string>());
+        }
+    }
+    hudData.potionCapacity = 3;
+    auto* hud = ui::BattleHud::create(
+        hudData,
+        [this] { openHudMap(); },
+        [this] { showHudDeck(); },
+        [] {});
+    addChild(hud, 100);
+
+    auto restIcon =
+        ui::AssetLibrary::createSprite(
+            ui::AssetLibrary::restOptionArtwork("heal"),
+            Size(82.0f, 56.0f));
+    if (restIcon) {
+        restIcon->setPosition(
+            Vec2(center.x - 95.0f,
+                 origin.y + visible.height - 355.0f));
+        addChild(restIcon, 4);
+    }
+    auto forgeIcon =
+        ui::AssetLibrary::createSprite(
+            ui::AssetLibrary::restOptionArtwork("smith"),
+            Size(82.0f, 56.0f));
+    if (forgeIcon) {
+        forgeIcon->setPosition(
+            Vec2(center.x + 95.0f,
+                 origin.y + visible.height - 355.0f));
+        addChild(forgeIcon, 4);
+    }
+
+    auto* rest = ui::makeMenuButton(
+        "休息",
+        Vec2(center.x - 95.0f,
+             origin.y + visible.height - 405.0f),
+        [this] {
+            chooseAction(0, RestAction::Rest);
+        },
+        19.0f);
+    auto* forge = ui::makeMenuButton(
+        "锻造",
+        Vec2(center.x + 95.0f,
+             origin.y + visible.height - 405.0f),
+        [this] {
+            chooseAction(0, RestAction::Forge);
+        },
+        19.0f);
+    actionButtons_[0] = {rest, forge, nullptr};
+    auto menu = Menu::create(rest, forge, nullptr);
+    menu->setPosition(Vec2::ZERO);
+    addChild(menu, 6);
+
+    networkHint_ = ui::makeLabel(
+        chapter.value("waitingForPartner", false)
+            ? "你已处理完营火，正在等待队友。"
+            : "休息恢复 30% 最大生命；锻造升级牌组中的一张牌。",
+        18.0f,
+        Color4B(241, 232, 205, 245),
+        Size(900.0f, 54.0f));
+    networkHint_->setHorizontalAlignment(
+        TextHAlignment::CENTER);
+    networkHint_->enableOutline(
+        Color4B(8, 14, 10, 225), 2.0f);
+    networkHint_->setPosition(
+        Vec2(center.x, origin.y + 82.0f));
+    addChild(networkHint_, 6);
+
+    addChild(
+        ui::makeRibbonBackButton(
+            Vec2(origin.x + 90.0f, origin.y + 72.0f),
+            [this] {
+                if (networkHint_) {
+                    networkHint_->setString(
+                        "请先完成营火选择；双方完成后将返回地图。");
+                }
+            }),
+        7);
+    scheduleUpdate();
+    return true;
+}
+
+void RestSiteScene::update(float) {
+    if (!networkMode_) {
+        return;
+    }
+    ui::runtime::CoopNetworkRuntime::instance().pump();
+    syncNetworkRest();
+}
+
+void RestSiteScene::syncNetworkRest() {
+    auto& network =
+        ui::runtime::CoopNetworkRuntime::instance();
+    if (!network.hasChapter()) {
+        return;
+    }
+    const auto& chapter = network.chapter();
+    const auto phase =
+        chapter.value("phase", std::string{});
+    if (phase == "MAP") {
+        unscheduleUpdate();
+        ui::SceneNavigator::replace(
+            AdventureMapScene::createScene(
+                true, localPlayerIsHost_));
+        return;
+    }
+    if (phase == "VICTORY" ||
+        phase == "DEFEAT" ||
+        phase == "ABORTED") {
+        unscheduleUpdate();
+        ui::SceneNavigator::replace(
+            ResultScene::createScene(
+                phase == "VICTORY",
+                true,
+                localPlayerIsHost_,
+                phase == "VICTORY"));
+        return;
+    }
+    if (networkHint_) {
+        if (chapter.value(
+                "waitingForPartner", false)) {
+            networkHint_->setString(
+                "你已处理完营火，正在等待队友。");
+        } else if (networkActionPending_) {
+            networkHint_->setString(
+                "已提交选择，等待后端返回章节状态。");
+        }
+    }
+}
+
+bool RestSiteScene::buildOriginalRestCoop() {
+    const Size visible = Director::getInstance()->getVisibleSize();
+    const Vec2 origin = Director::getInstance()->getVisibleOrigin();
+    const Vec2 center(
+        origin.x + visible.width * 0.5f,
+        origin.y + visible.height * 0.5f);
+    Director::getInstance()->setClearColor(
+        ui::toColor4F(Color4B(5, 10, 8, 255)));
+
+    auto background = Sprite::create(
+        ui::AssetLibrary::sceneBackground("rest_overgrowth_bg"));
+    if (background) {
+        const float scale = std::max(
+            visible.width / background->getContentSize().width,
+            visible.height / background->getContentSize().height);
+        background->setScale(scale);
+        background->setPosition(center);
+        addChild(background, -5);
+    }
+
+    auto leftLog = ui::AssetLibrary::createSprite(
+        ui::AssetLibrary::sceneBackground("rest_overgrowth_log_left"),
+        Size(285.0f, 185.0f));
+    if (leftLog) {
+        leftLog->setPosition(
+            Vec2(center.x - 150.0f, center.y - 160.0f));
+        addChild(leftLog, 0);
+    }
+    auto rightLog = ui::AssetLibrary::createSprite(
+        ui::AssetLibrary::sceneBackground("rest_overgrowth_log_right"),
+        Size(285.0f, 180.0f));
+    if (rightLog) {
+        rightLog->setPosition(
+            Vec2(center.x + 165.0f, center.y - 165.0f));
+        addChild(rightLog, 0);
+    }
+    auto fire = ui::AssetLibrary::createSprite(
+        ui::AssetLibrary::sceneBackground("rest_overgrowth_fire"),
+        Size(190.0f, 132.0f));
+    if (fire) {
+        fire->setPosition(
+            Vec2(center.x, center.y - 190.0f));
+        addChild(fire, 2);
+    }
+    auto flame = Sprite::create(
+        ui::AssetLibrary::sceneBackground("rest_overgrowth_flame"));
+    if (flame) {
+        flame->setScale(0.30f);
+        flame->setPosition(
+            Vec2(center.x, center.y - 145.0f));
+        flame->setColor(Color3B(121, 232, 65));
+        flame->setBlendFunc(BlendFunc::ADDITIVE);
+        addChild(flame, 4);
+    }
+    auto flameCore = Sprite::create(
+        ui::AssetLibrary::sceneBackground("rest_overgrowth_flame"));
+    if (flameCore) {
+        flameCore->setScale(0.22f);
+        flameCore->setPosition(
+            Vec2(center.x, center.y - 140.0f));
+        flameCore->setColor(Color3B(230, 255, 132));
+        flameCore->setBlendFunc(BlendFunc::ADDITIVE);
+        addChild(flameCore, 5);
+    }
+
+    auto& session = ui::demo::CoopRunSession::instance();
+    const auto& players = session.players();
+    for (int playerIndex = 0; playerIndex < 2; ++playerIndex) {
+        const auto& player =
+            players[static_cast<std::size_t>(playerIndex)];
+        const float x = center.x + (playerIndex == 0 ? -245.0f : 245.0f);
+        auto character = ui::AssetLibrary::createSprite(
+            ui::AssetLibrary::characterRest(
+                player.character == "静默猎手"
+                    ? "silent"
+                    : "ironclad"),
+            Size(235.0f, 235.0f));
+        if (character) {
+            character->setPosition(Vec2(x, center.y - 150.0f));
+            addChild(character, 1);
+        }
+
+        playerPanels_[playerIndex] = ui::TeammatePanel::create({
+            player.name + (playerIndex == 0 ? "（你）" : ""),
+            player.character,
+            player.hp,
+            player.maxHp,
+            0,
+            static_cast<int>(player.deck.size()),
+            "等待选择",
+            false,
+        });
+        playerPanels_[playerIndex]->setPosition(
+            Vec2(x, center.y - 270.0f));
+        playerPanels_[playerIndex]->setScale(0.62f);
+        playerPanels_[playerIndex]->setVisible(false);
+        addChild(playerPanels_[playerIndex], 1);
+
+        actionStatus_[playerIndex] =
+            ui::makeLabel("尚未选择", 16.0f, ui::inkMuted());
+        actionStatus_[playerIndex]->setPosition(
+            Vec2(x, origin.y + visible.height - 495.0f));
+        addChild(actionStatus_[playerIndex], 5);
+    }
+
+    auto prompt = ui::makeLabel(
+        "我该做什么呢？",
+        33.0f,
+        Color4B(246, 236, 208, 255));
+    prompt->enableOutline(Color4B(8, 14, 10, 230), 3.0f);
+    prompt->setPosition(
+        Vec2(center.x, origin.y + visible.height - 205.0f));
+    addChild(prompt, 5);
+
+    ui::BattleHudData hudData;
+    const auto& local = players.front();
+    hudData.title = "营火";
+    hudData.characterId =
+        local.character == "静默猎手" ? "silent" : "ironclad";
+    hudData.hp = local.hp;
+    hudData.maxHp = local.maxHp;
+    hudData.gold = local.gold;
+    hudData.act = 1;
+    const auto& map = ui::demo::MultiplayerMapSession::instance();
+    const auto* node = map.findNode(map.currentNodeId());
+    hudData.floor = node ? node->row + 1 : 1;
+    hudData.deckCount = static_cast<int>(local.deck.size());
+    hudData.roomType = "map_rest";
+    hudData.roomName = "营火";
+    hudData.relicIds = local.relics;
+    hudData.potionIds = local.potions;
+    hudData.potionCapacity = local.potionCapacity;
+    auto* hud = ui::BattleHud::create(
+        hudData,
+        [this] { openHudMap(); },
+        [this] { showHudDeck(); },
+        [] {});
+    addChild(hud, 100);
+
+    struct Choice {
+        RestAction action;
+        const char* label;
+        const char* artwork;
+    };
+    const std::array<Choice, 3> choices{{
+        {RestAction::Rest, "休息", "heal"},
+        {RestAction::Forge, "锻造", "smith"},
+        {RestAction::Mend, "愈合", "mend"},
+    }};
+    auto* actionMenu = Menu::create();
+    actionMenu->setPosition(Vec2::ZERO);
+    addChild(actionMenu, 6);
+    for (int playerIndex = 0; playerIndex < 2; ++playerIndex) {
+        const float rowCenter =
+            center.x + (playerIndex == 0 ? -255.0f : 255.0f);
+        for (std::size_t option = 0; option < choices.size(); ++option) {
+            const float x =
+                rowCenter + (static_cast<float>(option) - 1.0f) * 88.0f;
+            const float y = origin.y + visible.height - 355.0f;
+            auto icon = ui::AssetLibrary::createSprite(
+                ui::AssetLibrary::restOptionArtwork(
+                    choices[option].artwork),
+                Size(82.0f, 56.0f));
+            if (icon) {
+                icon->setPosition(Vec2(x, y));
+                addChild(icon, 4);
+            }
+            auto* button = ui::makeMenuButton(
+                choices[option].label,
+                Vec2(x, y - 48.0f),
+                [this, playerIndex, action = choices[option].action] {
+                    chooseAction(playerIndex, action);
+                },
+                17.0f);
+            actionButtons_[static_cast<std::size_t>(playerIndex)]
+                          [option] = button;
+            actionMenu->addChild(button);
+        }
+        auto owner = ui::makeLabel(
+            players[static_cast<std::size_t>(playerIndex)].name +
+                (playerIndex == 0 ? "（你）" : ""),
+            18.0f,
+            Color4B(241, 232, 205, 255));
+        owner->enableOutline(Color4B(8, 14, 10, 225), 2.0f);
+        owner->setPosition(Vec2(rowCenter, origin.y + visible.height - 315.0f));
+        addChild(owner, 5);
+    }
+
+    finishLabel_ = ui::makeLabel("等待两人选择", 21.0f, ui::inkMuted());
+    finishButton_ = MenuItemLabel::create(
+        finishLabel_,
+        [this](Ref*) {
+            if (resolved_) {
+                returnToMap();
+            } else {
+                resolveRestSite();
+            }
+        });
+    finishButton_->setPosition(
+        Vec2(center.x, origin.y + 78.0f));
+    finishButton_->setEnabled(false);
+    actionMenu->addChild(finishButton_);
+
+    hint_ = ui::makeLabel(
+        "休息恢复 30% 最大生命；锻造升级一张牌；愈合为队友恢复 10 点生命。",
+        16.0f,
+        Color4B(226, 217, 196, 235),
+        Size(900.0f, 40.0f));
+    hint_->setHorizontalAlignment(TextHAlignment::CENTER);
+    hint_->setPosition(
+        Vec2(center.x, origin.y + 122.0f));
+    addChild(hint_, 5);
+
+    addChild(
+        ui::makeRibbonBackButton(
+            Vec2(origin.x + 90.0f, origin.y + 72.0f),
+            [this] { returnToMap(); }),
+        110);
     refreshUI();
     return true;
 }
@@ -619,7 +1109,10 @@ bool RestSiteScene::buildOriginalRestCore() {
         return data;
     };
     auto* hud = ui::BattleHud::create(
-        hudData(), [] {}, [] {}, [] {});
+        hudData(),
+        [this] { openHudMap(); },
+        [this] { showHudDeck(); },
+        [] {});
     addChild(hud, 100);
 
     struct Option {
@@ -887,6 +1380,36 @@ bool RestSiteScene::buildOriginalRestCore() {
 }
 
 void RestSiteScene::chooseAction(int playerIndex, RestAction action) {
+    if (networkMode_) {
+        if (playerIndex != 0 ||
+            networkActionPending_ ||
+            action == RestAction::Mend) {
+            return;
+        }
+        if (action == RestAction::Forge) {
+            selections_[0] = RestAction::Forge;
+            openForgeOverlay(0);
+            return;
+        }
+        auto& network =
+            ui::runtime::CoopNetworkRuntime::instance();
+        networkActionPending_ = true;
+        const auto request =
+            network.chapterAction("REST");
+        for (auto* button : actionButtons_[0]) {
+            if (button) {
+                button->setEnabled(false);
+            }
+        }
+        if (request.empty() && networkHint_) {
+            networkActionPending_ = false;
+            networkHint_->setString(
+                network.localError().empty()
+                    ? "无法提交营火选择。"
+                    : network.localError());
+        }
+        return;
+    }
     const int activePlayers = multiplayer_ ? 2 : 1;
     if (resolved_ || playerIndex < 0 || playerIndex >= activePlayers ||
         actionCommitted_[static_cast<std::size_t>(playerIndex)]) {
@@ -926,6 +1449,136 @@ void RestSiteScene::chooseAction(int playerIndex, RestAction action) {
 
 void RestSiteScene::openForgeOverlay(int playerIndex) {
     if (forgePanel_ || forgePlayerIndex_ >= 0) {
+        return;
+    }
+    if (networkMode_) {
+        auto& network =
+            ui::runtime::CoopNetworkRuntime::instance();
+        if (!network.hasChapter() || playerIndex != 0) {
+            return;
+        }
+        forgePlayerIndex_ = 0;
+        std::vector<std::string> deck;
+        const auto& rawDeck =
+            network.chapter()["masterDeck"];
+        for (const auto& item : rawDeck) {
+            deck.push_back(
+                item.is_string()
+                    ? item.get<std::string>()
+                    : item.value(
+                          "definitionId",
+                          std::string{}));
+        }
+        forgePanel_ = ui::CardGridPanel::create(
+            "锻造",
+            "点击一张未升级的牌，确认后由后端升级。",
+            ui::CardGridPanel::Mode::Select);
+        std::vector<ui::CardViewData> cards;
+        const bool silent =
+            network.chapter().value(
+                "characterId", std::string{}) ==
+            "pathfinder";
+        const std::string characterId =
+            silent ? "silent" : "ironclad";
+        for (std::size_t index = 0;
+             index < deck.size();
+             ++index) {
+            std::string id = deck[index];
+            const bool upgraded =
+                !id.empty() && id.back() == '+';
+            if (upgraded) {
+                id.pop_back();
+            }
+            const auto definition =
+                gameplayData().cards.find(id);
+            if (definition == gameplayData().cards.end()) {
+                continue;
+            }
+            const auto& card = definition->second;
+            cards.push_back({
+                characterId,
+                std::to_string(index),
+                card.name +
+                    (upgraded ? "+" : ""),
+                coreCardTypeName(card.type),
+                coreEffectText(card, upgraded),
+                card.cost,
+                card.target == TargetType::SingleEnemy,
+                !upgraded,
+                id,
+                card.target == TargetType::SingleEnemy ||
+                    card.target == TargetType::AllEnemies,
+                coreEffectText(card, true),
+            });
+        }
+        forgePanel_->setDetailProvider(
+            [deck](std::size_t index) {
+                if (index >= deck.size()) {
+                    return std::string(
+                        "卡牌信息不可用");
+                }
+                std::string id = deck[index];
+                const bool upgraded =
+                    !id.empty() && id.back() == '+';
+                if (upgraded) {
+                    id.pop_back();
+                }
+                const auto definition =
+                    gameplayData().cards.find(id);
+                if (definition ==
+                    gameplayData().cards.end()) {
+                    return std::string(
+                        "卡牌信息不可用");
+                }
+                const auto& card = definition->second;
+                return card.name +
+                       (upgraded ? "\n已升级"
+                                 : "\n尚未升级") +
+                       "\n\n费用 " +
+                       std::to_string(card.cost) +
+                       " · " +
+                       coreCardTypeName(card.type) +
+                       "\n\n当前：" +
+                       coreEffectText(card, upgraded) +
+                       (upgraded
+                            ? ""
+                            : "\n\n升级后：" +
+                                  coreEffectText(card, true) +
+                                  "\n\n再次点击确认升级。");
+            });
+        forgePanel_->setCloseHandler(
+            [this] { closeForgeOverlay(true); });
+        forgePanel_->setSelectionHandler(
+            [this](std::size_t index) {
+                auto& active =
+                    ui::runtime::CoopNetworkRuntime::instance();
+                networkActionPending_ = true;
+                const auto request =
+                    active.chapterAction(
+                        "UPGRADE_CARD",
+                        {},
+                        index);
+                if (request.empty()) {
+                    networkActionPending_ = false;
+                    if (networkHint_) {
+                        networkHint_->setString(
+                            active.localError().empty()
+                                ? "无法提交锻造请求。"
+                                : active.localError());
+                    }
+                    return;
+                }
+                actionCommitted_[0] = true;
+                selections_[0] = RestAction::Forge;
+                for (auto* button : actionButtons_[0]) {
+                    if (button) {
+                        button->setEnabled(false);
+                    }
+                }
+                closeForgeOverlay(false);
+            });
+        forgePanel_->setCards(cards);
+        addChild(forgePanel_, 30);
         return;
     }
     forgePlayerIndex_ = playerIndex;
@@ -1075,12 +1728,21 @@ void RestSiteScene::resolveRestSite() {
 }
 
 void RestSiteScene::returnToMap() {
+    if (networkMode_) {
+        ui::SceneNavigator::replace(
+            AdventureMapScene::createScene(
+                true, localPlayerIsHost_));
+        return;
+    }
     ui::demo::MultiplayerMapSession::instance().completeCurrentNode();
     ui::SceneNavigator::replace(
         AdventureMapScene::createScene(multiplayer_, localPlayerIsHost_));
 }
 
 void RestSiteScene::refreshUI(bool animateHealth) {
+    if (networkMode_) {
+        return;
+    }
     const auto& players = ui::demo::CoopRunSession::instance().players();
     const int activePlayers = multiplayer_ ? 2 : 1;
     for (int playerIndex = 0; playerIndex < activePlayers; ++playerIndex) {
@@ -1132,6 +1794,7 @@ void RestSiteScene::refreshUI(bool animateHealth) {
                         .empty());
             }
         }
+
     }
 
     const bool ready = selections_[0] != RestAction::None &&
@@ -1144,6 +1807,88 @@ void RestSiteScene::refreshUI(bool animateHealth) {
                                            : "请选择营火行动")));
     finishLabel_->setTextColor(ready || resolved_ ? ui::ink() : ui::inkMuted());
     finishButton_->setEnabled(ready || resolved_);
+}
+
+void RestSiteScene::openHudMap() {
+    ui::SceneNavigator::push(
+        AdventureMapScene::createScene(
+            multiplayer_, localPlayerIsHost_, true));
+}
+
+void RestSiteScene::showHudDeck() {
+    std::string characterId = "ironclad";
+    std::vector<std::string> deck;
+    auto& network =
+        ui::runtime::CoopNetworkRuntime::instance();
+    if (network.active() && network.hasChapter()) {
+        const auto& chapter = network.chapter();
+        characterId =
+            chapter.value("characterId", std::string{}) ==
+                    "pathfinder"
+                ? "silent"
+                : "ironclad";
+        for (const auto& item : chapter["masterDeck"]) {
+            deck.push_back(
+                item.is_string()
+                    ? item.get<std::string>()
+                    : item.value(
+                          "definitionId",
+                          std::string{}));
+        }
+    } else {
+        auto& runtime =
+            ui::runtime::AdventureRuntime::instance();
+        if (runtime.active()) {
+            const auto adventure = runtime.adventure();
+            characterId = runtime.displayCharacterId();
+            deck = adventure.masterDeck;
+        } else {
+            const auto& players =
+                ui::demo::CoopRunSession::instance().players();
+            if (!players.empty()) {
+                characterId =
+                    players.front().character == "静默猎手"
+                        ? "silent"
+                        : "ironclad";
+                deck = players.front().deck;
+            }
+        }
+    }
+
+    std::vector<ui::CardViewData> cards;
+    for (std::size_t index = 0; index < deck.size(); ++index) {
+        std::string id = deck[index];
+        const bool upgraded =
+            !id.empty() && id.back() == '+';
+        if (upgraded) id.pop_back();
+        const auto found = gameplayData().cards.find(id);
+        if (found == gameplayData().cards.end()) {
+            continue;
+        }
+        const auto& card = found->second;
+        cards.push_back({
+            characterId,
+            "rest-deck-" + std::to_string(index),
+            card.name + (upgraded ? "+" : ""),
+            coreCardTypeName(card.type),
+            coreEffectText(card, upgraded),
+            card.cost,
+            card.target == TargetType::SingleEnemy,
+            true,
+            id,
+            card.target == TargetType::SingleEnemy ||
+                card.target == TargetType::AllEnemies,
+        });
+    }
+    auto panel = ui::CardGridPanel::create(
+        "牌组 · " + std::to_string(cards.size()) + " 张",
+        "营火牌组 · 点击卡牌查看详情",
+        ui::CardGridPanel::Mode::Browse);
+    panel->setCloseHandler([panel] {
+        panel->removeFromParent();
+    });
+    panel->setCards(cards);
+    addChild(panel, 30);
 }
 
 }  // namespace frontend

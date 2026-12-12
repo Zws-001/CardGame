@@ -54,7 +54,7 @@ const AdventureController& AdventureRuntime::controller() const {
     return controller_;
 }
 
-const AdventureSnapshot& AdventureRuntime::adventure() const {
+AdventureSnapshot AdventureRuntime::adventure() const {
     return controller_.getSnapshot();
 }
 
@@ -73,11 +73,6 @@ const MapNode* AdventureRuntime::findNode(int nodeId) const {
 
 bool AdventureRuntime::selectNode(int nodeId) {
     return controller_.selectMapNode(nodeId);
-}
-
-bool AdventureRuntime::debugJumpToNode(int nodeId) {
-    stopBattle();
-    return controller_.debugJumpToNode(nodeId);
 }
 
 bool AdventureRuntime::beginBattle() {

@@ -21,12 +21,11 @@ public:
 
     AdventureController& controller();
     const AdventureController& controller() const;
-    const AdventureSnapshot& adventure() const;
+    AdventureSnapshot adventure() const;
     const MapDTO& map() const;
     const MapNode* findNode(int nodeId) const;
 
     bool selectNode(int nodeId);
-    bool debugJumpToNode(int nodeId);
     bool beginBattle();
     bool battleActive() const;
     const BattleSnapshot& battleSnapshot() const;

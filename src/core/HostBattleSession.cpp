@@ -12,6 +12,8 @@ bool sameCommand(const HostBattleSession::Command& left, const HostBattleSession
         if (!other) return false;
         if (std::tie(command.playerId, command.round, command.expectedRevision) !=
             std::tie(other->playerId, other->round, other->expectedRevision)) return false;
+        if constexpr (std::is_same_v<Type, PotionCommand>)
+            return command.index==other->index && command.discard==other->discard;
         if constexpr (std::is_same_v<Type, PlayCardCommand>)
             return std::tie(command.cardInstanceId, command.targetIds, command.discardChoices) ==
                    std::tie(other->cardInstanceId, other->targetIds, other->discardChoices);
@@ -58,6 +60,7 @@ HostBattleSession::Dispatch HostBattleSession::submit(
     const auto result = std::visit([&](const auto& value) {
         using Type = std::decay_t<decltype(value)>;
         if constexpr (std::is_same_v<Type, PlayCardCommand>) return next.playCard(value);
+        else if constexpr (std::is_same_v<Type,PotionCommand>) return next.usePotion(value);
         else return next.endTurn(value);
     }, command);
     Dispatch dispatch{{result.success, result.errorCode, result.revision}, {}};

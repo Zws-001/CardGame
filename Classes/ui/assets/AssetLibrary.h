@@ -16,6 +16,7 @@ public:
     static std::string characterCombat(const std::string& characterId);
     static std::string characterIcon(const std::string& characterId);
     static std::string characterRest(const std::string& characterId);
+    static std::string characterShop(const std::string& characterId);
     static std::string monsterArtwork(const std::string& monsterId);
     static std::string mapNodeArtwork(const std::string& nodeType);
     static std::string restOptionArtwork(const std::string& optionId);

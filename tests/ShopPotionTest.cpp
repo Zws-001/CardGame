@@ -1,0 +1,145 @@
+#include "core/GameplayData.h"
+#include "core/HostBattleSession.h"
+#include "core/ShopSystem.h"
+#include <iostream>
+#include <stdexcept>
+#include <set>
+#include <algorithm>
+
+namespace {
+void check(bool ok,const char* message) {
+    if (!ok) throw std::runtime_error(message);
+}
+
+void inventories() {
+    AdventureSnapshot a,b;
+    a.phase=b.phase="SHOP";
+    a.gold=b.gold=500;
+    a.potionCapacity=b.potionCapacity=3;
+    a.characterId="engineer";
+    std::set<std::size_t> totals[2];
+    for (unsigned seed=0;seed<512;++seed) {
+        b.characterId=seed%2?"engineer":"pathfinder";
+        for (int duo=0;duo<=1;++duo) {
+            auto shop=ShopSystem::generate(seed,42,a,duo?&b:nullptr);
+            const auto copy=ShopSystem::generate(seed,42,a,duo?&b:nullptr);
+            const auto& data=gameplayData();
+            const auto& ranges=duo?data.shop.duo:data.shop.solo;
+            int counts[4]{};
+            std::set<std::string> ids;
+            check(shop.size()==copy.size(),"Seed size mismatch");
+            totals[duo].insert(shop.size());
+            for (std::size_t i=0;i<shop.size();++i) {
+                const auto& item=shop[i];
+                check(item.id==copy[i].id && item.price==copy[i].price &&
+                      ids.insert(item.id).second,"Duplicate item or nondeterministic inventory");
+                int category=item.type=="RELIC"?2:3;
+                if (item.type=="CARD") {
+                    const auto& card=data.cards.at(item.id);
+                    category=card.rarity=="RARE"?1:0;
+                    check(!card.keywordIds.empty() && !card.description.empty() && !card.assetId.empty(),
+                          "Missing card data");
+                    check(card.characterId=="common" || card.characterId==a.characterId ||
+                          (duo && card.characterId==b.characterId),"Wrong role pool");
+                }
+                ++counts[category];
+                const auto range=data.shop.prices[category];
+                check(item.price>=range[0] && item.price<=range[1],"Price range");
+            }
+            for (int i=0;i<4;++i) check(counts[i]>=ranges[i][0] && counts[i]<=ranges[i][1],"Item count");
+        }
+    }
+    check(totals[0].size()==5 && totals[1].size()==5,"Missing inventory sizes");
+    ShopSystem::Inventory stock{{"heal_potion","POTION",15},{"field_kit","RELIC",70}};
+    a.relicIds={"field_kit+"};
+    check(ShopSystem::check(a,stock,1)=="RELIC_ALREADY_OWNED" && ShopSystem::check(b,stock,1).empty(),"Personal filter");
+    a.potionIds={"heal_potion","heal_potion","draw_potion"};
+    check(ShopSystem::buy(a,stock,0)=="POTION_SLOTS_FULL" && !stock[0].sold && a.gold==500,"Full bag charged");
+    a.potionIds.clear();
+    a.gold=14;
+    check(ShopSystem::buy(a,stock,0)=="NOT_ENOUGH_GOLD" && a.potionIds.empty(),"Overspend");
+    a.gold=15;
+    check(ShopSystem::buy(a,stock,0).empty() && a.potionIds.size()==1 && a.gold==0 &&
+          ShopSystem::check(b,stock,0)=="SHOP_ITEM_SOLD" && stock.size()==2,"Slot changed");
+    std::cout<<"1024 inventories verified, solo 7-11, duo 12-16\n";
+}
+
+void effects() {
+    auto config=demoBattle(88,true);
+    config.enemies.resize(1);
+    config.enemies.front().attacks={0};
+    auto& p=config.players.front();
+    p.hp=10;
+    p.relics.clear();
+    p.draw=1;
+    for (const auto& [id,def]:gameplayData().potions) {
+        p.potionIds={id};
+        BattleEngine engine;
+        engine.initialize(config);
+        const auto before=engine.stateDigest();
+        check(!engine.usePotion({2,1,0,0}).success && !engine.usePotion({1,1,1,0}).success &&
+              engine.stateDigest()==before,"Invalid use mutated battle");
+        const auto result=engine.usePotion({1,1,0,0});
+        check(result.success && result.revision==1 && !engine.usePotion({1,1,0,0}).success,"Consumed twice");
+        auto view=engine.snapshotFor(1);
+        auto self=view.players.front();
+        check(view.selfPotions.empty() && view.players[1].hp==config.players[1].hp &&
+              engine.summary().players[0].potionIds.empty(),"Item not self-only");
+        if (def.effect=="Block") check(self.block==12,"Block");
+        if (def.effect=="Energy") check(self.energy==5,"Energy");
+        if (def.effect=="Strength") check(self.statuses.at(EffectType::Strength)==2,"Strength");
+        if (def.effect=="Dexterity") check(self.statuses.at(EffectType::Dexterity)==2,"Dexterity");
+        if (def.effect=="Heal") check(self.hp==25,"Healing");
+        if (def.effect=="Draw") check(view.selfHand.size()==4,"Draw");
+        if (def.effect=="Regen") {
+            for (int r=1;r<=4;++r) {
+                check(engine.endTurn({1,r,engine.getRevision()}).success &&
+                      engine.endTurn({2,r,engine.getRevision()}).success,"Regeneration turn");
+                check(engine.snapshotFor(1).players[0].hp==10+std::min(r,3)*4,"Regen duration");
+            }
+        }
+    }
+    p.potionIds={"heal_potion","block_potion"};
+    HostBattleSession host(config);
+    PotionCommand use{2,1,0,0};
+    auto first=host.submit(1,"once",use);
+    check(first.reply.success && host.engine().snapshotFor(1).players[0].hp==25 &&
+          host.engine().snapshotFor(2).selfPotions.empty(),"Forged identity");
+    check(host.submit(1,"once",use).updates.empty() &&
+          host.submit(1,"once",PotionCommand{1,1,1,0}).reply.errorCode=="REQUEST_ID_CONFLICT","Receipt cache");
+    check(host.submit(1,"end",EndTurnCommand{1,1,1}).reply.success &&
+          host.submit(1,"late",PotionCommand{1,1,0,2}).reply.errorCode=="TURN_ENDED","Late use");
+    std::cout<<"Potion commands, identity and retransmission verified\n";
+}
+
+void drops() {
+    int drops=0;
+    for (unsigned seed=1;seed<=128;++seed) {
+        AdventureController game(seed);
+        check(game.startAdventure("engineer") && game.selectMapNode(game.getSnapshot().availableNodeIds.front()),"Start");
+        auto battle=game.createBattleConfig();
+        auto other=game;
+        BattleSummary win{battle.battleId,"",BattlePhase::Victory,1,{{1,20,0,0,0}}};
+        check(game.completeBattle(win) && other.completeBattle(win) &&
+              game.getPotionReward().potionId==other.getPotionReward().potionId,"Drop mismatch");
+        if (!game.getPotionReward().present) continue;
+        ++drops;
+        check(game.skipReward() && game.getSnapshot().phase=="POTION_REWARD" &&
+              game.claimPotionReward()=="OK" && game.claimPotionReward()=="NO_POTION_REWARD" &&
+              game.getSnapshot().phase=="MAP" && game.discardPotion(0) && !game.discardPotion(0),"Reward order");
+        check(other.claimPotionReward()=="OK" && !other.getReward().choices.empty() &&
+              other.skipReward() && other.getSnapshot().potionIds.size()==1,"Potion before card");
+    }
+    check(drops>0 && drops<128,"Constant drops");
+    std::cout<<drops<<" potion drops in 128 seeded first rooms\n";
+}
+}
+int main() try {
+    inventories();
+    effects();
+    drops();
+    return 0;
+} catch (const std::exception& e) {
+    std::cerr<<e.what()<<'\n';
+    return 1;
+}

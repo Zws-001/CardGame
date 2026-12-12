@@ -4,6 +4,7 @@
 #include <cmath>
 #include <utility>
 
+#include "core/GameplayData.h"
 #include "ui/UiFactory.h"
 #include "ui/UiTheme.h"
 #include "ui/assets/AssetLibrary.h"
@@ -18,6 +19,15 @@ const Color4B kHudMuted(181, 176, 157, 255);
 const Color4B kHudGold(218, 177, 91, 255);
 
 std::string relicDescription(const std::string& relicId) {
+    std::string baseId = relicId;
+    if (!baseId.empty() && baseId.back() == '+') {
+        baseId.pop_back();
+    }
+    const auto found = gameplayData().relics.find(baseId);
+    if (found != gameplayData().relics.end()) {
+        return found->second.name + "：" +
+               found->second.description;
+    }
     if (relicId == "burning_blood") {
         return "燃烧之血：战斗胜利后恢复 6 点生命";
     }
@@ -34,6 +44,11 @@ std::string relicDescription(const std::string& relicId) {
 }
 
 std::string potionDescription(const std::string& potionId) {
+    const auto found = gameplayData().potions.find(potionId);
+    if (found != gameplayData().potions.end()) {
+        return found->second.name + "：" +
+               found->second.description;
+    }
     if (potionId == "fire_potion") {
         return "火焰药水：对目标造成伤害";
     }
@@ -109,8 +124,8 @@ bool BattleHud::initWithData(
     const float centerX = visible.width * 0.5f;
     const float top = visible.height;
     constexpr float mainHeight = 78.0f;
-    constexpr float relicRowHeight = 42.0f;
-    constexpr float relicSpacing = 46.0f;
+    constexpr float relicRowHeight = 52.0f;
+    constexpr float relicSpacing = 56.0f;
     const int relicColumns = std::max(
         1, static_cast<int>((visible.width - 64.0f) / relicSpacing));
     const int relicRows =
@@ -150,22 +165,22 @@ bool BattleHud::initWithData(
 
     auto characterIcon = AssetLibrary::createSprite(
         AssetLibrary::characterIcon(data.characterId),
-        Size(51.0f, 51.0f));
+        Size(64.0f, 64.0f));
     if (characterIcon) {
-        characterIcon->setPosition(Vec2(33.0f, top - 38.0f));
+        characterIcon->setPosition(Vec2(38.0f, top - 40.0f));
         addChild(characterIcon, 2);
     }
 
     auto heartIcon = AssetLibrary::createSprite(
         AssetLibrary::uiArtwork("top_bar_heart"),
-        Size(27.0f, 27.0f));
+        Size(34.0f, 34.0f));
     if (heartIcon) {
-        heartIcon->setPosition(Vec2(78.0f, top - 34.0f));
+        heartIcon->setPosition(Vec2(94.0f, top - 36.0f));
         addChild(heartIcon, 2);
     }
     hpLabel_ = makeLabel(
-        "", 22.0f, Color4B(232, 91, 78, 255));
-    hpLabel_->setPosition(Vec2(136.0f, top - 34.0f));
+        "", 24.0f, Color4B(232, 91, 78, 255));
+    hpLabel_->setPosition(Vec2(164.0f, top - 36.0f));
     addChild(hpLabel_, 2);
     blockLabel_ = makeLabel(
         "", 13.0f, Color4B(127, 191, 224, 255));
@@ -174,14 +189,14 @@ bool BattleHud::initWithData(
 
     auto goldIcon = AssetLibrary::createSprite(
         AssetLibrary::uiArtwork("top_bar_gold"),
-        Size(27.0f, 27.0f));
+        Size(34.0f, 34.0f));
     if (goldIcon) {
-        goldIcon->setPosition(Vec2(202.0f, top - 34.0f));
+        goldIcon->setPosition(Vec2(242.0f, top - 36.0f));
         addChild(goldIcon, 2);
     }
     goldLabel_ = makeLabel(
-        "", 20.0f, Color4B(231, 193, 94, 255));
-    goldLabel_->setPosition(Vec2(236.0f, top - 34.0f));
+        "", 22.0f, Color4B(231, 193, 94, 255));
+    goldLabel_->setPosition(Vec2(280.0f, top - 36.0f));
     addChild(goldLabel_, 2);
 
     potionLayer_ = Node::create();
@@ -189,49 +204,54 @@ bool BattleHud::initWithData(
 
     auto roomIcon = AssetLibrary::createSprite(
         AssetLibrary::mapNodeArtwork(data.roomType),
-        Size(34.0f, 34.0f));
+        Size(44.0f, 44.0f));
     if (roomIcon) {
-        roomIcon->setPosition(Vec2(493.0f, top - 34.0f));
+        roomIcon->setPosition(Vec2(512.0f, top - 37.0f));
         addChild(roomIcon, 3);
     }
-    roomLabel_ = makeLabel("", 12.0f, kHudMuted);
-    roomLabel_->setPosition(Vec2(493.0f, top - 62.0f));
+    roomLabel_ = makeLabel("", 13.0f, kHudMuted);
+    roomLabel_->setPosition(Vec2(512.0f, top - 67.0f));
     addChild(roomLabel_, 2);
 
     auto floorIcon = AssetLibrary::createSprite(
         AssetLibrary::uiArtwork("top_bar_floor"),
-        Size(27.0f, 27.0f));
+        Size(34.0f, 34.0f));
     if (floorIcon) {
-        floorIcon->setPosition(Vec2(552.0f, top - 34.0f));
+        floorIcon->setPosition(Vec2(582.0f, top - 36.0f));
         addChild(floorIcon, 2);
     }
-    floorLabel_ = makeLabel("", 19.0f, kHudText);
-    floorLabel_->setPosition(Vec2(582.0f, top - 34.0f));
+    floorLabel_ = makeLabel("", 21.0f, kHudText);
+    floorLabel_->setPosition(Vec2(616.0f, top - 36.0f));
     addChild(floorLabel_, 2);
     actLabel_ = makeLabel("", 12.0f, kHudMuted);
-    actLabel_->setPosition(Vec2(583.0f, top - 62.0f));
+    actLabel_->setPosition(Vec2(616.0f, top - 66.0f));
     addChild(actLabel_, 2);
 
     roundLabel_ = makeLabel("", 18.0f, Color4B(211, 203, 183, 235));
     roundLabel_->setPosition(Vec2(centerX, top - 62.0f));
     addChild(roundLabel_, 2);
 
-    const Vec2 utilityPosition(visible.width - 186.0f, top - 37.0f);
+    const Vec2 utilityPosition(visible.width - 214.0f, top - 39.0f);
     auto mapButton = makeIconButton(
         AssetLibrary::uiArtwork("top_bar_map"),
         utilityPosition,
-        Size(37.0f, 34.0f),
+        Size(50.0f, 47.0f),
         std::move(mapHandler));
     auto deckButton = makeIconButton(
         AssetLibrary::uiArtwork("top_bar_deck"),
-        utilityPosition + Vec2(62.0f, 0.0f),
-        Size(38.0f, 33.0f),
+        utilityPosition + Vec2(76.0f, 0.0f),
+        Size(50.0f, 46.0f),
         std::move(deckHandler));
     auto settingsButton = makeIconButton(
         AssetLibrary::uiArtwork("top_bar_settings"),
-        utilityPosition + Vec2(124.0f, 0.0f),
-        Size(37.0f, 36.0f),
-        std::move(settingsHandler));
+        utilityPosition + Vec2(152.0f, 0.0f),
+        Size(49.0f, 48.0f),
+        [this, handler = std::move(settingsHandler)]() mutable {
+            if (handler) {
+                handler();
+            }
+            openSettings();
+        });
     if (mapButton) {
         addChild(mapButton, 3);
     }
@@ -241,8 +261,8 @@ bool BattleHud::initWithData(
     if (settingsButton) {
         addChild(settingsButton, 3);
     }
-    deckLabel_ = makeLabel("", 13.0f, kHudGold);
-    deckLabel_->setPosition(utilityPosition + Vec2(76.0f, -16.0f));
+    deckLabel_ = makeLabel("", 14.0f, kHudGold);
+    deckLabel_->setPosition(utilityPosition + Vec2(94.0f, -18.0f));
     addChild(deckLabel_, 4);
 
     relicLayer_ = Node::create();
@@ -280,9 +300,12 @@ bool BattleHud::initWithData(
 void BattleHud::refresh(const BattleHudData& data) {
     hpLabel_->setString(
         std::to_string(data.hp) + " / " + std::to_string(data.maxHp));
-    blockLabel_->setString(
-        data.block > 0 ? "格挡 " + std::to_string(data.block)
-                       : "无格挡");
+    const bool hasBlock = data.block > 0;
+    blockLabel_->setVisible(hasBlock);
+    if (hasBlock) {
+        blockLabel_->setString(
+            "格挡 " + std::to_string(data.block));
+    }
     goldLabel_->setString(std::to_string(data.gold));
     roomLabel_->setString(data.roomName);
     floorLabel_->setString(std::to_string(data.floor));
@@ -310,13 +333,13 @@ void BattleHud::rebuildRelics(const std::vector<std::string>& relicIds) {
         return;
     }
 
-    constexpr float spacing = 46.0f;
-    constexpr float iconSize = 38.0f;
-    constexpr float rowHeight = 42.0f;
+    constexpr float spacing = 56.0f;
+    constexpr float iconSize = 48.0f;
+    constexpr float rowHeight = 52.0f;
     const int columns = std::max(
         1,
         static_cast<int>((getContentSize().width - 64.0f) / spacing));
-    const float yStart = getContentSize().height - 99.0f;
+    const float yStart = getContentSize().height - 104.0f;
     for (std::size_t index = 0; index < relicIds.size(); ++index) {
         const int row = static_cast<int>(index) / columns;
         const int column = static_cast<int>(index) % columns;
@@ -348,10 +371,10 @@ void BattleHud::rebuildPotions(
     renderedPotionCapacity_ = potionCapacity;
     potionLayer_->removeAllChildren();
 
-    constexpr float slotSize = 39.0f;
-    constexpr float spacing = 44.0f;
-    const float startX = 302.0f;
-    const float y = getContentSize().height - 34.0f;
+    constexpr float slotSize = 48.0f;
+    constexpr float spacing = 54.0f;
+    const float startX = 330.0f;
+    const float y = getContentSize().height - 36.0f;
     const int slots = std::clamp(
         potionCapacity,
         0,
@@ -399,6 +422,131 @@ void BattleHud::showTooltip(const std::string& text) {
 void BattleHud::hideTooltip() {
     if (tooltip_) {
         tooltip_->setVisible(false);
+    }
+}
+
+void BattleHud::openSettings() {
+    if (settingsOverlay_) {
+        return;
+    }
+    const Size visible = Director::getInstance()->getVisibleSize();
+    const Vec2 center(
+        visible.width * 0.5f, visible.height * 0.5f);
+
+    settingsOverlay_ = Node::create();
+    settingsOverlay_->setName("settings-overlay");
+    settingsOverlay_->setContentSize(visible);
+    addChild(settingsOverlay_, 50);
+
+    auto shade = LayerColor::create(
+        Color4B(3, 6, 7, 220),
+        visible.width,
+        visible.height);
+    settingsOverlay_->addChild(shade, 0);
+    auto blockTouches = EventListenerTouchOneByOne::create();
+    blockTouches->setSwallowTouches(true);
+    blockTouches->onTouchBegan =
+        [](Touch*, Event*) { return true; };
+    _eventDispatcher->addEventListenerWithSceneGraphPriority(
+        blockTouches, shade);
+
+    auto plaque = DrawNode::create();
+    const float left = center.x - 390.0f;
+    const float right = center.x + 390.0f;
+    const float bottom = center.y - 235.0f;
+    const float top = center.y + 235.0f;
+    std::vector<Vec2> outer{
+        Vec2(left + 44.0f, bottom),
+        Vec2(right - 44.0f, bottom),
+        Vec2(right, bottom + 44.0f),
+        Vec2(right, top - 44.0f),
+        Vec2(right - 44.0f, top),
+        Vec2(left + 44.0f, top),
+        Vec2(left, top - 44.0f),
+        Vec2(left, bottom + 44.0f),
+    };
+    plaque->drawPolygon(
+        outer.data(),
+        static_cast<int>(outer.size()),
+        toColor4F(Color4B(49, 35, 25, 252)),
+        4.0f,
+        toColor4F(Color4B(190, 148, 78, 255)));
+    std::vector<Vec2> inner;
+    inner.reserve(outer.size());
+    for (const auto& point : outer) {
+        inner.push_back(
+            center + (point - center) * 0.94f);
+    }
+    plaque->drawPolygon(
+        inner.data(),
+        static_cast<int>(inner.size()),
+        toColor4F(Color4B(0, 0, 0, 0)),
+        2.0f,
+        toColor4F(Color4B(232, 207, 151, 180)));
+    settingsOverlay_->addChild(plaque, 1);
+
+    auto gear = AssetLibrary::createSprite(
+        AssetLibrary::uiArtwork("top_bar_settings"),
+        Size(58.0f, 58.0f));
+    if (gear) {
+        gear->setPosition(Vec2(center.x, center.y + 155.0f));
+        settingsOverlay_->addChild(gear, 3);
+    }
+    auto title = makeLabel(
+        "设置",
+        38.0f,
+        Color4B(242, 229, 199, 255),
+        Size(360.0f, 58.0f));
+    title->setHorizontalAlignment(TextHAlignment::CENTER);
+    title->setPosition(Vec2(center.x, center.y + 91.0f));
+    settingsOverlay_->addChild(title, 3);
+
+    auto message = makeLabel(
+        "退出游戏会立即关闭当前客户端。\n尚未完成的冒险不会从本页面保存。",
+        19.0f,
+        Color4B(214, 202, 179, 242),
+        Size(620.0f, 76.0f));
+    message->setHorizontalAlignment(TextHAlignment::CENTER);
+    message->setVerticalAlignment(TextVAlignment::CENTER);
+    message->setPosition(Vec2(center.x, center.y + 11.0f));
+    settingsOverlay_->addChild(message, 3);
+
+    auto separator = DrawNode::create();
+    separator->drawLine(
+        Vec2(center.x - 255.0f, center.y - 52.0f),
+        Vec2(center.x + 255.0f, center.y - 52.0f),
+        toColor4F(Color4B(142, 106, 61, 170)));
+    settingsOverlay_->addChild(separator, 2);
+
+    auto continueButton = makeMenuButton(
+        "继续游戏",
+        Vec2(center.x, center.y - 112.0f),
+        [this] { closeSettings(); },
+        24.0f);
+    if (auto* label =
+            dynamic_cast<Label*>(continueButton->getLabel())) {
+        label->setTextColor(Color4B(248, 244, 231, 255));
+        label->enableOutline(Color4B(15, 11, 8, 190), 1.5f);
+    }
+    auto exitButton = makeMenuButton(
+        "退出游戏",
+        Vec2(center.x, center.y - 177.0f),
+        [] { Director::getInstance()->end(); },
+        24.0f);
+    if (auto* label =
+            dynamic_cast<Label*>(exitButton->getLabel())) {
+        label->setTextColor(Color4B(210, 102, 85, 255));
+    }
+    auto menu = Menu::create(
+        continueButton, exitButton, nullptr);
+    menu->setPosition(Vec2::ZERO);
+    settingsOverlay_->addChild(menu, 4);
+}
+
+void BattleHud::closeSettings() {
+    if (settingsOverlay_) {
+        settingsOverlay_->removeFromParent();
+        settingsOverlay_ = nullptr;
     }
 }
 

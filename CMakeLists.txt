@@ -60,6 +60,8 @@ if(CARDGAME_BUILD_CORE)
         src/application/FrontendBattleFixture.cpp
         src/core/BattleEngine.cpp
         src/core/GameplayData.cpp
+        src/core/ShopSystem.cpp
+        src/core/PotionSystem.cpp
         src/core/CooperativeAdventure.cpp
         src/core/AdventureController.cpp
         src/core/HostBattleSession.cpp
@@ -148,6 +150,7 @@ set(GAME_SOURCE
     Classes/ui/scenes/ResultScene.cpp
     Classes/ui/scenes/MultiplayerScene.cpp
     Classes/ui/scenes/RoomScene.cpp
+    Classes/ui/scenes/ShopScene.cpp
     Classes/ui/scenes/RestSiteScene.cpp
     Classes/ui/scenes/TreasureScene.cpp
     Classes/ui/scenes/EventScene.cpp
@@ -160,9 +163,11 @@ set(GAME_SOURCE
     Classes/ui/demo/DemoData.cpp
     Classes/ui/demo/MultiplayerMapSession.cpp
     Classes/ui/runtime/AdventureRuntime.cpp
+    Classes/ui/runtime/CoopNetworkRuntime.cpp
     Classes/ui/widgets/CardView.cpp
     Classes/ui/widgets/BattleCardView.cpp
     Classes/ui/widgets/CardGridPanel.cpp
+    Classes/ui/widgets/RelicSelectionPanel.cpp
     Classes/ui/widgets/BattleHud.cpp
     Classes/ui/widgets/PlayerDisplay.cpp
     Classes/ui/widgets/EnemyDisplay.cpp
@@ -187,12 +192,14 @@ set(GAME_HEADER
     Classes/ui/scenes/ResultScene.h
     Classes/ui/scenes/MultiplayerScene.h
     Classes/ui/scenes/RoomScene.h
+    Classes/ui/scenes/ShopScene.h
     Classes/ui/scenes/RestSiteScene.h
     Classes/ui/scenes/TreasureScene.h
     Classes/ui/scenes/EventScene.h
     Classes/ui/SceneNavigator.h
     Classes/ui/BattleRoomInfo.h
     Classes/ui/CardPresentation.h
+    Classes/ui/RelicPresentation.h
     Classes/ui/UiFactory.h
     Classes/ui/UiTheme.h
     Classes/ui/UiStateMachine.h
@@ -202,9 +209,11 @@ set(GAME_HEADER
     Classes/ui/demo/DemoData.h
     Classes/ui/demo/MultiplayerMapSession.h
     Classes/ui/runtime/AdventureRuntime.h
+    Classes/ui/runtime/CoopNetworkRuntime.h
     Classes/ui/widgets/CardView.h
     Classes/ui/widgets/BattleCardView.h
     Classes/ui/widgets/CardGridPanel.h
+    Classes/ui/widgets/RelicSelectionPanel.h
     Classes/ui/widgets/BattleHud.h
     Classes/ui/widgets/PlayerDisplay.h
     Classes/ui/widgets/EnemyDisplay.h
@@ -288,6 +297,22 @@ if(BUILD_TESTING)
         target_link_libraries(CooperativeAdventureTest PRIVATE GameCore)
         cardgame_require_cxx17(CooperativeAdventureTest)
         add_test(NAME CooperativeAdventureTest COMMAND CooperativeAdventureTest)
+
+        add_executable(ShopPotionTest tests/ShopPotionTest.cpp)
+        target_link_libraries(ShopPotionTest PRIVATE GameCore)
+        cardgame_require_cxx17(ShopPotionTest)
+        add_test(NAME ShopPotionTest COMMAND ShopPotionTest)
+
+        add_executable(
+            CooperativeChapterOfflineTest
+            tests/CooperativeChapterOfflineTest.cpp)
+        target_link_libraries(
+            CooperativeChapterOfflineTest
+            PRIVATE CardGameBattleBackend)
+        cardgame_require_cxx17(CooperativeChapterOfflineTest)
+        add_test(
+            NAME CooperativeChapterOfflineTest
+            COMMAND CooperativeChapterOfflineTest)
 
         add_executable(CardGameCombatTests tests/CombatTests.cpp)
         target_link_libraries(CardGameCombatTests PRIVATE GameCore)

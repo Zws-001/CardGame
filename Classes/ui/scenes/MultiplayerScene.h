@@ -1,6 +1,7 @@
 #pragma once
 
 #include "cocos2d.h"
+#include "ui/CocosGUI.h"
 
 namespace frontend {
 
@@ -13,6 +14,9 @@ public:
 private:
     void openRoom(bool host);
     void returnToMenu();
+
+    cocos2d::ui::TextField* addressField_ = nullptr;
+    cocos2d::Label* hint_ = nullptr;
 };
 
 }  // namespace frontend

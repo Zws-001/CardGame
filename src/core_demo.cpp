@@ -18,7 +18,8 @@ BattleSummary runBattle(const BattleConfig& config) {
     BattleEngine engine;
     engine.initialize(config);
     const auto digest = [](const BattleEngine& game) { return game.stateDigest(); };
-    Replay replay(config, BattleEngine::RulesVersion, "demo-content-1", engine.getRevision(), digest(engine));
+    const auto rules = config.players.size() > 1 ? BattleEngine::CooperativeRulesVersion : BattleEngine::RulesVersion;
+    Replay replay(config, rules, "demo-content-1", engine.getRevision(), digest(engine));
     for (int round = 0; round < 25 && !engine.isFinished(); ++round) {
         for (const auto& player : config.players) {
             if (engine.isFinished()) break;
@@ -48,7 +49,7 @@ BattleSummary runBattle(const BattleConfig& config) {
     }
     require(engine.getPhase() == BattlePhase::Victory, "Demo should finish with a victory");
     BattleEngine fresh;
-    const auto verified = replay.verify(fresh, BattleEngine::RulesVersion, "demo-content-1", digest);
+    const auto verified = replay.verify(fresh, rules, "demo-content-1", digest);
     require(verified.failure == cardgame::replay::Failure::None, "Battle replay diverged");
     std::cout << config.battleId << " victory in " << engine.summary().totalRounds
               << " rounds; replay verified " << verified.verifiedSteps << " actions\n";
@@ -293,6 +294,7 @@ void runAdventure(unsigned seed, bool takeRightmost) {
         const auto summary = runBattle(adventure.createBattleConfig());
         require(adventure.completeBattle(summary) && !adventure.completeBattle(summary), "Resolve battle once");
         const auto phase = adventure.getSnapshot().phase;
+        if (adventure.getPotionReward().present) require(adventure.skipPotionReward(),"Potion skip failed");
         const int gained = phase == "REWARD" ? 18 : phase == "RELIC_REWARD" ? 32 : 0;
         require(adventure.getSnapshot().gold == beforeGold &&
                 adventure.getPendingGoldReward() == gained,
@@ -349,6 +351,8 @@ void recordAdventure(const std::filesystem::path& path) {
             require(run.submit({Kind::Enter, id}), "Could not record room selection");
         } else if (view.phase == "BATTLE") {
             const auto config = run.adventure().createBattleConfig();
+            if (!run.battle()->snapshotFor(1).selfPotions.empty())
+                require(run.submit({Kind::UsePotion,0}),"Could not record potion");
             const auto battle = run.battle()->snapshotFor(1);
             require(battle.round <= 25, "Recording strategy did not finish battle");
             for (const auto& card : battle.selfHand) {
@@ -367,6 +371,8 @@ void recordAdventure(const std::filesystem::path& path) {
                 run.submit(std::move(play));
             }
             if (!run.battle()->isFinished()) require(run.submit({Kind::EndTurn}), "Could not record turn");
+        } else if (view.phase=="POTION_REWARD") {
+            require(run.submit({Kind::ClaimPotion}) || run.submit({Kind::SkipPotion}),"Potion decision failed");
         } else if (view.phase == "REWARD") {
             if (view.masterDeck.size() == 5)
                 require(run.submit({Kind::CardReward, 0, run.adventure().getReward().choices.front()}),

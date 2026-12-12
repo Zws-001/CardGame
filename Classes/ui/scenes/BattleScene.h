@@ -1,11 +1,14 @@
 #pragma once
 
+#include <memory>
 #include <string>
 #include <vector>
 
 #include "common/BattleContracts.h"
 #include "ui/UiStateMachine.h"
 #include "cocos2d.h"
+
+class RemoteBattleGateway;
 
 namespace frontend {
 namespace ui {
@@ -26,6 +29,9 @@ public:
         bool multiplayer = false,
         bool localPlayerIsHost = true);
     static cocos2d::Scene* createCoreScene();
+    static cocos2d::Scene* createNetworkScene(
+        bool boss = false,
+        bool localPlayerIsHost = true);
     bool initWithOptions(
         bool boss,
         bool multiplayer,
@@ -58,6 +64,8 @@ private:
     void finishCoreFeedback();
     void attachCoreHandlers();
     void detachCoreHandlers();
+    void attachNetworkHandlers();
+    void detachNetworkHandlers();
     void submitCoreCard(
         const std::string& cardInstanceId,
         std::vector<EntityId> targetIds);
@@ -125,6 +133,8 @@ private:
     bool multiplayer_ = false;
     bool localPlayerIsHost_ = true;
     bool coreMode_ = false;
+    bool networkMode_ = false;
+    std::shared_ptr<RemoteBattleGateway> networkGateway_;
     bool coreEndTurnPending_ = false;
     bool coreFinishPending_ = false;
     bool coreSummaryHandled_ = false;

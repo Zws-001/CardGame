@@ -24,6 +24,17 @@ cocos2d::Node* makeRibbonBackButton(
     const cocos2d::Vec2& position,
     const std::function<void()>& onClick);
 
+cocos2d::Node* makeRibbonProceedButton(
+    const cocos2d::Vec2& position,
+    const std::function<void()>& onClick);
+
+cocos2d::Node* makeRectangleButton(
+    const std::string& text,
+    const cocos2d::Vec2& position,
+    const std::function<void()>& onClick,
+    const cocos2d::Size& size = cocos2d::Size(260.0f, 66.0f),
+    float fontSize = 22.0f);
+
 cocos2d::DrawNode* makePanel(
     const cocos2d::Size& size,
     const cocos2d::Color4B& fill = panel(),

@@ -47,7 +47,9 @@ Json intent(const std::optional<IntentView>& value) {
 
 Json event(const BattleEvent& e) {
     Json data = {{"playerId", e.actor}, {"targetId", e.target}, {"amount", e.amount}};
-    if (e.type == "DAMAGE_DEALT") {
+    if (e.type=="POTION_USED" || e.type=="POTION_DISCARDED") {
+        data["potionId"]=e.definitionId;
+    } else if (e.type == "DAMAGE_DEALT") {
         data = {{"sourceId", e.actor ? Json(e.actor) : Json(nullptr)}, {"targetId", e.target},
             {"damageType", e.damageType}, {"rawDamage", e.rawDamage}, {"blockedDamage", e.blockedDamage},
             {"hpDamage", e.hpDamage}, {"oldHp", e.oldHp}, {"newHp", e.newHp},
@@ -179,6 +181,24 @@ BattleBackendResult NetworkBattleBackend::apply(std::uint32_t player, const Batt
     }
 }
 
+BattleBackendResult NetworkBattleBackend::applyPotion(PlayerId actor, const std::string& battleId,
+        int round, Revision expected, std::size_t index, bool discard) try {
+    if (!chapter_ || engine_.summary().battleId!=battleId) return {"STALE_STATE"};
+    auto progress=chapter_->view(actor);
+    if (!progress || progress->player.phase!="BATTLE") return {"INVALID_PHASE"};
+    auto next=engine_;
+    auto settled=next.usePotion({actor,round,index,expected,discard});
+    if (!settled.success) return resultFor(engine_,settled.errorCode,settled.message);
+    auto reply=resultFor(next);
+    if (recording_.is_object())
+        recording_["actions"].push_back({{"type","POTION"},{"actor",actor},{"battleId",battleId},
+            {"round",round},{"revision",expected},{"index",index},{"discard",discard}});
+    engine_=std::move(next);
+    events_=std::move(settled.events);
+    lastEventId_=events_.back().eventId;
+    return reply;
+} catch (const std::exception&) { return {"INTERNAL_ERROR"}; }
+
 BattleView NetworkBattleBackend::view(std::uint32_t player) const {
     const auto snapshot = engine_.snapshotFor(player);
     Json players = Json::array(), enemies = Json::array(), hand = Json::array(), events = Json::array();
@@ -197,7 +217,7 @@ BattleView NetworkBattleBackend::view(std::uint32_t player) const {
     for (const auto& c : snapshot.selfHand) hand.push_back(card(c));
     for (const auto& e : BattleEngine::eventsFor(events_, player)) events.push_back(event(e));
     return {{{"round", snapshot.round}, {"phase", phase(snapshot.phase)}, {"selfPlayerId", player},
-             {"players", std::move(players)}, {"enemies", std::move(enemies)}, {"selfHand", std::move(hand)}},
+             {"players", std::move(players)}, {"enemies", std::move(enemies)}, {"selfHand", std::move(hand)}, {"potionIds",snapshot.selfPotions}},
             std::move(events), lastEventId_};
 }
 
@@ -240,7 +260,7 @@ ChapterCommandResult NetworkBattleBackend::chapterCommand(const std::string& typ
                 players.push_back({{"id", m.playerId}, {"name", m.nickname}, {"character", *m.characterId},
                     {"characterId", m.characterId == "ironclad" ? "engineer" : "pathfinder"}});
             incoming = {{"format", 1}, {"mapVersion", AdventureController::MapVersion},
-                {"rulesVersion", BattleEngine::RulesVersion}, {"dataVersion", gameplayData().version},
+                {"rulesVersion", BattleEngine::CooperativeRulesVersion}, {"dataVersion", gameplayData().version},
                 {"seed", seed}, {"runId", runId}, {"players", std::move(players)}, {"actions", Json::array()}};
         }
         chapter_.emplace(runId, seed, participants[0], participants[1]);
@@ -285,18 +305,25 @@ ChapterCommandResult NetworkBattleBackend::chapterCommand(const std::string& typ
         {"CHOOSE_CARD", Kind::ChooseCard}, {"CHOOSE_RELIC", Kind::ChooseRelic},
         {"SKIP_REWARD", Kind::SkipReward}, {"REST", Kind::Rest}, {"UPGRADE_CARD", Kind::UpgradeCard},
         {"UPGRADE_RELIC", Kind::UpgradeRelic}, {"REMOVE_CARD", Kind::RemoveCard},
+        {"SELECT_SHOP_ITEM", Kind::BuyItem}, {"CLEAR_SHOP_SELECTION",Kind::ClearSelection},
+        {"SKIP_SHOP_PURCHASE",Kind::SkipPurchase}, {"CLAIM_POTION_REWARD",Kind::ClaimPotion},
+        {"SKIP_POTION_REWARD",Kind::SkipPotion}, {"DISCARD_POTION",Kind::DiscardPotion},
         {"BUY_ITEM", Kind::BuyItem}, {"LEAVE_SHOP", Kind::LeaveShop}
     };
     const auto kind = kinds.find(payload.at("action").get<std::string>());
     if (kind == kinds.end()) return {"INVALID_PARAMETER"};
+    if (!payload.contains("index") && (kind->second==Kind::BuyItem || kind->second==Kind::DiscardPotion))
+        return {kind->second==Kind::BuyItem ? "INVALID_SHOP_SLOT":"INVALID_POTION_SLOT"};
     const auto index = payload.contains("index") ? readCounter(payload.at("index")) : 0;
     if (index > std::numeric_limits<std::size_t>::max()) return {"INVALID_PARAMETER"};
     auto next = *chapter_;
     const bool takesId = kind->second == Kind::ChooseCard || kind->second == Kind::ChooseRelic ||
-                         kind->second == Kind::UpgradeRelic;
+                         kind->second == Kind::UpgradeRelic || kind->second==Kind::BuyItem ||
+                         kind->second==Kind::ClearSelection || kind->second==Kind::SkipPurchase ||
+                         kind->second==Kind::LeaveShop;
     const auto id = takesId ? payload.value("id", std::string{}) : std::string{};
-    if (!next.act(actor, {kind->second, static_cast<std::size_t>(index), id}, expected))
-        return {"INVALID_PARAMETER"};
+    const auto code=next.tryAct(actor,{kind->second,static_cast<std::size_t>(index),id},expected);
+    if (code!="OK") return {code};
     if (recording_.is_object())
         recording_["actions"].push_back({{"type", type}, {"actor", actor},
             {"payload", {{"action", kind->first}, {"index", index}, {"id", id}, {"expectedRevision", expected}}}});
@@ -322,7 +349,20 @@ Json NetworkBattleBackend::chapterView(std::uint32_t actor) const {
     auto shop = Json::array();
     for (const auto& item : view->shop)
         shop.push_back({{"id", item.id}, {"type", item.type}, {"price", item.price}, {"sold", item.sold}});
-    return {{"revision", view->revision}, {"seed", view->seed}, {"selfPlayerId", actor},
+    const auto& s=view->shopView;
+    Json slots=Json::array(), selections=Json::array();
+    for (const auto& slot:s.slots)
+        slots.push_back({{"slotIndex",slot.slotIndex},{"itemId",slot.itemId},{"type",slot.type},
+            {"price",slot.price},{"sold",slot.sold},{"available",slot.available},{"disabledReason",slot.disabledReason}});
+    for (const auto& choice:s.selections)
+        selections.push_back({{"playerId",choice.playerId},{"choice",choice.choice},{"slotIndex",choice.slotIndex}});
+    Json detail={{"shopId",s.shopId},{"revision",view->revision},{"slots",std::move(slots)},
+        {"selections",std::move(selections)},{"waitingForPartner",s.waitingForPartner},{"lastResolution",s.lastResolution}};
+    auto bag=p.phase=="BATTLE"?engine_.snapshotFor(actor).selfPotions:p.potionIds;
+    return {{"shopView",std::move(detail)},{"potionIds",bag},{"potionCapacity",p.potionCapacity},
+            {"potionSlotsFree",p.potionCapacity-int(bag.size())},
+            {"potionReward",{{"present",!p.potionReward.empty()},{"potionId",p.potionReward}}},
+            {"revision", view->revision}, {"seed", view->seed}, {"selfPlayerId", actor},
             {"map", {{"startNodeId", map.startNodeId}, {"nodes", std::move(nodes)}}},
             {"phase", p.phase}, {"currentNodeId", p.currentNodeId}, {"availableNodeIds", p.availableNodeIds},
             {"characterId", p.characterId}, {"hp", p.hp}, {"maxHp", p.maxHp}, {"gold", p.gold},

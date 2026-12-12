@@ -13,6 +13,7 @@ public:
     explicit RemoteBattleGateway(NetworkBattleGateway::Submit);
     std::string playCard(const PlayCardCommand&) override;
     std::string endTurn(const EndTurnCommand&) override;
+    std::string usePotion(const PotionCommand&) override;
     void requestSnapshot() override;
     void clearHandlers() override;
     void setResultHandler(ResultHandler handler) override { result_ = std::move(handler); }
@@ -22,6 +23,8 @@ public:
     void pumpCallbacks();
 private:
     void deliver(const nlohmann::json&);
+    // Both routes share one sender, including its request ID sequence.
+    NetworkBattleGateway::Submit submit_;
     NetworkBattleGateway transport_;
     std::mutex mutex_;
     std::deque<nlohmann::json> inbox_;

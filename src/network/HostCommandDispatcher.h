@@ -51,6 +51,7 @@ private:
     DispatchResult process(std::optional<SessionId> sessionId, const nlohmann::json& root,
                            const std::string& text);
     DispatchResult abortBattle(const char* reason);
+    void publishChapter(DispatchResult& result) const;
     void publishBattle(DispatchResult& result, const char* type, bool withEvents) const;
 
     RoomSession& room_;

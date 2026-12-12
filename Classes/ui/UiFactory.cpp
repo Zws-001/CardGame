@@ -1,6 +1,9 @@
 #include "ui/UiFactory.h"
 
 #include "ui/UiTheme.h"
+#include "ui/assets/AssetLibrary.h"
+
+#include <vector>
 
 USING_NS_CC;
 
@@ -31,6 +34,85 @@ MenuItemLabel* makeMenuButton(
         label, [onClick](Ref*) { onClick(); });
     item->setPosition(position);
     return item;
+}
+
+Node* makeRibbonBackButton(
+    const Vec2& position,
+    const std::function<void()>& onClick) {
+    auto button = Node::create();
+    button->setPosition(position);
+    button->setContentSize(Size(190.0f, 80.0f));
+
+    auto ribbon = DrawNode::create();
+    auto fill = [ribbon](
+                    const std::vector<Vec2>& points,
+                    const Color4B& color) {
+        ribbon->drawPolygon(
+            points.data(),
+            static_cast<int>(points.size()),
+            toColor4F(color),
+            0.0f,
+            toColor4F(color));
+    };
+    fill(
+        {
+            Vec2(-82.0f, -32.0f),
+            Vec2(84.0f, -32.0f),
+            Vec2(61.0f, 0.0f),
+            Vec2(88.0f, 32.0f),
+            Vec2(-82.0f, 32.0f),
+            Vec2(-54.0f, 0.0f),
+        },
+        Color4B(116, 25, 18, 242));
+    fill(
+        {
+            Vec2(-81.0f, -28.0f),
+            Vec2(76.0f, -28.0f),
+            Vec2(56.0f, 0.0f),
+            Vec2(80.0f, 28.0f),
+            Vec2(-81.0f, 28.0f),
+            Vec2(-57.0f, 0.0f),
+        },
+        Color4B(78, 16, 12, 255));
+    ribbon->drawLine(
+        Vec2(-82.0f, -32.0f),
+        Vec2(84.0f, -32.0f),
+        toColor4F(Color4B(200, 164, 93, 235)));
+    button->addChild(ribbon, 0);
+
+    const std::string arrowPath =
+        AssetLibrary::uiArtwork("little_arrow");
+    if (!arrowPath.empty()) {
+        auto arrow = Sprite::create(arrowPath);
+        if (arrow) {
+            arrow->setScale(1.75f);
+            arrow->setRotation(180.0f);
+            arrow->setColor(Color3B(239, 231, 208));
+            button->addChild(arrow, 1);
+        }
+    }
+
+    auto listener = EventListenerTouchOneByOne::create();
+    listener->setSwallowTouches(true);
+    listener->onTouchBegan = [button](Touch* touch, Event*) {
+        return Rect(-95.0f, -40.0f, 190.0f, 80.0f)
+            .containsPoint(
+                button->convertToNodeSpace(touch->getLocation()));
+    };
+    listener->onTouchEnded =
+        [button, onClick](Touch* touch, Event*) {
+            if (Rect(-95.0f, -40.0f, 190.0f, 80.0f)
+                    .containsPoint(
+                        button->convertToNodeSpace(
+                            touch->getLocation())) &&
+                onClick) {
+                onClick();
+            }
+        };
+    Director::getInstance()
+        ->getEventDispatcher()
+        ->addEventListenerWithSceneGraphPriority(listener, button);
+    return button;
 }
 
 DrawNode* makePanel(

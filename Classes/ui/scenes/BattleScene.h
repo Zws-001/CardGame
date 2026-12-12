@@ -3,6 +3,7 @@
 #include <string>
 #include <vector>
 
+#include "common/BattleContracts.h"
 #include "ui/UiStateMachine.h"
 #include "cocos2d.h"
 
@@ -24,10 +25,14 @@ public:
         bool boss = false,
         bool multiplayer = false,
         bool localPlayerIsHost = true);
+    static cocos2d::Scene* createCoreScene();
     bool initWithOptions(
         bool boss,
         bool multiplayer,
         bool localPlayerIsHost);
+    void onEnter() override;
+    void onExit() override;
+    void update(float delta) override;
 
 private:
     void returnToMenu();
@@ -41,6 +46,23 @@ private:
         const std::string& cardInstanceId,
         const cocos2d::Vec2& worldPosition);
     void rebuildDemoHand();
+    void rebuildCoreHand();
+    void applyCoreSnapshot(const BattleSnapshot& snapshot);
+    void queueCoreFeedback(
+        const BattleSnapshot& snapshot,
+        const std::vector<BattleEvent>& events);
+    void playCoreEventFeedback(const BattleEvent& event);
+    void applyStagedVitals(
+        const BattleEvent& event,
+        bool updateHp);
+    void finishCoreFeedback();
+    void attachCoreHandlers();
+    void detachCoreHandlers();
+    void submitCoreCard(
+        const std::string& cardInstanceId,
+        std::vector<EntityId> targetIds);
+    void finishCoreBattle(const BattleSummary& summary);
+    void navigateAfterCoreBattle();
     void playNoTargetCard(const std::string& cardInstanceId);
     void chooseEnemyTarget(const std::string& entityId);
     void cancelSelection();
@@ -62,6 +84,7 @@ private:
         int block = 0;
         std::string intent;
         std::string status;
+        bool deathAnimated = false;
         ui::EnemyDisplay* panel = nullptr;
         cocos2d::DrawNode* highlight = nullptr;
     };
@@ -77,6 +100,8 @@ private:
         bool turnEnded = false;
         ui::PlayerDisplay* panel = nullptr;
     };
+
+    void animateEnemyDeath(EnemyDemoState& enemy);
 
     ui::HandView* hand_ = nullptr;
     ui::PlayerDisplay* localPlayerDisplay_ = nullptr;
@@ -99,6 +124,14 @@ private:
     bool boss_ = false;
     bool multiplayer_ = false;
     bool localPlayerIsHost_ = true;
+    bool coreMode_ = false;
+    bool coreEndTurnPending_ = false;
+    bool coreFinishPending_ = false;
+    bool coreSummaryHandled_ = false;
+    bool suppressCoreSnapshotFeedback_ = false;
+    bool coreFeedbackPlaying_ = false;
+    std::uint64_t coreFeedbackGeneration_ = 0;
+    int pendingTurnStartRound_ = 0;
     bool localTurnEnded_ = false;
     std::string localDisplayName_;
     std::string localCharacter_;
@@ -110,6 +143,10 @@ private:
     int drawCount_ = 2;
     int discardCount_ = 0;
     int playerBlock_ = 0;
+    BattleSnapshot coreSnapshot_{};
+    BattleSnapshot pendingCoreSnapshot_{};
+    BattleSummary coreSummary_{};
+    bool hasPendingCoreSnapshot_ = false;
 };
 
 }  // namespace frontend

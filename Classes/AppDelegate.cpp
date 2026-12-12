@@ -23,8 +23,12 @@
  ****************************************************************************/
 
 #include "AppDelegate.h"
+#include "ui/runtime/AdventureRuntime.h"
+#include "ui/scenes/BattleScene.h"
 #include "ui/scenes/MainMenuScene.h"
 #include "platform/desktop/CCGLViewImpl-desktop.h"
+
+#include <algorithm>
 
 // #define USE_AUDIO_ENGINE 1
 
@@ -64,6 +68,25 @@ static int register_all_packages()
     return 0; //flag for packages manager
 }
 
+static cocos2d::Scene* createBossPreviewScene()
+{
+    auto& runtime = frontend::ui::runtime::AdventureRuntime::instance();
+    if (!runtime.start("ironclad")) {
+        return frontend::MainMenuScene::createScene();
+    }
+    const auto& nodes = runtime.map().nodes;
+    const auto boss = std::find_if(
+        nodes.begin(),
+        nodes.end(),
+        [](const MapNode& node) { return node.type == "BOSS"; });
+    if (boss != nodes.end() &&
+        runtime.debugJumpToNode(boss->id) &&
+        runtime.beginBattle()) {
+        return frontend::BattleScene::createCoreScene();
+    }
+    return frontend::MainMenuScene::createScene();
+}
+
 bool AppDelegate::applicationDidFinishLaunching() {
     // initialize director
     auto director = Director::getInstance();
@@ -95,7 +118,7 @@ bool AppDelegate::applicationDidFinishLaunching() {
     glview->setDesignResolutionSize(designResolutionSize.width, designResolutionSize.height, ResolutionPolicy::NO_BORDER);
     register_all_packages();
 
-    auto scene = frontend::MainMenuScene::createScene();
+    auto scene = createBossPreviewScene();
 
     // run
     director->runWithScene(scene);

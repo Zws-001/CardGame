@@ -197,6 +197,8 @@ bool EnemyDisplay::initWithData(const EnemyDisplayData& data) {
         return false;
     }
     setContentSize(Size(250.0f, 350.0f));
+    setCascadeColorEnabled(true);
+    setCascadeOpacityEnabled(true);
 
     auto shadow = DrawNode::create();
     shadow->drawSolidCircle(
@@ -220,7 +222,7 @@ bool EnemyDisplay::initWithData(const EnemyDisplayData& data) {
     intentGroup_->setPosition(Vec2(0.0f, 185.0f));
     addChild(intentGroup_, 3);
     statusGroup_ = Node::create();
-    statusGroup_->setPosition(Vec2(0.0f, -148.0f));
+    statusGroup_->setPosition(Vec2(0.0f, -158.0f));
     addChild(statusGroup_, 3);
 
     nameShadow_ = makeLabel(
@@ -242,12 +244,12 @@ bool EnemyDisplay::initWithData(const EnemyDisplayData& data) {
         AssetLibrary::uiArtwork("intent_defend"),
         Size(20.0f, 20.0f));
     if (blockIcon_) {
-        blockIcon_->setPosition(Vec2(82.0f, -103.0f));
+        blockIcon_->setPosition(Vec2(62.0f, -129.0f));
         addChild(blockIcon_, 4);
     }
     block_ = makeLabel(
         "", 16.0f, Color4B(166, 218, 244, 255));
-    block_->setPosition(Vec2(107.0f, -103.0f));
+    block_->setPosition(Vec2(88.0f, -129.0f));
     addChild(block_, 4);
 
     tooltip_ = makeLabel(
@@ -383,7 +385,7 @@ void EnemyDisplay::refresh(const EnemyDisplayData& data) {
         hoverRegions_.push_back({
             Rect(
                 offset.x - 17.0f,
-                -148.0f + offset.y - 17.0f,
+                -158.0f + offset.y - 17.0f,
                 34.0f,
                 34.0f),
             status.description,

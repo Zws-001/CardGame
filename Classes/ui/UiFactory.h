@@ -20,6 +20,10 @@ cocos2d::MenuItemLabel* makeMenuButton(
     const std::function<void()>& onClick,
     float fontSize = 28.0f);
 
+cocos2d::Node* makeRibbonBackButton(
+    const cocos2d::Vec2& position,
+    const std::function<void()>& onClick);
+
 cocos2d::DrawNode* makePanel(
     const cocos2d::Size& size,
     const cocos2d::Color4B& fill = panel(),

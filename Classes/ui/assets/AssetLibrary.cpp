@@ -39,15 +39,32 @@ std::string AssetLibrary::resolve(
     if (id.empty()) {
         return "";
     }
-    const std::string path =
-        "asset-library/" + category + "/" + id + ".webp";
-    return exists(path) ? path : "";
+    const std::string stem =
+        "asset-library/" + category + "/" + id;
+    for (const char* extension : {".webp", ".png"}) {
+        const std::string path = stem + extension;
+        if (exists(path)) {
+            return path;
+        }
+    }
+    return "";
 }
 
 std::string AssetLibrary::cardArtwork(
     const std::string& characterId,
     const std::string& cardName) {
     return resolve("cards", cardIdFor(characterId, cardName));
+}
+
+std::string AssetLibrary::cardArtworkById(const std::string& cardId) {
+    if (cardId.empty()) {
+        return "";
+    }
+    std::string base = cardId;
+    if (!base.empty() && base.back() == '+') {
+        base.pop_back();
+    }
+    return resolve("cards", base);
 }
 
 std::string AssetLibrary::relicArtwork(const std::string& relicId) {

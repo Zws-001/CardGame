@@ -14,6 +14,7 @@
 #include "ui/demo/CoopRunSession.h"
 #include "ui/demo/DemoData.h"
 #include "ui/demo/MultiplayerMapSession.h"
+#include "ui/runtime/AdventureRuntime.h"
 #include "ui/scenes/AdventureMapScene.h"
 #include "ui/scenes/MainMenuScene.h"
 #include "ui/scenes/MultiplayerScene.h"
@@ -27,11 +28,167 @@
 #include "ui/widgets/PileView.h"
 #include "ui/widgets/PlayerDisplay.h"
 #include "ui/widgets/ToastView.h"
+#include "core/GameplayData.h"
 
 USING_NS_CC;
 
 namespace frontend {
 namespace {
+
+std::string coreStatusText(const std::map<EffectType, int>& statuses) {
+    std::string result;
+    const auto add = [&](EffectType type, const char* name) {
+        const auto found = statuses.find(type);
+        if (found == statuses.end() || found->second <= 0) {
+            return;
+        }
+        if (!result.empty()) {
+            result += ";";
+        }
+        result += std::string(name) + ":" + std::to_string(found->second);
+    };
+    add(EffectType::Poison, "中毒");
+    add(EffectType::Weak, "虚弱");
+    add(EffectType::Vulnerable, "易伤");
+    add(EffectType::Strength, "力量");
+    add(EffectType::Dexterity, "敏捷");
+    return result;
+}
+
+std::string statusDisplayName(const std::string& statusId) {
+    if (statusId == "poison") return "中毒";
+    if (statusId == "weak") return "虚弱";
+    if (statusId == "vulnerable") return "易伤";
+    if (statusId == "strength") return "力量";
+    if (statusId == "dexterity") return "敏捷";
+    if (statusId == "metallicize") return "金属化";
+    if (statusId == "barricade") return "壁垒";
+    if (statusId == "noxious_fumes") return "毒雾";
+    return statusId;
+}
+
+std::string coreIntentText(const std::optional<IntentView>& intent) {
+    if (!intent) {
+        return "";
+    }
+    if (intent->type == "ATTACK") {
+        if (intent->hitCount > 1) {
+            return "攻击 " + std::to_string(intent->damage) + "×" +
+                   std::to_string(intent->hitCount);
+        }
+        return "攻击 " + std::to_string(intent->damage);
+    }
+    if (intent->type == "BLOCK" || intent->block > 0) {
+        return "防御 " +
+               std::to_string(
+                   intent->block > 0 ? intent->block : intent->damage);
+    }
+    if (intent->type == "BUFF") {
+        return "强化 " + std::to_string(intent->damage);
+    }
+    if (intent->type == "DEBUFF") {
+        return "削弱 " + std::to_string(intent->damage);
+    }
+    return intent->description.empty() ? "特殊行动" : intent->description;
+}
+
+std::string coreMonsterArtwork(
+    const EnemyView& enemy,
+    bool boss) {
+    if (boss || enemy.name.find("仪式") != std::string::npos ||
+        enemy.name.find("塔") != std::string::npos) {
+        return "ceremonial_beast";
+    }
+    if (enemy.name.find("无人机") != std::string::npos) {
+        return "byrdonis";
+    }
+    if (enemy.name.find("守卫") != std::string::npos) {
+        return "frog_knight";
+    }
+    return enemy.id % 2 == 0 ? "byrdonis" : "frog_knight";
+}
+
+std::string coreCardType(CardType type) {
+    switch (type) {
+        case CardType::Attack:
+            return "攻击";
+        case CardType::Power:
+            return "能力";
+        default:
+            return "技能";
+    }
+}
+
+std::string coreCardDescription(const CardDefinition& card) {
+    std::string result;
+    for (const auto& effect : card.effects) {
+        std::string phrase;
+        switch (effect.type) {
+            case EffectType::Damage:
+                phrase = "造成 " + std::to_string(effect.amount) + " 点伤害";
+                if (effect.hitCount > 1) {
+                    phrase += "，共 " + std::to_string(effect.hitCount) + " 次";
+                }
+                break;
+            case EffectType::Block:
+                phrase = "获得 " + std::to_string(effect.amount) + " 点格挡";
+                break;
+            case EffectType::Draw:
+                phrase = "抽 " + std::to_string(effect.amount) + " 张牌";
+                break;
+            case EffectType::Poison:
+                phrase = "施加 " + std::to_string(effect.amount) + " 层中毒";
+                break;
+            case EffectType::Weak:
+                phrase = "施加 " + std::to_string(effect.amount) + " 层虚弱";
+                break;
+            case EffectType::Vulnerable:
+                phrase = "施加 " + std::to_string(effect.amount) + " 层易伤";
+                break;
+            case EffectType::Strength:
+                phrase = "获得 " + std::to_string(effect.amount) + " 点力量";
+                break;
+            case EffectType::Dexterity:
+                phrase = "获得 " + std::to_string(effect.amount) + " 点敏捷";
+                break;
+            case EffectType::MultiplyPoison:
+                phrase = "使中毒层数变为 " + std::to_string(effect.amount) + " 倍";
+                break;
+            case EffectType::Discard:
+                phrase = "弃 " + std::to_string(effect.amount) + " 张牌";
+                break;
+            case EffectType::Metallicize:
+                phrase = "获得 " + std::to_string(effect.amount) +
+                         " 层金属化：每回合结束获得格挡";
+                break;
+            case EffectType::Barricade:
+                phrase = "格挡在回合开始时不再消失";
+                break;
+            case EffectType::NoxiousFumes:
+                phrase = "每回合开始给予所有敌人 " +
+                         std::to_string(effect.amount) + " 层中毒";
+                break;
+            case EffectType::DoubleBlock:
+                phrase = "将当前格挡翻倍";
+                break;
+            case EffectType::BlockDamage:
+                phrase = "造成等同于当前格挡的伤害";
+                break;
+            case EffectType::ConditionalDamage:
+                phrase = "若目标中毒，额外造成 " +
+                         std::to_string(effect.amount) + " 点伤害";
+                break;
+            default:
+                phrase = "效果由 Core 结算";
+                break;
+        }
+        if (!result.empty()) {
+            result += "；";
+        }
+        result += phrase;
+    }
+    return result.empty() ? "无额外效果" : result;
+}
 
 int demoDamage(const std::string& instanceId) {
     if (instanceId.find("neutralize") != std::string::npos) {
@@ -177,6 +334,19 @@ Scene* BattleScene::createScene(
     return nullptr;
 }
 
+Scene* BattleScene::createCoreScene() {
+    auto scene = new (std::nothrow) BattleScene();
+    if (scene) {
+        scene->coreMode_ = true;
+    }
+    if (scene && scene->initWithOptions(false, false, true)) {
+        scene->autorelease();
+        return scene;
+    }
+    delete scene;
+    return nullptr;
+}
+
 bool BattleScene::initWithOptions(
     bool boss,
     bool multiplayer,
@@ -187,6 +357,17 @@ bool BattleScene::initWithOptions(
     boss_ = boss;
     multiplayer_ = multiplayer;
     localPlayerIsHost_ = localPlayerIsHost;
+    if (coreMode_) {
+        auto& runtime = ui::runtime::AdventureRuntime::instance();
+        if (!runtime.battleActive()) {
+            return false;
+        }
+        coreSnapshot_ = runtime.battleSnapshot();
+        if (const MapNode* node =
+                runtime.findNode(runtime.adventure().currentNodeId)) {
+            boss_ = node->type == "BOSS";
+        }
+    }
 
     const Size visible = Director::getInstance()->getVisibleSize();
     const Vec2 origin = Director::getInstance()->getVisibleOrigin();
@@ -195,7 +376,10 @@ bool BattleScene::initWithOptions(
     Director::getInstance()->setClearColor(ui::toColor4F(ui::background()));
 
     const auto& session = ui::demo::AdventureSession::instance();
-    const bool silent = session.characterId() == "silent";
+    const bool silent = coreMode_
+                            ? ui::runtime::AdventureRuntime::instance()
+                                      .displayCharacterId() == "silent"
+                            : session.characterId() == "silent";
 
     const std::string sceneId = boss_ ? "ceremonial_beast_boss" : "overgrowth";
     auto background = Sprite::create(
@@ -232,29 +416,63 @@ bool BattleScene::initWithOptions(
         ui::toColor4F(Color4B(19, 26, 25, 82)));
     addChild(handShade, 0);
 
-    const std::vector<Vec2> enemyPositions = boss_
-        ? std::vector<Vec2>{Vec2(origin.x + 1160.0f, origin.y + 510.0f)}
-        : std::vector<Vec2>{
-              Vec2(origin.x + 1050.0f, origin.y + 515.0f),
-              Vec2(origin.x + 1365.0f, origin.y + 500.0f)};
-    const std::vector<std::string> enemyIds =
-        boss_ ? std::vector<std::string>{"boss-guardian"}
-               : std::vector<std::string>{"enemy-cultist", "enemy-louse"};
-    const std::vector<std::string> enemyNames =
-        boss_ ? std::vector<std::string>{"仪式兽"}
-               : std::vector<std::string>{"蛙骑士", "伯多尼斯"};
-    const std::vector<std::string> enemyArtIds =
-        boss_ ? std::vector<std::string>{"ceremonial_beast"}
-               : std::vector<std::string>{"frog_knight", "byrdonis"};
-    const std::vector<int> enemyHp = boss_ ? std::vector<int>{80}
-                                          : std::vector<int>{42, 15};
-    const std::vector<int> enemyMaxHp = boss_ ? std::vector<int>{80}
-                                              : std::vector<int>{50, 20};
-    const std::vector<std::string> enemyIntents =
-        boss_ ? std::vector<std::string>{"攻击 20"}
-               : std::vector<std::string>{
-                     "攻击 8",
-                     "攻击 3×2;削弱 1"};
+    std::vector<Vec2> enemyPositions;
+    std::vector<std::string> enemyIds;
+    std::vector<std::string> enemyNames;
+    std::vector<std::string> enemyArtIds;
+    std::vector<int> enemyHp;
+    std::vector<int> enemyMaxHp;
+    std::vector<std::string> enemyIntents;
+    std::vector<int> enemyBlock;
+    std::vector<std::string> enemyStatuses;
+    if (coreMode_) {
+        const auto& snapshotEnemies = coreSnapshot_.enemies;
+        const std::size_t count = std::max<std::size_t>(
+            1,
+            snapshotEnemies.size());
+        for (std::size_t index = 0; index < snapshotEnemies.size(); ++index) {
+            const auto& enemy = snapshotEnemies[index];
+            const float startX =
+                origin.x + 1100.0f -
+                (static_cast<float>(count) - 1.0f) * 155.0f;
+            enemyPositions.push_back(
+                Vec2(startX + static_cast<float>(index) * 155.0f,
+                     origin.y + (boss_ ? 510.0f : 515.0f)));
+            enemyIds.push_back(std::to_string(enemy.id));
+            enemyNames.push_back(enemy.name);
+            enemyArtIds.push_back(coreMonsterArtwork(enemy, boss_));
+            enemyHp.push_back(enemy.hp);
+            enemyMaxHp.push_back(enemy.maxHp);
+            enemyIntents.push_back(coreIntentText(enemy.intent));
+            enemyBlock.push_back(enemy.block);
+            enemyStatuses.push_back(coreStatusText(enemy.statuses));
+        }
+    } else {
+        enemyPositions = boss_
+            ? std::vector<Vec2>{
+                  Vec2(origin.x + 1160.0f, origin.y + 510.0f)}
+            : std::vector<Vec2>{
+                  Vec2(origin.x + 1050.0f, origin.y + 515.0f),
+                  Vec2(origin.x + 1365.0f, origin.y + 500.0f)};
+        enemyIds = boss_
+            ? std::vector<std::string>{"boss-guardian"}
+            : std::vector<std::string>{"enemy-cultist", "enemy-louse"};
+        enemyNames = boss_
+            ? std::vector<std::string>{"仪式兽"}
+            : std::vector<std::string>{"蛙骑士", "伯多尼斯"};
+        enemyArtIds = boss_
+            ? std::vector<std::string>{"ceremonial_beast"}
+            : std::vector<std::string>{"frog_knight", "byrdonis"};
+        enemyHp = boss_ ? std::vector<int>{80}
+                        : std::vector<int>{42, 15};
+        enemyMaxHp = boss_ ? std::vector<int>{80}
+                           : std::vector<int>{50, 20};
+        enemyIntents = boss_
+            ? std::vector<std::string>{"攻击 20"}
+            : std::vector<std::string>{"攻击 8", "攻击 3×2;削弱 1"};
+        enemyBlock = std::vector<int>(enemyIds.size(), 0);
+        enemyStatuses = {"易伤:2;虚弱:1", "中毒:4"};
+    }
 
     for (std::size_t index = 0; index < enemyIds.size(); ++index) {
         EnemyDemoState enemy;
@@ -263,15 +481,15 @@ bool BattleScene::initWithOptions(
         enemy.name = enemyNames[index];
         enemy.hp = enemyHp[index];
         enemy.maxHp = enemyMaxHp[index];
+        enemy.block = enemyBlock[index];
         enemy.intent = enemyIntents[index];
-        enemy.status =
-            index == 0 ? "易伤:2;虚弱:1" : "中毒:4";
+        enemy.status = enemyStatuses[index];
         enemy.panel = ui::EnemyDisplay::create({
             enemyArtIds[index],
             enemy.name,
             enemy.hp,
             enemy.maxHp,
-            0,
+            enemy.block,
             enemy.intent,
             enemy.status,
             boss_,
@@ -339,23 +557,49 @@ bool BattleScene::initWithOptions(
     }
 
     if (!multiplayer_) {
-        const auto& runPlayers =
-            ui::demo::CoopRunSession::instance().players();
-        if (!runPlayers.empty()) {
-            playerHp_ = runPlayers.front().hp;
-            playerMaxHp_ = runPlayers.front().maxHp;
+        std::string playerStatus = "状态：无";
+        int handCount = 5;
+        if (coreMode_) {
+            const auto self = std::find_if(
+                coreSnapshot_.players.begin(),
+                coreSnapshot_.players.end(),
+                [this](const PlayerView& player) {
+                    return player.id == coreSnapshot_.selfPlayerId;
+                });
+            if (self != coreSnapshot_.players.end()) {
+                playerHp_ = self->hp;
+                playerMaxHp_ = self->maxHp;
+                playerBlock_ = self->block;
+                energy_ = self->energy;
+                maxEnergy_ = self->maxEnergy;
+                drawCount_ = static_cast<int>(self->drawCount);
+                discardCount_ = static_cast<int>(self->discardCount);
+                handCount = static_cast<int>(self->handCount);
+                const auto statuses = coreStatusText(self->statuses);
+                if (!statuses.empty()) {
+                    playerStatus = "状态：" + statuses;
+                }
+            }
         } else {
-            playerHp_ = silent ? 70 : 72;
-            playerMaxHp_ = silent ? 70 : 80;
+            const auto& runPlayers =
+                ui::demo::CoopRunSession::instance().players();
+            if (!runPlayers.empty()) {
+                playerHp_ = runPlayers.front().hp;
+                playerMaxHp_ = runPlayers.front().maxHp;
+            } else {
+                playerHp_ = silent ? 70 : 72;
+                playerMaxHp_ = silent ? 70 : 80;
+            }
         }
         localPlayerDisplay_ = ui::PlayerDisplay::create({
-            session.character().name,
-            session.characterId(),
+            coreMode_ ? (silent ? "静默猎手" : "铁甲战士")
+                      : session.character().name,
+            silent ? "silent" : "ironclad",
             playerHp_,
             playerMaxHp_,
             playerBlock_,
-            5,
-            "状态：无",
+            handCount,
+            playerStatus,
             false,
             true,
         });
@@ -432,15 +676,37 @@ bool BattleScene::initWithOptions(
     ui::demo::MapNodeType roomType =
         boss_ ? ui::demo::MapNodeType::Boss
               : ui::demo::MapNodeType::Battle;
-    const auto& mapState = ui::demo::MultiplayerMapSession::instance();
-    const auto* currentNode =
-        mapState.findNode(mapState.currentNodeId());
-    if (currentNode) {
-        roomType = currentNode->type;
-        mapFloor = currentNode->row + 1;
-    }
-    if (boss_) {
-        roomType = ui::demo::MapNodeType::Boss;
+    std::string coreRoomType = boss_ ? "BOSS" : "BATTLE";
+    std::string coreRoomName = boss_ ? "Boss" : "普通战斗";
+    if (coreMode_) {
+        auto& runtime = ui::runtime::AdventureRuntime::instance();
+        if (const MapNode* node =
+                runtime.findNode(runtime.adventure().currentNodeId)) {
+            coreRoomType = node->type;
+            coreRoomName =
+                node->type == "ELITE"
+                    ? "精英"
+                    : node->type == "BOSS"
+                          ? "Boss"
+                          : node->type == "REST"
+                                ? "营火"
+                                : node->type == "SHOP"
+                                      ? "商店"
+                                      : "普通战斗";
+            mapFloor = node->floor + 1;
+        }
+    } else {
+        const auto& mapState =
+            ui::demo::MultiplayerMapSession::instance();
+        const auto* currentNode =
+            mapState.findNode(mapState.currentNodeId());
+        if (currentNode) {
+            roomType = currentNode->type;
+            mapFloor = currentNode->row + 1;
+        }
+        if (boss_) {
+            roomType = ui::demo::MapNodeType::Boss;
+        }
     }
     ui::BattleHudData hudData;
     hudData.title =
@@ -449,27 +715,64 @@ bool BattleScene::initWithOptions(
     hudData.hp = playerHp_;
     hudData.maxHp = playerMaxHp_;
     hudData.block = playerBlock_;
-    const auto& coopPlayers =
-        ui::demo::CoopRunSession::instance().players();
-    hudData.gold = coopPlayers.empty() ? 0 : coopPlayers.front().gold;
     int deckCount = 0;
-    if (!coopPlayers.empty()) {
-        for (const auto& relic : coopPlayers.front().relics) {
-            hudData.relicIds.push_back(relicAssetId(relic));
-        }
-        hudData.potionIds = coopPlayers.front().potions;
-        hudData.potionCapacity =
-            coopPlayers.front().potionCapacity;
-        deckCount = static_cast<int>(coopPlayers.front().deck.size());
+    if (coreMode_) {
+        auto& runtime = ui::runtime::AdventureRuntime::instance();
+        hudData.gold = runtime.adventure().gold;
+        hudData.potionIds = runtime.adventure().potionIds;
+        hudData.potionCapacity = 3;
+        deckCount =
+            static_cast<int>(runtime.adventure().masterDeck.size());
         hudData.deckCount = deckCount;
+        const auto self = std::find_if(
+            coreSnapshot_.players.begin(),
+            coreSnapshot_.players.end(),
+            [this](const PlayerView& player) {
+                return player.id == coreSnapshot_.selfPlayerId;
+            });
+        if (self != coreSnapshot_.players.end()) {
+            for (const auto& relic : self->relics) {
+                hudData.relicIds.push_back(relic.relicId);
+            }
+        }
+    } else {
+        const auto& coopPlayers =
+            ui::demo::CoopRunSession::instance().players();
+        hudData.gold =
+            coopPlayers.empty() ? 0 : coopPlayers.front().gold;
+        if (!coopPlayers.empty()) {
+            for (const auto& relic : coopPlayers.front().relics) {
+                hudData.relicIds.push_back(relicAssetId(relic));
+            }
+            hudData.potionIds = coopPlayers.front().potions;
+            hudData.potionCapacity =
+                coopPlayers.front().potionCapacity;
+            deckCount =
+                static_cast<int>(coopPlayers.front().deck.size());
+            hudData.deckCount = deckCount;
+        }
     }
     hudData.act = 1;
     hudData.floor = mapFloor;
     hudData.round = round_;
-    const auto roomPresentation =
-        ui::battleRoomPresentation(roomType);
-    hudData.roomType = roomPresentation.assetId;
-    hudData.roomName = roomPresentation.displayName;
+    if (coreMode_) {
+        hudData.roomType =
+            coreRoomType == "ELITE"
+                ? "map_elite"
+                : coreRoomType == "BOSS"
+                      ? "map_chest_boss"
+                      : coreRoomType == "REST"
+                            ? "map_rest"
+                            : coreRoomType == "SHOP"
+                                  ? "map_shop"
+                                  : "map_monster";
+        hudData.roomName = coreRoomName;
+    } else {
+        const auto roomPresentation =
+            ui::battleRoomPresentation(roomType);
+        hudData.roomType = roomPresentation.assetId;
+        hudData.roomName = roomPresentation.displayName;
+    }
     hud_ = ui::BattleHud::create(
         hudData,
         [this] { returnToMap(); },
@@ -477,13 +780,13 @@ bool BattleScene::initWithOptions(
             showPileOverlay("牌组 · 当前牌组", deckCount);
         },
         [this] { toast_->show("设置功能暂未接入"); });
-    addChild(hud_, 10);
+    addChild(hud_, 100);
 
     const std::string pileCharacter = silent ? "silent" : "ironclad";
     drawPile_ = ui::PileView::create("抽牌堆", drawCount_, pileCharacter);
     drawPile_->setPosition(Vec2(origin.x + 104.0f, origin.y + 145.0f));
     drawPile_->setClickHandler(
-        [this] { showPileOverlay("抽牌堆 · 演示牌序", drawCount_); });
+        [this] { showPileOverlay("抽牌堆", drawCount_); });
     addChild(drawPile_, 3);
 
     discardPile_ = ui::PileView::create(
@@ -491,7 +794,7 @@ bool BattleScene::initWithOptions(
     discardPile_->setPosition(
         Vec2(origin.x + visible.width - 104.0f, origin.y + 145.0f));
     discardPile_->setClickHandler(
-        [this] { showPileOverlay("弃牌堆 · 演示牌序", discardCount_); });
+        [this] { showPileOverlay("弃牌堆", discardCount_); });
     addChild(discardPile_, 3);
 
     energyOrb_ = ui::EnergyOrb::create();
@@ -551,25 +854,29 @@ bool BattleScene::initWithOptions(
         simulateTeammateButton_->setPosition(
             Vec2(origin.x + visible.width - 137.0f, origin.y + 306.0f));
     }
-    auto demoVictory = ui::makeMenuButton(
-        boss_ ? "演示 Boss 胜利" : "演示普通胜利",
-        Vec2(origin.x + visible.width - 125.0f, origin.y + 184.0f),
-        [this] {
-            if (boss_) {
-                if (multiplayer_) {
-                    openMultiplayerBossResult();
+    MenuItemLabel* demoVictory = nullptr;
+    if (!coreMode_) {
+        demoVictory = ui::makeMenuButton(
+            boss_ ? "演示 Boss 胜利" : "演示普通胜利",
+            Vec2(origin.x + visible.width - 125.0f, origin.y + 184.0f),
+            [this] {
+                if (boss_) {
+                    if (multiplayer_) {
+                        openMultiplayerBossResult();
+                    } else {
+                        openBossResult();
+                    }
+                } else if (multiplayer_) {
+                    returnToMultiplayerMapAfterBattle();
                 } else {
-                    openBossResult();
+                    openReward();
                 }
-            } else if (multiplayer_) {
-                returnToMultiplayerMapAfterBattle();
-            } else {
-                openReward();
-            }
-        },
-        14.0f);
-    if (auto* label = dynamic_cast<Label*>(demoVictory->getLabel())) {
-        label->setTextColor(Color4B(191, 190, 171, 190));
+            },
+            14.0f);
+        if (auto* label =
+                dynamic_cast<Label*>(demoVictory->getLabel())) {
+            label->setTextColor(Color4B(191, 190, 171, 190));
+        }
     }
     auto bottomMenu = multiplayer_
                           ? Menu::create(
@@ -597,13 +904,569 @@ bool BattleScene::initWithOptions(
     _eventDispatcher->addEventListenerWithSceneGraphPriority(
         cancelListener, cancelLayer);
 
-    rebuildDemoHand();
-    refreshResourceUI();
+    if (coreMode_) {
+        rebuildCoreHand();
+        refreshResourceUI();
+    } else {
+        rebuildDemoHand();
+        refreshResourceUI();
+    }
     return true;
+}
+
+void BattleScene::onEnter() {
+    Scene::onEnter();
+    if (coreMode_) {
+        attachCoreHandlers();
+        scheduleUpdate();
+        auto& runtime = ui::runtime::AdventureRuntime::instance();
+        if (runtime.battleActive() && !coreFeedbackPlaying_) {
+            coreSnapshot_ = runtime.battleSnapshot();
+            applyCoreSnapshot(coreSnapshot_);
+        }
+    }
+}
+
+void BattleScene::onExit() {
+    if (coreMode_) {
+        unscheduleUpdate();
+        detachCoreHandlers();
+    }
+    Scene::onExit();
+}
+
+void BattleScene::update(float) {
+    if (!coreMode_) {
+        return;
+    }
+    auto& runtime = ui::runtime::AdventureRuntime::instance();
+    runtime.pumpBattle();
+    if (coreFinishPending_ && !coreSummaryHandled_ &&
+        !coreFeedbackPlaying_) {
+        coreSummaryHandled_ = true;
+        navigateAfterCoreBattle();
+    }
+}
+
+void BattleScene::attachCoreHandlers() {
+    auto& runtime = ui::runtime::AdventureRuntime::instance();
+    runtime.attachBattleUi(
+        [this]
+        (Revision,
+         const BattleSnapshot& snapshot,
+         const std::vector<BattleEvent>& events,
+         std::uint64_t) { queueCoreFeedback(snapshot, events); },
+        [this](const CommandResponse& response) {
+            if (response.success) {
+                return;
+            }
+            coreEndTurnPending_ = false;
+            stateMachine_.commandRejected();
+            hand_->clearSelection();
+            rebuildCoreHand();
+            if (endTurnButton_) {
+                endTurnButton_->setEnabled(true);
+            }
+            if (hand_) {
+                hand_->setTurnEnded(false);
+            }
+            toast_->show(
+                response.message.empty()
+                    ? "核心拒绝了本次操作"
+                    : response.message);
+            updateHint("操作未生效，已恢复当前核心状态。");
+        },
+        [this](const BattleSummary& summary) {
+            finishCoreBattle(summary);
+        });
+}
+
+void BattleScene::detachCoreHandlers() {
+    ui::runtime::AdventureRuntime::instance().detachBattleUi();
+}
+
+void BattleScene::applyCoreSnapshot(const BattleSnapshot& snapshot) {
+    coreSnapshot_ = snapshot;
+    coreEndTurnPending_ = false;
+    round_ = snapshot.round;
+    stateMachine_.commandRejected();
+
+    const auto self = std::find_if(
+        snapshot.players.begin(),
+        snapshot.players.end(),
+        [&snapshot](const PlayerView& player) {
+            return player.id == snapshot.selfPlayerId;
+        });
+    if (self != snapshot.players.end()) {
+        playerHp_ = self->hp;
+        playerMaxHp_ = self->maxHp;
+        playerBlock_ = self->block;
+        energy_ = self->energy;
+        maxEnergy_ = self->maxEnergy;
+        drawCount_ = static_cast<int>(self->drawCount);
+        discardCount_ = static_cast<int>(self->discardCount);
+    }
+
+    const bool turnEnded = self != snapshot.players.end() &&
+                           self->turnEnded;
+    hand_->setTurnEnded(turnEnded);
+    if (endTurnButton_) {
+        endTurnButton_->setEnabled(!turnEnded);
+    }
+    if (!turnEnded) {
+        stateMachine_.reset();
+    }
+    if (turnEnded) {
+        updateHint("已结束回合，等待敌人行动。");
+    } else if (snapshot.phase == BattlePhase::Enemy) {
+        updateHint("敌人行动中，等待下一回合快照。");
+    } else if (snapshot.phase == BattlePhase::Player) {
+        updateHint(
+            "第 " + std::to_string(snapshot.round) +
+            " 回合：选择手牌，攻击牌指定敌人，自身牌再次点击释放。");
+    }
+    rebuildCoreHand();
+    refreshResourceUI();
+}
+
+void BattleScene::queueCoreFeedback(
+    const BattleSnapshot& snapshot,
+    const std::vector<BattleEvent>& events) {
+    const auto isFeedbackEvent = [](const BattleEvent& event) {
+        return event.type == "DAMAGE_DEALT" ||
+               event.type == "STATUS_APPLIED" ||
+               event.type == "STATUS_CHANGED" ||
+               event.type == "STATUS_REMOVED" ||
+               event.type == "BLOCK_GAINED" ||
+               event.type == "HP_HEALED" ||
+               event.type == "ENTITY_DIED" ||
+               event.type == "TURN_STARTED" ||
+               event.type == "PHASE_CHANGED" ||
+               event.type == "RELIC_TRIGGERED";
+    };
+
+    std::vector<BattleEvent> feedback;
+    for (const auto& event : events) {
+        if (isFeedbackEvent(event)) {
+            feedback.push_back(event);
+        }
+    }
+    if (feedback.empty()) {
+        applyCoreSnapshot(snapshot);
+        return;
+    }
+
+    pendingCoreSnapshot_ = snapshot;
+    hasPendingCoreSnapshot_ = true;
+    coreFeedbackPlaying_ = true;
+    const std::uint64_t generation = ++coreFeedbackGeneration_;
+    stateMachine_.disconnect();
+    if (endTurnButton_) {
+        endTurnButton_->setEnabled(false);
+    }
+    updateHint("正在逐步结算战斗事件……");
+
+    float delay = 0.32f;
+    for (const auto& event : feedback) {
+        runAction(Sequence::create(
+            DelayTime::create(delay),
+            CallFunc::create([this, generation, event] {
+                if (generation != coreFeedbackGeneration_) {
+                    return;
+                }
+                playCoreEventFeedback(event);
+            }),
+            nullptr));
+        delay += event.type == "DAMAGE_DEALT" ? 0.76f : 0.46f;
+    }
+    runAction(Sequence::create(
+        DelayTime::create(delay + 0.28f),
+        CallFunc::create([this, generation] {
+            if (generation == coreFeedbackGeneration_) {
+                finishCoreFeedback();
+            }
+        }),
+        nullptr));
+}
+
+void BattleScene::playCoreEventFeedback(const BattleEvent& event) {
+    Vec2 position = playerTarget_
+                        ? playerTarget_->getPosition()
+                        : Vec2::ZERO;
+    ui::EnemyDisplay* targetDisplay = nullptr;
+    for (auto& enemy : enemies_) {
+        if (enemy.entityId ==
+            std::to_string(event.target)) {
+            targetDisplay = enemy.panel;
+            position = enemy.panel->getPosition();
+            break;
+        }
+    }
+
+    if (event.type == "DAMAGE_DEALT") {
+        std::string text;
+        Color4B color = ui::danger();
+        if (event.damageType == "POISON") {
+            text = "中毒 -" + std::to_string(event.hpDamage);
+            color = Color4B(128, 207, 70, 255);
+        } else {
+            text = "-" + std::to_string(event.hpDamage) + " HP";
+            if (event.blockedDamage > 0) {
+                text = "格挡 " +
+                       std::to_string(event.blockedDamage) +
+                       " · " + text;
+            }
+        }
+        showFloatingText(
+            this,
+            position + Vec2(0.0f, 42.0f),
+            text,
+            color);
+        if (event.damageType != "POISON" &&
+            event.actor >= 100) {
+            for (auto& enemy : enemies_) {
+                if (enemy.entityId !=
+                    std::to_string(event.actor)) {
+                    continue;
+                }
+                enemy.panel->stopAllActions();
+                enemy.panel->runAction(Sequence::create(
+                    MoveBy::create(0.12f, Vec2(-26.0f, -3.0f)),
+                    MoveBy::create(0.16f, Vec2(26.0f, 3.0f)),
+                    nullptr));
+                break;
+            }
+        }
+        if (targetDisplay) {
+            playAttackFeedback(targetDisplay);
+        } else if (localPlayerDisplay_) {
+            localPlayerDisplay_->stopAllActions();
+            localPlayerDisplay_->runAction(Sequence::create(
+                TintTo::create(0.07f, 255, 105, 86),
+                TintTo::create(0.12f, 255, 255, 255),
+                MoveBy::create(0.04f, Vec2(13.0f, 0.0f)),
+                MoveBy::create(0.05f, Vec2(-26.0f, 0.0f)),
+                MoveBy::create(0.04f, Vec2(13.0f, 0.0f)),
+                nullptr));
+        }
+        const BattleEvent stagedEvent = event;
+        runAction(Sequence::create(
+            DelayTime::create(0.24f),
+            CallFunc::create([this, stagedEvent] {
+                applyStagedVitals(stagedEvent, true);
+            }),
+            nullptr));
+        return;
+    }
+
+    if (event.type == "STATUS_APPLIED") {
+        showFloatingText(
+            this,
+            position + Vec2(0.0f, 58.0f),
+            "+" + std::to_string(event.amount) + " " +
+                statusDisplayName(event.statusId),
+            Color4B(202, 178, 90, 255));
+        return;
+    }
+    if (event.type == "STATUS_CHANGED" ||
+        event.type == "STATUS_REMOVED") {
+        const int difference = event.newValue - event.oldValue;
+        if (difference != 0) {
+            showFloatingText(
+                this,
+                position + Vec2(0.0f, 58.0f),
+                statusDisplayName(event.statusId) + " " +
+                    (difference > 0 ? "+" : "") +
+                    std::to_string(difference),
+                difference > 0
+                    ? Color4B(205, 177, 84, 255)
+                    : Color4B(170, 166, 152, 255));
+        }
+        return;
+    }
+    if (event.type == "BLOCK_GAINED") {
+        applyStagedVitals(event, false);
+        showFloatingText(
+            this,
+            position + Vec2(0.0f, 48.0f),
+            "+" + std::to_string(event.amount) + " 格挡",
+            Color4B(92, 177, 220, 255));
+        return;
+    }
+    if (event.type == "HP_HEALED") {
+        applyStagedVitals(event, true);
+        showFloatingText(
+            this,
+            position + Vec2(0.0f, 48.0f),
+            "+" + std::to_string(event.amount) + " HP",
+            Color4B(91, 195, 111, 255));
+        return;
+    }
+    if (event.type == "ENTITY_DIED") {
+        for (auto& enemy : enemies_) {
+            if (enemy.entityId ==
+                std::to_string(event.target)) {
+                animateEnemyDeath(enemy);
+                break;
+            }
+        }
+        return;
+    }
+    if (event.type == "TURN_STARTED") {
+        pendingTurnStartRound_ = event.amount;
+        return;
+    }
+    if (event.type == "PHASE_CHANGED") {
+        updateHint("敌人行动阶段……");
+        return;
+    }
+    if (event.type == "RELIC_TRIGGERED") {
+        toast_->show("遗物触发");
+    }
+}
+
+void BattleScene::applyStagedVitals(
+    const BattleEvent& event,
+    bool updateHp) {
+    for (auto& enemy : enemies_) {
+        if (enemy.entityId !=
+            std::to_string(event.target)) {
+            continue;
+        }
+        if (updateHp) {
+            enemy.hp = event.newHp;
+        }
+        enemy.block = event.newBlock;
+        enemy.panel->refresh({
+            enemy.monsterId,
+            enemy.name,
+            enemy.hp,
+            enemy.maxHp,
+            enemy.block,
+            enemy.intent,
+            enemy.status,
+            boss_,
+        });
+        return;
+    }
+
+    if (event.target != coreSnapshot_.selfPlayerId) {
+        return;
+    }
+    if (updateHp) {
+        playerHp_ = event.newHp;
+    }
+    playerBlock_ = event.newBlock;
+    if (!localPlayerDisplay_) {
+        return;
+    }
+    const auto self = std::find_if(
+        coreSnapshot_.players.begin(),
+        coreSnapshot_.players.end(),
+        [this](const PlayerView& player) {
+            return player.id == coreSnapshot_.selfPlayerId;
+        });
+    std::string status = "状态：无";
+    if (self != coreSnapshot_.players.end()) {
+        const std::string statusText =
+            coreStatusText(self->statuses);
+        if (!statusText.empty()) {
+            status = "状态：" + statusText;
+        }
+    }
+    const std::string characterId =
+        ui::runtime::AdventureRuntime::instance()
+            .displayCharacterId();
+    localPlayerDisplay_->refresh({
+        characterId == "silent" ? "静默猎手" : "铁甲战士",
+        characterId,
+        playerHp_,
+        playerMaxHp_,
+        playerBlock_,
+        static_cast<int>(hand_->getChildrenCount()),
+        status,
+        false,
+        true,
+    });
+}
+
+void BattleScene::finishCoreFeedback() {
+    if (hasPendingCoreSnapshot_) {
+        suppressCoreSnapshotFeedback_ = true;
+        applyCoreSnapshot(pendingCoreSnapshot_);
+        suppressCoreSnapshotFeedback_ = false;
+        hasPendingCoreSnapshot_ = false;
+        pendingCoreSnapshot_ = {};
+    }
+    coreFeedbackPlaying_ = false;
+    if (pendingTurnStartRound_ > 0) {
+        const int startedRound = pendingTurnStartRound_;
+        pendingTurnStartRound_ = 0;
+        toast_->show(
+            "第 " + std::to_string(startedRound) + " 回合开始");
+        updateHint(
+            "第 " + std::to_string(startedRound) +
+            " 回合开始，能量与手牌已刷新。");
+    }
+    if (coreFinishPending_) {
+        return;
+    }
+    const auto self = std::find_if(
+        coreSnapshot_.players.begin(),
+        coreSnapshot_.players.end(),
+        [this](const PlayerView& player) {
+            return player.id == coreSnapshot_.selfPlayerId;
+        });
+    const bool turnEnded =
+        self != coreSnapshot_.players.end() && self->turnEnded;
+    stateMachine_.reset();
+    if (endTurnButton_) {
+        endTurnButton_->setEnabled(!turnEnded);
+    }
+    updateHint(
+        "第 " + std::to_string(coreSnapshot_.round) +
+        " 回合：可以继续选择手牌。");
+}
+
+void BattleScene::rebuildCoreHand() {
+    std::vector<ui::CardViewData> views;
+    const std::string characterId =
+        ui::runtime::AdventureRuntime::instance().displayCharacterId();
+    for (const auto& card : coreSnapshot_.selfHand) {
+        const auto definition =
+            gameplayData().cards.find(card.definitionId);
+        if (definition == gameplayData().cards.end()) {
+            continue;
+        }
+        const auto& data = definition->second;
+        views.push_back({
+            characterId,
+            card.instanceId,
+            data.name,
+            coreCardType(data.type),
+            coreCardDescription(data),
+            card.currentCost,
+            data.target == TargetType::SingleEnemy,
+            card.playable,
+            card.definitionId,
+            data.target == TargetType::SingleEnemy ||
+                data.target == TargetType::AllEnemies,
+        });
+    }
+    hand_->setCards(views);
+    hand_->setEnergyAvailable(energy_);
+}
+
+void BattleScene::submitCoreCard(
+    const std::string& cardInstanceId,
+    std::vector<EntityId> targetIds) {
+    if (!stateMachine_.beginCommand()) {
+        return;
+    }
+    auto& runtime = ui::runtime::AdventureRuntime::instance();
+    const auto request =
+        runtime.playCard(cardInstanceId, std::move(targetIds));
+    if (request.empty()) {
+        stateMachine_.commandRejected();
+        toast_->show("无法提交出牌请求");
+        return;
+    }
+    hand_->removeCard(cardInstanceId);
+    updateHint("等待核心结算并返回新快照。");
+}
+
+void BattleScene::finishCoreBattle(const BattleSummary& summary) {
+    coreSummary_ = summary;
+    coreFinishPending_ = true;
+    coreSummaryHandled_ = false;
+    stateMachine_.finish();
+    hand_->setTurnEnded(true);
+    if (endTurnButton_) {
+        endTurnButton_->setEnabled(false);
+    }
+    if (summary.result == BattlePhase::Victory) {
+        updateHint("战斗胜利，正在结算冒险进度。");
+    } else if (summary.result == BattlePhase::Defeat) {
+        updateHint("生命耗尽，冒险结束。");
+    } else {
+        updateHint("战斗已终止。");
+    }
+}
+
+void BattleScene::navigateAfterCoreBattle() {
+    auto& runtime = ui::runtime::AdventureRuntime::instance();
+    const std::string phase = runtime.adventure().phase;
+    const BattlePhase result = coreSummary_.result;
+    runAction(Sequence::create(
+        DelayTime::create(0.8f),
+        CallFunc::create([this, phase, result] {
+            ui::runtime::AdventureRuntime::instance().stopBattle();
+            if (result == BattlePhase::Victory &&
+                phase != "VICTORY") {
+                ui::SceneNavigator::replace(
+                    RewardScene::createScene());
+                return;
+            }
+            ui::SceneNavigator::replace(ResultScene::createScene(
+                result == BattlePhase::Victory &&
+                    phase == "VICTORY",
+                false,
+                true,
+                phase == "VICTORY"));
+        }),
+        nullptr));
 }
 
 void BattleScene::selectCard(const std::string& cardInstanceId) {
     if (!stateMachine_.canAcceptInput()) {
+        return;
+    }
+    if (coreMode_) {
+        const auto card = std::find_if(
+            coreSnapshot_.selfHand.begin(),
+            coreSnapshot_.selfHand.end(),
+            [&cardInstanceId](const CardInstance& item) {
+                return item.instanceId == cardInstanceId;
+            });
+        if (card == coreSnapshot_.selfHand.end()) {
+            return;
+        }
+        const auto definition =
+            gameplayData().cards.find(card->definitionId);
+        if (definition == gameplayData().cards.end()) {
+            toast_->show("核心返回了未知卡牌");
+            return;
+        }
+        if (!card->playable) {
+            toast_->show(
+                card->unplayableReason.value_or(
+                    "这张牌当前无法打出"));
+            return;
+        }
+        const bool requiresTarget =
+            definition->second.target == TargetType::SingleEnemy;
+        if (!requiresTarget &&
+            stateMachine_.state() == ui::BattleUiState::CardSelected &&
+            stateMachine_.selectedCardId() == cardInstanceId) {
+            submitCoreCard(cardInstanceId, {});
+            return;
+        }
+        if (!stateMachine_.selectCard(
+                cardInstanceId, requiresTarget, true)) {
+            cancelSelection();
+            return;
+        }
+        hand_->select(cardInstanceId);
+        if (requiresTarget) {
+            updateHint("选择敌人目标，或把牌拖到敌人身上。");
+            for (auto& enemy : enemies_) {
+                enemy.highlight->setVisible(true);
+            }
+        } else {
+            updateHint(
+                "再次点击「" + definition->second.name +
+                "」，或拖到自己身上释放。");
+        }
         return;
     }
     const auto& cards = ui::demo::battleCardsForCharacter(
@@ -645,6 +1508,98 @@ void BattleScene::selectCard(const std::string& cardInstanceId) {
 void BattleScene::onCardDragged(
     const std::string& cardInstanceId,
     const Vec2& worldPosition) {
+    if (coreFeedbackPlaying_ ||
+        !stateMachine_.canAcceptInput()) {
+        return;
+    }
+    if (coreMode_) {
+        const auto card = std::find_if(
+            coreSnapshot_.selfHand.begin(),
+            coreSnapshot_.selfHand.end(),
+            [&cardInstanceId](const CardInstance& item) {
+                return item.instanceId == cardInstanceId;
+            });
+        if (card == coreSnapshot_.selfHand.end() || !card->playable) {
+            cancelSelection();
+            return;
+        }
+        const auto definition =
+            gameplayData().cards.find(card->definitionId);
+        if (definition == gameplayData().cards.end()) {
+            cancelSelection();
+            return;
+        }
+        if (definition->second.target == TargetType::SingleEnemy ||
+            definition->second.target == TargetType::AllEnemies) {
+            for (const auto& enemy : enemies_) {
+                const Vec2 local =
+                    enemy.panel->convertToNodeSpace(worldPosition);
+                if (Rect(
+                        -enemy.panel->getContentSize().width * 0.5f,
+                        -enemy.panel->getContentSize().height * 0.5f,
+                        enemy.panel->getContentSize().width,
+                        enemy.panel->getContentSize().height)
+                        .containsPoint(local)) {
+                    stateMachine_.reset();
+                    stateMachine_.selectCard(
+                        cardInstanceId, true, true);
+                    hand_->select(cardInstanceId);
+                    submitCoreCard(
+                        cardInstanceId,
+                        definition->second.target ==
+                                TargetType::SingleEnemy
+                            ? std::vector<EntityId>{
+                                  static_cast<EntityId>(
+                                      std::strtoul(
+                                          enemy.entityId.c_str(),
+                                          nullptr,
+                                          10))}
+                            : std::vector<EntityId>{});
+                    return;
+                }
+            }
+            if (definition->second.target == TargetType::AllEnemies) {
+                const Vec2 origin =
+                    Director::getInstance()->getVisibleOrigin();
+                if (worldPosition.y > origin.y + 350.0f) {
+                    stateMachine_.reset();
+                    stateMachine_.selectCard(
+                        cardInstanceId, false, true);
+                    hand_->select(cardInstanceId);
+                    submitCoreCard(cardInstanceId, {});
+                    return;
+                }
+            }
+        } else if (playerTarget_) {
+            const Vec2 local =
+                playerTarget_->convertToNodeSpace(worldPosition);
+            if (Rect(
+                    -playerTarget_->getContentSize().width * 0.5f,
+                    -playerTarget_->getContentSize().height * 0.5f,
+                    playerTarget_->getContentSize().width,
+                    playerTarget_->getContentSize().height)
+                    .containsPoint(local)) {
+                stateMachine_.reset();
+                stateMachine_.selectCard(
+                    cardInstanceId, false, true);
+                hand_->select(cardInstanceId);
+                submitCoreCard(cardInstanceId, {});
+                return;
+            }
+            const Vec2 origin =
+                Director::getInstance()->getVisibleOrigin();
+            if (worldPosition.y > origin.y + 350.0f) {
+                stateMachine_.reset();
+                stateMachine_.selectCard(
+                    cardInstanceId, false, true);
+                hand_->select(cardInstanceId);
+                submitCoreCard(cardInstanceId, {});
+                return;
+            }
+        }
+        cancelSelection();
+        return;
+    }
     const auto& cards = ui::demo::battleCardsForCharacter(
         ui::demo::AdventureSession::instance().characterId());
     auto card = std::find_if(
@@ -694,6 +1649,10 @@ void BattleScene::onCardDragged(
 }
 
 void BattleScene::playNoTargetCard(const std::string& cardInstanceId) {
+    if (coreMode_) {
+        submitCoreCard(cardInstanceId, {});
+        return;
+    }
     const auto& cards = ui::demo::battleCardsForCharacter(
         ui::demo::AdventureSession::instance().characterId());
     auto card = std::find_if(
@@ -729,6 +1688,24 @@ void BattleScene::chooseEnemyTarget(const std::string& entityId) {
         return;
     }
     const std::string cardId = stateMachine_.selectedCardId();
+    if (coreMode_) {
+        for (auto& enemy : enemies_) {
+            enemy.highlight->setVisible(false);
+        }
+        const auto request =
+            ui::runtime::AdventureRuntime::instance().playCard(
+                cardId,
+                {static_cast<EntityId>(
+                    std::strtoul(entityId.c_str(), nullptr, 10))});
+        if (request.empty()) {
+            stateMachine_.commandRejected();
+            toast_->show("无法提交出牌请求");
+        } else {
+            hand_->removeCard(cardId);
+            updateHint("等待核心结算并返回新快照。");
+        }
+        return;
+    }
     const auto& cards = ui::demo::battleCardsForCharacter(
         ui::demo::AdventureSession::instance().characterId());
     auto card = std::find_if(
@@ -768,6 +1745,9 @@ void BattleScene::chooseEnemyTarget(const std::string& entityId) {
         enemy->panel->getPosition() + Vec2(0.0f, 30.0f),
         "-" + std::to_string(damage),
         ui::danger());
+    if (enemy->hp <= 0) {
+        animateEnemyDeath(*enemy);
+    }
     toast_->show("对" + enemy->name + "造成 " + std::to_string(damage) +
                  " 点伤害");
 }
@@ -782,6 +1762,151 @@ void BattleScene::cancelSelection() {
 }
 
 void BattleScene::refreshResourceUI() {
+    if (coreMode_) {
+        auto& runtime = ui::runtime::AdventureRuntime::instance();
+        const auto& snapshot = coreSnapshot_;
+        const auto self = std::find_if(
+            snapshot.players.begin(),
+            snapshot.players.end(),
+            [&snapshot](const PlayerView& player) {
+                return player.id == snapshot.selfPlayerId;
+            });
+        if (self != snapshot.players.end()) {
+            playerHp_ = self->hp;
+            playerMaxHp_ = self->maxHp;
+            playerBlock_ = self->block;
+            energy_ = self->energy;
+            maxEnergy_ = self->maxEnergy;
+            drawCount_ = static_cast<int>(self->drawCount);
+            discardCount_ = static_cast<int>(self->discardCount);
+        }
+        energyOrb_->setEnergy(energy_, maxEnergy_);
+        energyOrb_->setHighlighted(energy_ == 0);
+        drawPile_->setCount(drawCount_);
+        discardPile_->setCount(discardCount_);
+        hand_->setEnergyAvailable(energy_);
+        handCountLabel_->setString(
+            "手牌 " + std::to_string(snapshot.selfHand.size()) +
+            "/10");
+
+        if (localPlayerDisplay_) {
+            std::string status = "状态：无";
+            const std::string statusText =
+                self == snapshot.players.end()
+                    ? ""
+                    : coreStatusText(self->statuses);
+            if (!statusText.empty()) {
+                status = "状态：" + statusText;
+            }
+            localPlayerDisplay_->refresh({
+                runtime.displayCharacterId() == "silent"
+                    ? "静默猎手"
+                    : "铁甲战士",
+                runtime.displayCharacterId(),
+                playerHp_,
+                playerMaxHp_,
+                playerBlock_,
+                static_cast<int>(snapshot.selfHand.size()),
+                status,
+                self != snapshot.players.end() && self->turnEnded,
+                true,
+            });
+        }
+
+        for (auto& display : enemies_) {
+            const EntityId id = static_cast<EntityId>(
+                std::strtoul(display.entityId.c_str(), nullptr, 10));
+            const auto enemy = std::find_if(
+                snapshot.enemies.begin(),
+                snapshot.enemies.end(),
+                [id](const EnemyView& item) { return item.id == id; });
+            if (enemy == snapshot.enemies.end()) {
+                continue;
+            }
+            const int previousHp = display.hp;
+            display.hp = enemy->hp;
+            display.maxHp = enemy->maxHp;
+            display.block = enemy->block;
+            display.intent = coreIntentText(enemy->intent);
+            display.status = coreStatusText(enemy->statuses);
+            display.panel->refresh({
+                display.monsterId,
+                enemy->name,
+                enemy->hp,
+                enemy->maxHp,
+                enemy->block,
+                display.intent,
+                display.status,
+                boss_,
+            });
+            if (!suppressCoreSnapshotFeedback_ &&
+                display.hp < previousHp) {
+                playAttackFeedback(display.panel);
+                showFloatingText(
+                    this,
+                    display.panel->getPosition() +
+                        Vec2(0.0f, 35.0f),
+                    "-" + std::to_string(previousHp - display.hp),
+                    ui::danger());
+            }
+            if (!suppressCoreSnapshotFeedback_ &&
+                display.hp <= 0) {
+                animateEnemyDeath(display);
+            }
+        }
+
+        int floor = 1;
+        std::string roomAsset = boss_ ? "map_chest_boss" : "map_monster";
+        std::string roomName = boss_ ? "Boss" : "普通战斗";
+        if (const MapNode* node =
+                runtime.findNode(runtime.adventure().currentNodeId)) {
+            floor = node->floor + 1;
+            roomName =
+                node->type == "ELITE"
+                    ? "精英"
+                    : node->type == "BOSS"
+                          ? "Boss"
+                          : node->type == "REST"
+                                ? "营火"
+                                : node->type == "SHOP"
+                                      ? "商店"
+                                      : "普通战斗";
+            roomAsset =
+                node->type == "ELITE"
+                    ? "map_elite"
+                    : node->type == "BOSS"
+                          ? "map_chest_boss"
+                          : node->type == "REST"
+                                ? "map_rest"
+                                : node->type == "SHOP"
+                                      ? "map_shop"
+                                      : "map_monster";
+        }
+        std::vector<std::string> relicIds;
+        if (self != snapshot.players.end()) {
+            for (const auto& relic : self->relics) {
+                relicIds.push_back(relic.relicId);
+            }
+        }
+        hud_->refresh({
+            boss_ ? "Boss 战" : "战斗",
+            runtime.displayCharacterId(),
+            playerHp_,
+            playerMaxHp_,
+            playerBlock_,
+            runtime.adventure().gold,
+            1,
+            floor,
+            round_,
+            static_cast<int>(runtime.adventure().masterDeck.size()),
+            roomAsset,
+            roomName,
+            relicIds,
+            runtime.adventure().potionIds,
+            3,
+        });
+        return;
+    }
     energyOrb_->setEnergy(energy_, maxEnergy_);
     energyOrb_->setHighlighted(energy_ == 0);
     if (endTurnLabel_) {
@@ -934,9 +2059,106 @@ void BattleScene::playAttackFeedback(ui::EnemyDisplay* enemyDisplay) {
         nullptr));
 }
 
+void BattleScene::animateEnemyDeath(EnemyDemoState& enemy) {
+    if (enemy.deathAnimated || !enemy.panel) {
+        return;
+    }
+    enemy.deathAnimated = true;
+    enemy.highlight->setVisible(false);
+
+    auto burst = DrawNode::create();
+    for (int index = 0; index < 12; ++index) {
+        const float angle =
+            CC_DEGREES_TO_RADIANS(static_cast<float>(index) * 30.0f);
+        const float inner = 25.0f + static_cast<float>(index % 3) * 7.0f;
+        const float outer = 54.0f + static_cast<float>(index % 4) * 9.0f;
+        burst->drawLine(
+            Vec2(std::cos(angle) * inner, std::sin(angle) * inner),
+            Vec2(std::cos(angle) * outer, std::sin(angle) * outer),
+            ui::toColor4F(
+                index % 2 == 0 ? ui::accent() : ui::danger()));
+    }
+    burst->setPosition(enemy.panel->getPosition() + Vec2(0.0f, 15.0f));
+    addChild(burst, 8);
+    burst->runAction(Sequence::create(
+        Spawn::create(
+            ScaleTo::create(0.38f, 1.8f),
+            FadeOut::create(0.38f),
+            RotateBy::create(0.38f, 36.0f),
+            nullptr),
+        RemoveSelf::create(),
+        nullptr));
+
+    enemy.panel->stopAllActions();
+    enemy.panel->setVisible(true);
+    enemy.panel->setOpacity(255);
+    enemy.panel->setColor(Color3B::WHITE);
+    enemy.panel->runAction(Sequence::create(
+        Spawn::create(
+            MoveBy::create(0.42f, Vec2(0.0f, -20.0f)),
+            ScaleTo::create(0.42f, 0.84f),
+            FadeTo::create(0.42f, 0),
+            nullptr),
+        Hide::create(),
+        nullptr));
+    showFloatingText(
+        this,
+        enemy.panel->getPosition() + Vec2(0.0f, -38.0f),
+        "击败",
+        ui::accent());
+}
+
 void BattleScene::showPileOverlay(const std::string& title, int count) {
     closePileOverlay();
     std::vector<ui::CardViewData> pileCards;
+    if (coreMode_) {
+        auto& runtime = ui::runtime::AdventureRuntime::instance();
+        if (title.find("牌组") != std::string::npos) {
+            for (std::size_t index = 0;
+                 index < runtime.adventure().masterDeck.size();
+                 ++index) {
+                const auto& definitionId =
+                    runtime.adventure().masterDeck[index];
+                const auto definition =
+                    gameplayData().cards.find(definitionId);
+                if (definition == gameplayData().cards.end()) {
+                    continue;
+                }
+                const auto& card = definition->second;
+                pileCards.push_back({
+                    runtime.displayCharacterId(),
+                    "deck-" + std::to_string(index),
+                    card.name,
+                    coreCardType(card.type),
+                    coreCardDescription(card),
+                    card.cost,
+                    card.target == TargetType::SingleEnemy,
+                    true,
+                    definitionId,
+                    card.target == TargetType::SingleEnemy ||
+                        card.target == TargetType::AllEnemies,
+                });
+            }
+            auto panel = ui::CardGridPanel::create(
+                "牌组 · " + std::to_string(pileCards.size()) + " 张",
+                "浏览模式 · 点击卡牌查看详情",
+                ui::CardGridPanel::Mode::Browse);
+            panel->setCloseHandler([this] { closePileOverlay(); });
+            panel->setCards(pileCards);
+            pileOverlay_ = panel;
+            addChild(pileOverlay_, 20);
+            return;
+        }
+        auto panel = ui::CardGridPanel::create(
+            title + " · " + std::to_string(count) + " 张",
+            "Core 当前只提供牌堆数量，牌面顺序需由后端快照补齐。",
+            ui::CardGridPanel::Mode::Browse);
+        panel->setCloseHandler([this] { closePileOverlay(); });
+        panel->setCards({});
+        pileOverlay_ = panel;
+        addChild(pileOverlay_, 20);
+        return;
+    }
     const auto& cards = ui::demo::battleCardsForCharacter(
         ui::demo::AdventureSession::instance().characterId());
     const auto& characterId =
@@ -980,6 +2202,23 @@ void BattleScene::endTurn() {
     hand_->clearSelection();
     for (auto& enemy : enemies_) {
         enemy.highlight->setVisible(false);
+    }
+
+    if (coreMode_) {
+        const auto request =
+            ui::runtime::AdventureRuntime::instance().endTurn();
+        if (request.empty()) {
+            toast_->show("无法提交结束回合请求");
+            return;
+        }
+        coreEndTurnPending_ = true;
+        stateMachine_.endTurn();
+        hand_->setTurnEnded(true);
+        if (endTurnButton_) {
+            endTurnButton_->setEnabled(false);
+        }
+        updateHint("已结束回合，等待核心返回敌人行动结果。");
+        return;
     }
 
     if (multiplayer_) {

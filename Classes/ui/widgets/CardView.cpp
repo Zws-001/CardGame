@@ -12,7 +12,7 @@ namespace frontend::ui {
 namespace {
 
 constexpr float kCardWidth = 156.0f;
-constexpr float kCardHeight = 202.0f;
+constexpr float kCardHeight = 228.0f;
 
 }  // namespace
 
@@ -33,40 +33,78 @@ bool CardView::initWithData(const CardViewData& data) {
 
     data_ = data;
     setContentSize(Size(kCardWidth, kCardHeight));
-    setAnchorPoint(Vec2::ANCHOR_MIDDLE);
+    // All card art, labels and hit geometry are centered on the node origin.
+    // A middle anchor would shift the entire visual left and down by half a
+    // card, which caused reward and grid cards to appear off-center.
+    setAnchorPoint(Vec2::ZERO);
     setCascadeColorEnabled(true);
     setCascadeOpacityEnabled(true);
 
+    const Color4B frameColor =
+        characterCardFrame(data_.characterId);
     background_ = makePanel(
-        Size(kCardWidth, kCardHeight), panel(), border());
+        Size(kCardWidth, kCardHeight),
+        characterCardBody(data_.characterId),
+        frameColor);
     addChild(background_, 0);
 
-    const std::string artPath = AssetLibrary::cardArtwork(
-        data_.characterId, data_.name);
+    std::string artPath =
+        AssetLibrary::cardArtworkById(data_.artworkId);
+    if (artPath.empty()) {
+        artPath = AssetLibrary::cardArtwork(
+            data_.characterId, data_.name);
+    }
     artwork_ = AssetLibrary::createSprite(
-        artPath, Size(kCardWidth - 14.0f, 105.0f));
+        artPath, Size(kCardWidth - 14.0f, 118.0f));
     if (artwork_) {
-        artwork_->setPosition(Vec2(0.0f, 5.0f));
+        artwork_->setPosition(Vec2(0.0f, 18.0f));
         addChild(artwork_, 1);
     }
 
-    costLabel_ = makeLabel(std::to_string(data_.cost), 24.0f, ink());
-    costLabel_->setPosition(Vec2(-52.0f, 76.0f));
-    addChild(costLabel_, 2);
+    energyOrb_ = AssetLibrary::createSprite(
+        AssetLibrary::uiArtwork(
+            data_.characterId == "silent"
+                ? "card_energy_silent"
+                : "card_energy_ironclad"),
+        Size(34.0f, 34.0f));
+    if (energyOrb_) {
+        energyOrb_->setPosition(Vec2(-54.0f, 90.0f));
+        addChild(energyOrb_, 3);
+    }
 
-    nameLabel_ = makeLabel(data_.name, 23.0f, ink());
-    nameLabel_->setPosition(Vec2(0.0f, 76.0f));
+    costLabel_ = makeLabel(
+        std::to_string(data_.cost),
+        22.0f,
+        Color4B(244, 235, 205, 255));
+    costLabel_->setPosition(Vec2(-54.0f, 90.0f));
+    addChild(costLabel_, 4);
+
+    nameLabel_ = makeLabel(
+        data_.name,
+        20.0f,
+        !data_.name.empty() && data_.name.back() == '+'
+            ? Color4B(105, 235, 121, 255)
+            : Color4B(247, 238, 215, 255));
+    nameLabel_->setPosition(Vec2(17.0f, 90.0f));
     addChild(nameLabel_, 2);
 
-    typeLabel_ = makeLabel(data_.type, 17.0f, inkMuted());
-    typeLabel_->setPosition(Vec2(0.0f, -51.0f));
+    typeLabel_ = makeLabel(
+        data_.type,
+        15.0f,
+        Color4B(225, 220, 196, 255));
+    typeLabel_->setPosition(Vec2(0.0f, -53.0f));
     addChild(typeLabel_, 2);
 
     descriptionLabel_ = makeLabel(
-        data_.description, 15.0f, ink(), Size(130.0f, 42.0f));
+        data_.description,
+        14.0f,
+        !data_.name.empty() && data_.name.back() == '+'
+            ? Color4B(117, 238, 125, 255)
+            : Color4B(236, 231, 207, 255),
+        Size(132.0f, 54.0f));
     descriptionLabel_->setHorizontalAlignment(TextHAlignment::CENTER);
     descriptionLabel_->setVerticalAlignment(TextVAlignment::CENTER);
-    descriptionLabel_->setPosition(Vec2(0.0f, -75.0f));
+    descriptionLabel_->setPosition(Vec2(0.0f, -84.0f));
     addChild(descriptionLabel_, 2);
 
     refreshVisual();
@@ -136,6 +174,11 @@ void CardView::setTurnEnded(bool ended) {
         nullptr));
 }
 
+void CardView::setCardScale(float scale) {
+    baseScale_ = scale;
+    refreshVisual();
+}
+
 const std::string& CardView::instanceId() const {
     return data_.instanceId;
 }
@@ -166,7 +209,7 @@ bool CardView::onTouchBegan(Touch* touch, Event*) {
     pressed_ = true;
     dragged_ = false;
     touchStartWorld_ = touch->getLocation();
-    setScale(1.08f);
+    setScale(baseScale_ * 1.08f);
     return true;
 }
 
@@ -211,19 +254,24 @@ void CardView::refreshVisual() {
     removeChild(background_, true);
     background_ = makePanel(
         Size(kCardWidth, kCardHeight),
-        selected_ ? panelSecondary() : panel(),
-        selected_ ? accent() : border());
+        characterCardBody(data_.characterId),
+        selected_ ? Color4B(231, 190, 94, 255)
+                  : characterCardFrame(data_.characterId));
     addChild(background_, 0);
     background_->setLocalZOrder(0);
 
     const uint8_t opacity = data_.playable ? 255 : 115;
     costLabel_->setTextColor(
-        data_.cost > energyAvailable_ ? danger() : ink());
+        data_.cost > energyAvailable_
+            ? Color4B(255, 92, 74, 255)
+            : Color4B(244, 235, 205, 255));
     costLabel_->setOpacity(opacity);
     nameLabel_->setOpacity(opacity);
     typeLabel_->setOpacity(opacity);
     descriptionLabel_->setOpacity(opacity);
-    setScale(selected_ ? 1.04f : (hovered_ ? 1.06f : 1.0f));
+    setScale(
+        baseScale_ *
+        (selected_ ? 1.04f : (hovered_ ? 1.06f : 1.0f)));
 }
 
 }  // namespace frontend::ui

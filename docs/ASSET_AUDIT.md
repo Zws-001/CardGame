@@ -154,6 +154,18 @@ Resources/asset-library/
 该目录保存原始 PCK 提取、工具和缓存，已加入 `.gitignore`。这不影响
 `Resources/asset-library/` 中给同学共享的成品素材。
 
+### 8.1 Core 卡牌美术映射
+
+项目正式战斗使用的 20 个 Core 卡牌定义已逐项映射到本机原作卡面插画，完整表位于：
+
+- `docs/assets/core-card-art-mapping.csv`
+
+加载规则：
+
+- 正式战斗优先通过 `definitionId` 获取 `Resources/asset-library/cards/<id>.png`。
+- 升级牌去掉末尾 `+` 后使用同一张基础插画。
+- 演示牌仍可通过中文卡名映射到旧版代表性素材。
+
 ## 9. 统一加载方案
 
 页面接入阶段只允许通过统一素材目录和加载组件访问图片，禁止在场景代码中直接

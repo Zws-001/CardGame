@@ -1,0 +1,21 @@
+definitionId,displayName,originalCard,sourceAsset,bundledAsset,matchLevel,rationale
+acid_circuit,酸蚀回路,Noxious Fumes,silent/noxious_fumes.png,cards/acid_circuit.png,exact,回合开始给予所有敌人中毒
+arc_pulse,电弧脉冲,Ball Lightning,defect/ball_lightning.png,cards/arc_pulse.png,effect+theme,1费造成7点伤害并带闪电主题
+bulkhead,隔离护板,Compact,defect/compact.png,cards/bulkhead.png,effect,1费获得6点格挡并带机械护板主题
+compound_reagent,复合试剂,Accelerant,silent/accelerant.png,cards/compound_reagent.png,closest,原作没有同数值的中毒层数倍增牌；选用唯一的中毒加速牌
+corrode,腐蚀剂,Deadly Poison,silent/deadly_poison.png,cards/corrode.png,closest,1费单体施毒；原作数值为5，核心数值为4
+crossfire,交叉火力,Dagger Spray,silent/dagger_spray.png,cards/crossfire.png,exact,对所有敌人造成4点伤害两次
+iron_shell,铁壳,Stone Armor,ironclad/stone_armor.png,cards/iron_shell.png,mechanic,原作覆甲与核心金属化都是回合结束获得格挡
+overcharge,过载,Inflame,ironclad/inflame.png,cards/overcharge.png,exact,1费获得2点力量
+pressure_ram,压力冲锤,Body Slam,ironclad/body_slam.png,cards/pressure_ram.png,effect,造成等同当前格挡的伤害
+recycle,回收,Acrobatics,silent/acrobatics.png,cards/recycle.png,effect,抽牌并弃牌；核心为弃1抽2
+seal_bulkhead,封闭舱门,Barricade,ironclad/barricade.png,cards/seal_bulkhead.png,exact,格挡在回合开始时不再消失
+signal_boost,信号增强,Overclock,defect/overclock.png,cards/signal_boost.png,effect,0费抽2张牌
+static_shower,静电暴雨,Astral Pulse,regent/astral_pulse.png,cards/static_shower.png,effect,对所有敌人造成两段伤害；核心为1费3点两次
+fault_line,断层冲击,Fear,necrobinder/fear.png,cards/fault_line.png,effect,1费造成伤害并施加易伤
+dampener,消能脉冲,Neutralize,silent/neutralize.png,cards/dampener.png,effect,0费施加1层虚弱
+counterplate,反冲护板,Entrench,event/beta/entrench.png,cards/counterplate.png,effect,将当前格挡翻倍
+acid_spark,酸蚀火花,Poisoned Stab,silent/poisoned_stab.png,cards/acid_spark.png,effect,攻击并追加中毒条件伤害
+focus_lens,聚焦镜,Footwork,silent/footwork.png,cards/focus_lens.png,mechanic,获得敏捷；核心为1层，原作为2层
+anchored_frame,锚定机架,Barricade,ironclad/barricade.png,cards/anchored_frame.png,exact,格挡在回合开始时不再消失
+toxin_amplifier,毒剂增幅,Corrosive Wave,silent/corrosive_wave.png,cards/toxin_amplifier.png,closest,原作没有“施毒并倍增”的单卡；选用中毒成长牌

@@ -8,6 +8,7 @@
 #include "ui/demo/CoopRunSession.h"
 #include "ui/demo/DemoData.h"
 #include "ui/demo/MultiplayerMapSession.h"
+#include "ui/runtime/AdventureRuntime.h"
 #include "ui/scenes/AdventureMapScene.h"
 #include "ui/scenes/MainMenuScene.h"
 
@@ -105,6 +106,9 @@ bool CharacterSelectScene::init() {
 void CharacterSelectScene::chooseCharacter(const std::string& characterId) {
     ui::demo::AdventureSession::instance().selectCharacter(characterId);
     ui::demo::CoopRunSession::instance().configureSinglePlayer(characterId);
+    if (!ui::runtime::AdventureRuntime::instance().start(characterId)) {
+        return;
+    }
     auto& map = ui::demo::MultiplayerMapSession::instance();
     map.reset();
     map.beginRunAtStart();

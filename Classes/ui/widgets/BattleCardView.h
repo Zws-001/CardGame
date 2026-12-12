@@ -28,11 +28,14 @@ private:
     bool onTouchBegan(cocos2d::Touch* touch, cocos2d::Event* event);
     void onTouchMoved(cocos2d::Touch* touch, cocos2d::Event* event);
     void onTouchEnded(cocos2d::Touch* touch, cocos2d::Event* event);
+    void onTouchCancelled(cocos2d::Touch* touch, cocos2d::Event* event);
+    void restoreAfterDrag();
     void refreshVisual();
 
     CardViewData data_;
     cocos2d::DrawNode* background_ = nullptr;
     cocos2d::Sprite* artwork_ = nullptr;
+    cocos2d::Sprite* energyOrb_ = nullptr;
     cocos2d::Label* costLabel_ = nullptr;
     cocos2d::Label* nameLabel_ = nullptr;
     cocos2d::Label* nameShadow_ = nullptr;
@@ -48,6 +51,8 @@ private:
     bool turnEnded_ = false;
     int energyAvailable_ = 99;
     cocos2d::Vec2 touchStartWorld_;
+    cocos2d::Vec2 dragStartPosition_;
+    int dragStartZOrder_ = 0;
 };
 
 }  // namespace frontend::ui

@@ -55,8 +55,6 @@ void BattleEngine::initialize(const BattleConfig& config) {
                                    std::to_string(player.draw.size() + 1), id});
         }
         next.shuffle(player.draw);
-        if (hasRelic(player, "field_kit+")) player.unit.statuses[EffectType::Strength] = 2;
-        else if (hasRelic(player, "field_kit")) player.unit.statuses[EffectType::Strength] = 1;
         next.players_.push_back(std::move(player));
     }
     for (const auto& enemy : config.enemies) {
@@ -74,6 +72,14 @@ void BattleEngine::initialize(const BattleConfig& config) {
     }
     next.addEvent("BATTLE_STARTED");
     next.events_.back().definitionId = config.encounterId;
+    for (auto& player : next.players_) {
+        const bool upgraded = hasRelic(player, "field_kit+");
+        if (!upgraded && !hasRelic(player, "field_kit")) continue;
+        next.addEvent("RELIC_TRIGGERED", player.config.id);
+        next.events_.back().relicId = upgraded ? "field_kit+" : "field_kit";
+        next.applyStatus(player.unit, player.config.id, player.config.id,
+                         EffectType::Strength, upgraded ? 2 : 1);
+    }
     next.startRound();
     *this = std::move(next);
 }
@@ -255,6 +261,12 @@ CommandResult BattleEngine::applyEndTurn(const EndTurnCommand& command) {
     if (!error.empty()) return reject(error);
     events_.clear();
     gainBlock(player->unit, command.playerId, status(player->unit, EffectType::Metallicize));
+    const bool upgraded = hasRelic(*player, "reserve_plating+");
+    if (upgraded || hasRelic(*player, "reserve_plating")) {
+        addEvent("RELIC_TRIGGERED", command.playerId);
+        events_.back().relicId = upgraded ? "reserve_plating+" : "reserve_plating";
+        gainBlock(player->unit, command.playerId, upgraded ? 4 : 3);
+    }
     std::vector<CardInstanceId> discarded;
     for (auto& card : player->hand) {
         discarded.push_back(card.instanceId);
@@ -504,27 +516,28 @@ void BattleEngine::draw(Player& player, int count) {
     constexpr std::size_t handLimit = 10;
     if (count <= 0 || player.hand.size() >= handLimit) return;
 
-    const auto requested = std::min(static_cast<std::size_t>(count), handLimit - player.hand.size());
-    if (player.draw.size() < requested && !player.discard.empty()) {
-        player.draw.insert(player.draw.end(), std::make_move_iterator(player.discard.begin()),
-                           std::make_move_iterator(player.discard.end()));
-        player.discard.clear();
-        shuffle(player.draw);
-        addEvent("DECK_SHUFFLED", player.config.id, 0, static_cast<int>(player.draw.size()));
-    }
+    auto remaining = std::min(static_cast<std::size_t>(count), handLimit - player.hand.size());
+    while (remaining) {
+        if (player.draw.empty()) {
+            if (player.discard.empty()) break;
+            player.draw.swap(player.discard);
+            shuffle(player.draw);
+            addEvent("DECK_SHUFFLED", player.config.id, 0, static_cast<int>(player.draw.size()));
+        }
 
-    const auto amount = std::min(requested, player.draw.size());
-    if (!amount) return;
-    std::vector<CardInstanceId> drawn;
-    drawn.reserve(amount);
-    for (std::size_t i = 0; i < amount; ++i) {
-        drawn.push_back(player.draw.back().instanceId);
-        player.hand.push_back(std::move(player.draw.back()));
-        player.draw.pop_back();
+        const auto amount = std::min(remaining, player.draw.size());
+        addEvent("CARD_DRAWN", player.config.id, 0, static_cast<int>(amount), player.config.id);
+        auto& event = events_.back();
+        event.cards.reserve(amount);
+        event.drawnCards.reserve(amount);
+        for (std::size_t i = 0; i < amount; ++i) {
+            player.hand.push_back(std::move(player.draw.back()));
+            player.draw.pop_back();
+            event.cards.push_back(player.hand.back().instanceId);
+            event.drawnCards.push_back(visibleCard(player, player.hand.back()));
+        }
+        remaining -= amount;
     }
-    addEvent("CARD_DRAWN", player.config.id, 0, static_cast<int>(amount), player.config.id, std::move(drawn));
-    for (auto it = player.hand.end() - static_cast<std::ptrdiff_t>(amount); it != player.hand.end(); ++it)
-        events_.back().drawnCards.push_back(visibleCard(player, *it));
 }
 
 void BattleEngine::addEvent(std::string type, EntityId actor, EntityId target, int amount,

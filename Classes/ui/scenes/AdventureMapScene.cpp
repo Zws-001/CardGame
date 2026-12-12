@@ -1,19 +1,25 @@
 #include "ui/scenes/AdventureMapScene.h"
 
 #include "ui/SceneNavigator.h"
+#include "ui/CardPresentation.h"
 #include "ui/UiFactory.h"
 #include "ui/UiTheme.h"
 #include "ui/assets/AssetLibrary.h"
 #include "ui/demo/AdventureSession.h"
 #include "ui/demo/MultiplayerMapSession.h"
+#include "ui/runtime/AdventureRuntime.h"
 #include "ui/scenes/BattleScene.h"
 #include "ui/scenes/EventScene.h"
 #include "ui/scenes/MainMenuScene.h"
 #include "ui/scenes/MultiplayerScene.h"
 #include "ui/scenes/RestSiteScene.h"
 #include "ui/scenes/TreasureScene.h"
+#include "ui/widgets/BattleHud.h"
+#include "ui/widgets/CardGridPanel.h"
+#include "core/GameplayData.h"
 
 #include <algorithm>
+#include <cmath>
 #include <unordered_map>
 
 USING_NS_CC;
@@ -69,6 +75,70 @@ std::string mapNodeAssetId(ui::demo::MapNodeType type) {
 
 }  // namespace
 
+namespace {
+
+std::string coreNodeAssetId(const std::string& type) {
+    if (type == "BATTLE") {
+        return "map_monster";
+    }
+    if (type == "ELITE") {
+        return "map_elite";
+    }
+    if (type == "BOSS") {
+        return "map_chest_boss";
+    }
+    if (type == "REST") {
+        return "map_rest";
+    }
+    if (type == "SHOP") {
+        return "map_shop";
+    }
+    return "map_unknown";
+}
+
+std::string coreNodeName(const std::string& type) {
+    if (type == "BATTLE") {
+        return "战斗";
+    }
+    if (type == "ELITE") {
+        return "精英";
+    }
+    if (type == "BOSS") {
+        return "Boss";
+    }
+    if (type == "REST") {
+        return "营火";
+    }
+    if (type == "SHOP") {
+        return "商店";
+    }
+    return "起点";
+}
+
+void drawDashedRoute(
+    DrawNode* node,
+    const Vec2& from,
+    const Vec2& to,
+    const Color4B& color) {
+    const Vec2 delta = to - from;
+    const float length = delta.length();
+    if (length <= 0.01f) {
+        return;
+    }
+    const Vec2 direction = delta / length;
+    constexpr float dash = 10.0f;
+    constexpr float gap = 8.0f;
+    for (float cursor = 0.0f; cursor < length; cursor += dash + gap) {
+        const float end = std::min(length, cursor + dash);
+        node->drawLine(
+            from + direction * cursor,
+            from + direction * end,
+            ui::toColor4F(color));
+    }
+}
+
+}  // namespace
+
 Scene* AdventureMapScene::createScene(
     bool multiplayer,
     bool localPlayerIsHost,
@@ -98,7 +168,562 @@ bool AdventureMapScene::initWithOptions(
     }
     multiplayer_ = multiplayer;
     localPlayerIsHost_ = localPlayerIsHost;
+    if (!multiplayer_) {
+        auto& runtime = ui::runtime::AdventureRuntime::instance();
+        if (runtime.active()) {
+            return buildCoreMapScrollable();
+        }
+    }
     return buildMultiplayerMap();
+}
+
+bool AdventureMapScene::buildCoreMap() {
+    auto& runtime = ui::runtime::AdventureRuntime::instance();
+    const auto& adventure = runtime.adventure();
+    const auto& map = runtime.map();
+    const Size visible = Director::getInstance()->getVisibleSize();
+    const Vec2 origin = Director::getInstance()->getVisibleOrigin();
+    const Vec2 center(
+        origin.x + visible.width * 0.5f,
+        origin.y + visible.height * 0.5f);
+    Director::getInstance()->setClearColor(
+        ui::toColor4F(Color4B(5, 12, 14, 255)));
+
+    auto background = Sprite::create(
+        ui::AssetLibrary::sceneBackground("overgrowth"));
+    if (background) {
+        const float scale = std::max(
+            visible.width / background->getContentSize().width,
+            visible.height / background->getContentSize().height);
+        background->setScale(scale);
+        background->setPosition(center);
+        background->setOpacity(92);
+        addChild(background, -3);
+    }
+
+    auto parchment = DrawNode::create();
+    parchment->drawSolidRect(
+        Vec2(origin.x + 92.0f, origin.y + 112.0f),
+        Vec2(origin.x + visible.width - 92.0f,
+             origin.y + visible.height - 112.0f),
+        ui::toColor4F(Color4B(227, 216, 191, 196)));
+    parchment->drawRect(
+        Vec2(origin.x + 92.0f, origin.y + 112.0f),
+        Vec2(origin.x + visible.width - 92.0f,
+             origin.y + visible.height - 112.0f),
+        ui::toColor4F(Color4B(93, 73, 51, 230)));
+    addChild(parchment, -1);
+
+    ui::addLabel(
+        this,
+        "冒险地图 · 第一幕",
+        36.0f,
+        Vec2(center.x, origin.y + visible.height - 58.0f));
+    ui::addLabel(
+        this,
+        "HP " + std::to_string(adventure.hp) + "/" +
+            std::to_string(adventure.maxHp) +
+            "    金币 " + std::to_string(adventure.gold) +
+            "    遗物 " + std::to_string(adventure.relicIds.size()),
+        18.0f,
+        Vec2(center.x, origin.y + visible.height - 92.0f),
+        ui::inkMuted());
+
+    std::unordered_map<int, Vec2> positions;
+    positions.reserve(map.nodes.size());
+    for (const auto& node : map.nodes) {
+        positions[node.id] = Vec2(
+            center.x + static_cast<float>(node.column - 2) * 178.0f,
+            origin.y + 160.0f + static_cast<float>(node.floor) * 54.0f);
+    }
+
+    auto routes = DrawNode::create();
+    for (const auto& node : map.nodes) {
+        const auto from = positions.find(node.id);
+        if (from == positions.end()) {
+            continue;
+        }
+        for (const int nextId : node.next) {
+            const auto to = positions.find(nextId);
+            if (to == positions.end()) {
+                continue;
+            }
+            routes->drawLine(
+                from->second,
+                to->second,
+                ui::toColor4F(Color4B(132, 108, 79, 120)));
+        }
+    }
+    addChild(routes, 0);
+
+    const auto isAvailable = [&](int nodeId) {
+        return std::find(
+                   adventure.availableNodeIds.begin(),
+                   adventure.availableNodeIds.end(),
+                   nodeId) != adventure.availableNodeIds.end();
+    };
+    for (const auto& node : map.nodes) {
+        const Vec2 position = positions[node.id];
+        const bool available = isAvailable(node.id);
+        const bool current = adventure.currentNodeId == node.id;
+        auto icon = ui::AssetLibrary::createSprite(
+            ui::AssetLibrary::mapNodeArtwork(coreNodeAssetId(node.type)),
+            Size(available ? 66.0f : 52.0f, available ? 66.0f : 52.0f));
+        if (icon) {
+            icon->setPosition(position);
+            icon->setOpacity(available || current ? 255 : 112);
+            addChild(icon, 2);
+        }
+
+        if (available || current || node.floor == 0) {
+            auto name = ui::makeLabel(
+                coreNodeName(node.type),
+                available ? 15.0f : 13.0f,
+                available ? ui::accent() : ui::inkMuted());
+            name->setPosition(position + Vec2(0.0f, -38.0f));
+            addChild(name, 3);
+        }
+
+        if (available) {
+            auto glow = DrawNode::create();
+            glow->drawCircle(
+                position,
+                42.0f,
+                0.0f,
+                36,
+                false,
+                ui::toColor4F(Color4B(216, 177, 87, 230)));
+            addChild(glow, 1);
+            auto hitArea = Node::create();
+            hitArea->setPosition(position);
+            addChild(hitArea, 5);
+            auto listener = EventListenerTouchOneByOne::create();
+            listener->setSwallowTouches(true);
+            listener->onTouchBegan =
+                [hitArea](Touch* touch, Event*) {
+                    const Vec2 local =
+                        hitArea->convertToNodeSpace(touch->getLocation());
+                    return local.lengthSquared() <= 44.0f * 44.0f;
+                };
+            listener->onTouchEnded =
+                [this, hitArea, id = node.id](Touch* touch, Event*) {
+                    const Vec2 local =
+                        hitArea->convertToNodeSpace(touch->getLocation());
+                    if (local.lengthSquared() <= 44.0f * 44.0f) {
+                        chooseCoreNode(id);
+                    }
+                };
+            _eventDispatcher->addEventListenerWithSceneGraphPriority(
+                listener, hitArea);
+        }
+    }
+
+    hint_ = ui::makeLabel(
+        adventure.availableNodeIds.empty()
+            ? "当前房间尚未完成。"
+            : "点击高亮节点的整个圆圈进入房间。",
+        17.0f,
+        ui::inkMuted(),
+        Size(650.0f, 44.0f));
+    hint_->setPosition(Vec2(center.x, origin.y + 78.0f));
+    addChild(hint_, 4);
+
+    auto menu = Menu::create(
+        ui::makeMenuButton(
+            "返回主菜单",
+            Vec2(origin.x + 105.0f, origin.y + 48.0f),
+            [this] { returnToMenu(); },
+            18.0f),
+        nullptr);
+    menu->setPosition(Vec2::ZERO);
+    addChild(menu, 5);
+    return true;
+}
+
+bool AdventureMapScene::buildCoreMapScrollable() {
+    auto& runtime = ui::runtime::AdventureRuntime::instance();
+    const auto& adventure = runtime.adventure();
+    const auto& map = runtime.map();
+    const Size visible = Director::getInstance()->getVisibleSize();
+    const Vec2 origin = Director::getInstance()->getVisibleOrigin();
+    const Vec2 center(
+        origin.x + visible.width * 0.5f,
+        origin.y + visible.height * 0.5f);
+    Director::getInstance()->setClearColor(ui::toColor4F(ui::background()));
+
+    auto background = Sprite::create(
+        ui::AssetLibrary::sceneBackground("overgrowth"));
+    if (background) {
+        const float scale = std::max(
+            visible.width / background->getContentSize().width,
+            visible.height / background->getContentSize().height);
+        background->setScale(scale);
+        background->setPosition(center);
+        background->setOpacity(255);
+        addChild(background, -4);
+    }
+
+    coreMapViewportHeight_ = visible.height - 220.0f;
+    const float viewportBottom = origin.y + 105.0f;
+    const float mapWidth =
+        std::min(1170.0f, visible.width - 400.0f);
+    const float mapLeft = origin.x + 76.0f;
+    const std::string bottomPath =
+        ui::AssetLibrary::sceneBackground("map_bottom_overgrowth");
+    const std::string middlePath =
+        ui::AssetLibrary::sceneBackground("map_middle_overgrowth");
+    const std::string topPath =
+        ui::AssetLibrary::sceneBackground("map_top_overgrowth");
+
+    coreMapCanvas_ = Node::create();
+    coreMapCanvas_->setAnchorPoint(Vec2(0.5f, 0.0f));
+    coreMapCanvas_->setPosition(
+        Vec2(mapLeft, viewportBottom));
+    addChild(coreMapCanvas_, 0);
+
+    float segmentHeight = 0.0f;
+    const auto addSegment =
+        [&](const std::string& path, float y) {
+            if (path.empty()) {
+                return;
+            }
+            auto segment = Sprite::create(path);
+            if (!segment) {
+                return;
+            }
+            const float scale =
+                mapWidth / segment->getContentSize().width;
+            segment->setAnchorPoint(Vec2(0.5f, 0.0f));
+            segment->setScale(scale);
+            segment->setPosition(Vec2(mapWidth * 0.5f, y));
+            coreMapCanvas_->addChild(segment, 0);
+            segmentHeight =
+                segment->getContentSize().height * scale;
+        };
+    addSegment(bottomPath, 0.0f);
+    const float overlap = 5.0f;
+    addSegment(middlePath, segmentHeight - overlap);
+    const float middleY = segmentHeight - overlap;
+    addSegment(topPath, middleY + segmentHeight - overlap);
+    const float mapContentHeight =
+        middleY + segmentHeight * 2.0f - overlap;
+
+    std::unordered_map<int, Vec2> positions;
+    positions.reserve(map.nodes.size());
+    for (const auto& node : map.nodes) {
+        positions[node.id] = Vec2(
+            mapWidth * 0.5f +
+                static_cast<float>(node.column - 2) * 146.0f,
+            210.0f + static_cast<float>(node.floor) * 158.0f);
+    }
+
+    auto routes = DrawNode::create();
+    for (const auto& node : map.nodes) {
+        const auto from = positions.find(node.id);
+        if (from == positions.end()) {
+            continue;
+        }
+        for (const int nextId : node.next) {
+            const auto to = positions.find(nextId);
+            if (to == positions.end()) {
+                continue;
+            }
+            const bool leadsToAvailable =
+                std::find(
+                    adventure.availableNodeIds.begin(),
+                    adventure.availableNodeIds.end(),
+                    nextId) != adventure.availableNodeIds.end();
+            drawDashedRoute(
+                routes,
+                from->second,
+                to->second,
+                leadsToAvailable
+                    ? Color4B(142, 54, 36, 245)
+                    : Color4B(82, 66, 48, 205));
+        }
+    }
+    coreMapCanvas_->addChild(routes, 2);
+
+    const auto isAvailable = [&](int nodeId) {
+        return std::find(
+                   adventure.availableNodeIds.begin(),
+                   adventure.availableNodeIds.end(),
+                   nodeId) != adventure.availableNodeIds.end();
+    };
+    for (const auto& node : map.nodes) {
+        const Vec2 position = positions[node.id];
+        const bool available = isAvailable(node.id);
+        const bool current = adventure.currentNodeId == node.id;
+        const bool visitedFloor =
+            node.floor <
+            (runtime.findNode(adventure.currentNodeId)
+                 ? runtime.findNode(adventure.currentNodeId)->floor
+                 : 0);
+        auto icon = ui::AssetLibrary::createSprite(
+            ui::AssetLibrary::mapNodeArtwork(
+                coreNodeAssetId(node.type)),
+            Size(available ? 72.0f : 58.0f,
+                 available ? 72.0f : 58.0f));
+        if (icon) {
+            icon->setPosition(position);
+            icon->setOpacity(
+                available || current
+                    ? 255
+                    : (visitedFloor ? 125 : 88));
+            coreMapCanvas_->addChild(icon, 4);
+        }
+        if (available || current) {
+            auto glow = DrawNode::create();
+            glow->drawCircle(
+                position,
+                available ? 46.0f : 42.0f,
+                0.0f,
+                40,
+                false,
+                ui::toColor4F(
+                    available ? Color4B(216, 177, 87, 235)
+                              : Color4B(102, 74, 48, 190)));
+            coreMapCanvas_->addChild(glow, 3);
+            auto label = ui::makeLabel(
+                coreNodeName(node.type),
+                15.0f,
+                available ? ui::accent() : ui::inkMuted());
+            label->setPosition(position + Vec2(0.0f, -43.0f));
+            coreMapCanvas_->addChild(label, 5);
+        }
+        if (available) {
+            auto hitArea = Node::create();
+            hitArea->setPosition(position);
+            coreMapCanvas_->addChild(hitArea, 7);
+            auto listener = EventListenerTouchOneByOne::create();
+            listener->setSwallowTouches(true);
+            listener->onTouchBegan =
+                [hitArea](Touch* touch, Event*) {
+                    const Vec2 local =
+                        hitArea->convertToNodeSpace(touch->getLocation());
+                    return local.lengthSquared() <= 48.0f * 48.0f;
+                };
+            listener->onTouchEnded =
+                [this, hitArea, id = node.id](Touch* touch, Event*) {
+                    const Vec2 local =
+                        hitArea->convertToNodeSpace(touch->getLocation());
+                    if (local.lengthSquared() <= 48.0f * 48.0f) {
+                        chooseCoreNode(id);
+                    }
+                };
+            _eventDispatcher->addEventListenerWithSceneGraphPriority(
+                listener, hitArea);
+        }
+    }
+
+    const float legendWidth =
+        visible.width - mapWidth - 155.0f;
+    if (legendWidth >= 180.0f) {
+        const std::string paperPath =
+            ui::AssetLibrary::uiArtwork("map_legend");
+        if (!paperPath.empty()) {
+            auto paper = Sprite::create(paperPath);
+            if (paper) {
+                const float paperScale = std::min(
+                    legendWidth / paper->getContentSize().width,
+                    550.0f / paper->getContentSize().height);
+                paper->setScale(paperScale);
+                paper->setPosition(Vec2(
+                    mapLeft + mapWidth + 24.0f +
+                        legendWidth * 0.5f,
+                    origin.y + visible.height * 0.5f - 5.0f));
+                addChild(paper, 8);
+            }
+        }
+        const float legendX =
+            mapLeft + mapWidth + 24.0f + legendWidth * 0.5f;
+        auto legendTitle = ui::makeLabel(
+            "图 例", 24.0f, Color4B(75, 53, 34, 255));
+        legendTitle->setPosition(
+            Vec2(legendX, origin.y + visible.height * 0.5f + 112.0f));
+        addChild(legendTitle, 9);
+        const std::vector<std::pair<std::string, std::string>> legend{
+            {"map_unknown", "未知"},
+            {"map_shop", "商人"},
+            {"map_chest", "宝箱"},
+            {"map_rest", "休息"},
+            {"map_monster", "敌人"},
+            {"map_elite", "精英"},
+        };
+        for (std::size_t index = 0; index < legend.size(); ++index) {
+            const float y =
+                origin.y + visible.height * 0.5f + 67.0f -
+                static_cast<float>(index) * 37.0f;
+            auto icon = ui::AssetLibrary::createSprite(
+                ui::AssetLibrary::mapNodeArtwork(legend[index].first),
+                Size(27.0f, 27.0f));
+            if (icon) {
+                icon->setPosition(Vec2(legendX - 52.0f, y));
+                addChild(icon, 9);
+            }
+            auto label = ui::makeLabel(
+                legend[index].second,
+                17.0f,
+                Color4B(66, 47, 31, 255));
+            label->setPosition(Vec2(legendX + 24.0f, y));
+            addChild(label, 9);
+        }
+    }
+
+    hint_ = ui::makeLabel(
+        adventure.availableNodeIds.empty()
+            ? "当前房间尚未完成。"
+            : "滚轮或按住地图上下拖动 · 点击高亮节点进入房间",
+        16.0f,
+        Color4B(226, 217, 196, 235),
+        Size(760.0f, 42.0f));
+    hint_->enableOutline(Color4B(8, 11, 12, 230), 2.0f);
+    hint_->setPosition(
+        Vec2(origin.x + visible.width * 0.5f,
+             origin.y + 56.0f));
+    addChild(hint_, 9);
+
+    const MapNode* focusNode =
+        runtime.findNode(adventure.currentNodeId);
+    ui::BattleHudData hudData;
+    hudData.title = "冒险地图";
+    hudData.characterId = runtime.displayCharacterId();
+    hudData.hp = adventure.hp;
+    hudData.maxHp = adventure.maxHp;
+    hudData.gold = adventure.gold;
+    hudData.act = 1;
+    hudData.floor = focusNode ? focusNode->floor + 1 : 1;
+    hudData.round = 0;
+    hudData.deckCount =
+        static_cast<int>(adventure.masterDeck.size());
+    hudData.roomType =
+        focusNode ? coreNodeAssetId(focusNode->type)
+                  : "map_unknown";
+    hudData.roomName = "冒险地图";
+    hudData.relicIds = adventure.relicIds;
+    hudData.potionIds = adventure.potionIds;
+    hudData.potionCapacity = 3;
+    auto* hud = ui::BattleHud::create(
+        hudData,
+        [] {},
+        [this] { showCoreDeck(); },
+        [] {});
+    addChild(hud, 100);
+
+    addChild(
+        ui::makeRibbonBackButton(
+            Vec2(origin.x + 90.0f, origin.y + 72.0f),
+            [this] { returnToMenu(); }),
+        110);
+
+    coreMapScrollMax_ =
+        std::max(0.0f, mapContentHeight - coreMapViewportHeight_);
+    int focusFloor = 0;
+    for (const int nodeId : adventure.availableNodeIds) {
+        if (const MapNode* node = runtime.findNode(nodeId)) {
+            focusFloor = std::max(focusFloor, node->floor);
+        }
+    }
+    const float focusY =
+        210.0f + static_cast<float>(focusFloor) * 158.0f;
+    coreMapScroll_ = std::clamp(
+        focusY - coreMapViewportHeight_ * 0.34f,
+        0.0f,
+        coreMapScrollMax_);
+    updateCoreMapScroll();
+
+    auto wheel = EventListenerMouse::create();
+    wheel->onMouseScroll = [this](Event* event) {
+        auto* mouse = dynamic_cast<EventMouse*>(event);
+        if (!mouse) {
+            return;
+        }
+        setCoreMapScroll(
+            coreMapScroll_ - mouse->getScrollY() * 82.0f);
+    };
+    _eventDispatcher->addEventListenerWithSceneGraphPriority(
+        wheel, this);
+
+    auto drag = EventListenerTouchOneByOne::create();
+    drag->setSwallowTouches(false);
+    drag->onTouchBegan = [this](Touch* touch, Event*) {
+        coreMapDragStartY_ = touch->getLocation().y;
+        coreMapDragLastY_ = coreMapDragStartY_;
+        coreMapDragging_ = false;
+        return true;
+    };
+    drag->onTouchMoved = [this](Touch* touch, Event*) {
+        const float current = touch->getLocation().y;
+        if (std::abs(current - coreMapDragStartY_) > 10.0f) {
+            coreMapDragging_ = true;
+        }
+        if (!coreMapDragging_) {
+            return;
+        }
+        setCoreMapScroll(
+            coreMapScroll_ - (current - coreMapDragLastY_));
+        coreMapDragLastY_ = current;
+    };
+    drag->onTouchEnded = [this](Touch*, Event*) {
+        coreMapDragging_ = false;
+    };
+    drag->onTouchCancelled = [this](Touch*, Event*) {
+        coreMapDragging_ = false;
+    };
+    _eventDispatcher->addEventListenerWithSceneGraphPriority(
+        drag, this);
+    return true;
+}
+
+void AdventureMapScene::showCoreDeck() {
+    auto& runtime = ui::runtime::AdventureRuntime::instance();
+    std::vector<ui::CardViewData> cards;
+    const auto& deck = runtime.adventure().masterDeck;
+    for (std::size_t index = 0; index < deck.size(); ++index) {
+        const auto found = gameplayData().cards.find(deck[index]);
+        if (found == gameplayData().cards.end()) {
+            continue;
+        }
+        const auto& card = found->second;
+        cards.push_back({
+            runtime.displayCharacterId(),
+            "map-deck-" + std::to_string(index),
+            card.name,
+            ui::cardTypeName(card.type),
+            ui::cardDescription(card),
+            card.cost,
+            card.target == TargetType::SingleEnemy,
+            true,
+            deck[index],
+            card.target == TargetType::SingleEnemy ||
+                card.target == TargetType::AllEnemies,
+        });
+    }
+    auto panel = ui::CardGridPanel::create(
+        "牌组 · " + std::to_string(cards.size()) + " 张",
+        "冒险地图牌组 · 点击卡牌查看详情",
+        ui::CardGridPanel::Mode::Browse);
+    panel->setCloseHandler([panel] { panel->removeFromParent(); });
+    panel->setCards(cards);
+    addChild(panel, 30);
+}
+
+void AdventureMapScene::setCoreMapScroll(float offset) {
+    coreMapScroll_ = std::clamp(
+        offset,
+        0.0f,
+        coreMapScrollMax_);
+    updateCoreMapScroll();
+}
+
+void AdventureMapScene::updateCoreMapScroll() {
+    if (!coreMapCanvas_) {
+        return;
+    }
+    const Vec2 origin = Director::getInstance()->getVisibleOrigin();
+    const Vec2 current = coreMapCanvas_->getPosition();
+    coreMapCanvas_->setPosition(
+        Vec2(current.x, origin.y + 105.0f - coreMapScroll_));
 }
 
 bool AdventureMapScene::buildSinglePlayerMap() {
@@ -390,6 +1015,129 @@ bool AdventureMapScene::buildMultiplayerMap() {
 void AdventureMapScene::openBattle(bool boss) {
     ui::SceneNavigator::replace(
         BattleScene::createScene(boss, multiplayer_, localPlayerIsHost_));
+}
+
+void AdventureMapScene::chooseCoreNode(int nodeId) {
+    auto& runtime = ui::runtime::AdventureRuntime::instance();
+    if (!runtime.selectNode(nodeId)) {
+        updateHint("该节点现在无法进入。");
+        return;
+    }
+    enterCoreNode(nodeId);
+}
+
+void AdventureMapScene::enterCoreNode(int nodeId) {
+    auto& runtime = ui::runtime::AdventureRuntime::instance();
+    const MapNode* node = runtime.findNode(nodeId);
+    if (!node) {
+        return;
+    }
+    if (node->type == "BATTLE" || node->type == "ELITE" ||
+        node->type == "BOSS") {
+        if (runtime.beginBattle()) {
+            ui::SceneNavigator::replace(BattleScene::createCoreScene());
+        }
+        return;
+    }
+    if (node->type == "REST") {
+        ui::SceneNavigator::replace(RestSiteScene::createScene(false, true));
+        return;
+    }
+    if (node->type == "SHOP") {
+        showCoreShop();
+        return;
+    }
+    updateHint("该房间类型尚未接入核心流程。");
+}
+
+void AdventureMapScene::showCoreShop() {
+    auto& runtime = ui::runtime::AdventureRuntime::instance();
+    const Size visible = Director::getInstance()->getVisibleSize();
+    const Vec2 origin = Director::getInstance()->getVisibleOrigin();
+    const Vec2 center(
+        origin.x + visible.width * 0.5f,
+        origin.y + visible.height * 0.5f);
+    auto overlay = Node::create();
+    addChild(overlay, 30);
+    auto shade = DrawNode::create();
+    shade->drawSolidRect(
+        origin,
+        Vec2(origin.x + visible.width, origin.y + visible.height),
+        ui::toColor4F(Color4B(14, 18, 17, 205)));
+    overlay->addChild(shade);
+    auto panel = ui::makePanel(Size(720.0f, 590.0f));
+    panel->setPosition(center);
+    overlay->addChild(panel, 1);
+    ui::addLabel(
+        overlay,
+        "商店",
+        38.0f,
+        Vec2(center.x, center.y + 235.0f));
+    auto gold = ui::makeLabel(
+        "金币 " + std::to_string(runtime.adventure().gold),
+        20.0f,
+        ui::accent());
+    gold->setPosition(Vec2(center.x, center.y + 195.0f));
+    overlay->addChild(gold);
+    auto status = ui::makeLabel(
+        "商品与价格由 Core 生成。",
+        16.0f,
+        ui::inkMuted());
+    status->setPosition(Vec2(center.x, center.y - 185.0f));
+    overlay->addChild(status);
+
+    const auto items = runtime.controller().getShop();
+    auto menu = Menu::create();
+    menu->setPosition(Vec2::ZERO);
+    overlay->addChild(menu, 3);
+    for (std::size_t index = 0; index < items.size(); ++index) {
+        const auto& item = items[index];
+        std::string name = item.id;
+        if (item.type == "CARD") {
+            const auto card = gameplayData().cards.find(item.id);
+            if (card != gameplayData().cards.end()) {
+                name = card->second.name + "（卡牌）";
+            }
+        } else if (item.type == "RELIC") {
+            name += "（遗物）";
+        }
+        const Vec2 position(
+            center.x,
+            center.y + 120.0f -
+                static_cast<float>(index) * 92.0f);
+        auto button = ui::makeMenuButton(
+            name + " · " + std::to_string(item.price) + " 金币",
+            position,
+            [gold, status, index] {
+                auto& active =
+                    ui::runtime::AdventureRuntime::instance();
+                if (!active.controller().buyShopItem(index)) {
+                    status->setString("金币不足、商品已售出或请求无效。");
+                    return;
+                }
+                gold->setString(
+                    "金币 " +
+                    std::to_string(active.adventure().gold));
+                status->setString("购买成功，奖励已写入 Core 状态。");
+            },
+            19.0f);
+        if (item.sold) {
+            button->setEnabled(false);
+        }
+        menu->addChild(button);
+    }
+    auto leave = ui::makeMenuButton(
+        "离开商店",
+        Vec2(center.x, center.y - 235.0f),
+        [this] {
+            auto& active = ui::runtime::AdventureRuntime::instance();
+            if (active.controller().leaveShop()) {
+                ui::SceneNavigator::replace(
+                    AdventureMapScene::createScene(false, true));
+            }
+        },
+        20.0f);
+    menu->addChild(leave);
 }
 
 void AdventureMapScene::selectMultiplayerNode(const std::string& nodeId) {

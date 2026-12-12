@@ -11,6 +11,7 @@ public:
     static std::string cardArtwork(
         const std::string& characterId,
         const std::string& cardName);
+    static std::string cardArtworkById(const std::string& cardId);
     static std::string relicArtwork(const std::string& relicId);
     static std::string characterCombat(const std::string& characterId);
     static std::string characterIcon(const std::string& characterId);

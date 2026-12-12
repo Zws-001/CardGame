@@ -25,6 +25,7 @@ struct AdventureSnapshot {
     std::vector<std::string> relicIds;
     std::vector<int> availableNodeIds;
     int gold = 0;
+    std::vector<std::string> potionIds;
 };
 
 BattleConfig demoBattle(std::uint32_t seed, bool cooperative);
@@ -33,14 +34,21 @@ class AdventureController {
 public:
     static constexpr const char* MapVersion = "map-0.9";
     static constexpr int FinalFloor = 13;
-    explicit AdventureController(std::uint32_t seed = 1) : seed_(seed) {}
+    AdventureController() = default;
+    explicit AdventureController(std::uint32_t seed) : fixedSeed_(seed), seed_(seed) {}
+    std::uint32_t seed() const { return seed_; }
     bool startAdventure(const std::string& characterId);
-    AdventureSnapshot getSnapshot() const { return state_; }
-    MapDTO getMap() const { return map_; }
+    const AdventureSnapshot& getSnapshot() const { return state_; }
+    const MapDTO& getMap() const { return map_; }
     bool selectMapNode(int nodeId);
+    bool debugJumpToNode(int nodeId);
     BattleConfig createBattleConfig() const;
     bool completeBattle(const BattleSummary& summary);
     RewardDTO getReward() const;
+    int getPendingGoldReward() const { return pendingGold_; }
+    std::string getPendingPotionReward() const { return pendingPotion_; }
+    bool claimGoldReward();
+    bool claimPotionReward();
     bool chooseCardReward(const CardDefinitionId& cardId);
     bool skipReward();
     bool rest();
@@ -61,10 +69,13 @@ private:
     const MapNode& currentNode() const;
     std::vector<ShopItem> createShop(int nodeId) const;
     void advance();
-    std::uint32_t seed_;
+    std::optional<std::uint32_t> fixedSeed_;
+    std::uint32_t seed_ = 0;
     std::uint64_t run_ = 0;
     AdventureSnapshot state_;
     MapDTO map_;
     std::vector<std::string> offeredRelics_;
     std::vector<ShopItem> shop_;
+    int pendingGold_ = 0;
+    std::string pendingPotion_;
 };

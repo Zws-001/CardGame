@@ -144,7 +144,7 @@ void TcpSession::closeImpl(asio::error_code reason)
 
 	closed_ = true;
 	asio::error_code ignored;
-    drainTimer_.cancel(ignored);
+    drainTimer_.cancel();
 	socket_.close(ignored);
 
 	// 正在发送的帧仍由异步写操作使用，留到写回调里释放。

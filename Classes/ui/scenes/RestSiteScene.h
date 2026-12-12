@@ -34,6 +34,8 @@ private:
     void resolveRestSite();
     void returnToMap();
     void refreshUI(bool animateHealth = false);
+    bool buildCoreRest();
+    bool buildOriginalRestCore();
 
     bool multiplayer_ = true;
     bool localPlayerIsHost_ = true;

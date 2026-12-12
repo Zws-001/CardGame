@@ -182,6 +182,9 @@ HostCommandDispatcher::DispatchResult HostCommandDispatcher::process(
     }
 
     if (type == "SELECT_CHARACTER_REQ" || type == "READY_REQ") {
+        const auto player = room_.playerId(sessionId);
+        if (battle_ && player && battle_->chapterView(*player).is_object())
+            return reject("INVALID_PARAMETER", "Character and readiness are locked during the chapter");
         const auto result = type == "SELECT_CHARACTER_REQ"
             ? room_.handleSelectCharacter(sessionId, decodeSelectCharacterRequest(text))
             : room_.handleReady(sessionId, decodeReadyRequest(text));
@@ -190,7 +193,9 @@ HostCommandDispatcher::DispatchResult HostCommandDispatcher::process(
 
     const bool battleRequest = type == "START_BATTLE_REQ" || type == "PLAY_CARD_REQ" ||
         type == "END_TURN_REQ" || type == "SYNC_REQ";
-    if (!battleRequest && type != "LEAVE_REQ") {
+    const bool chapterRequest = type == "START_CHAPTER_REQ" || type == "CHAPTER_SELECT_NODE_REQ" ||
+        type == "CHAPTER_ACTION_REQ" || type == "CHAPTER_SYNC_REQ";
+    if (!battleRequest && !chapterRequest && type != "LEAVE_REQ") {
         return reject("UNKNOWN_MESSAGE_TYPE", "Unsupported message type");
     }
 
@@ -213,6 +218,38 @@ HostCommandDispatcher::DispatchResult HostCommandDispatcher::process(
         reply["roomRevision"] = room_.snapshot().roomRevision;
         result.response = envelope("COMMAND_RES", id, roomId, "", std::move(reply)).dump();
         result.closePeer = true;
+        return result;
+    }
+
+    if (chapterRequest) {
+        if (!battle_) return reject("INTERNAL_ERROR", "Battle backend is unavailable");
+        if ((type == "START_CHAPTER_REQ" || type == "CHAPTER_SELECT_NODE_REQ") && sessionId)
+            return reject("NOT_HOST", "Only the host can advance the chapter");
+        if (type == "CHAPTER_SYNC_REQ") {
+            const auto view = battle_->chapterView(*actor);
+            if (!view.is_object()) return reject("INVALID_PARAMETER", "No active chapter");
+            auto body = resultPayload("OK", "");
+            body["chapter"] = view;
+            return {envelope("COMMAND_RES", id, roomId, "", std::move(body)).dump()};
+        }
+        if (type == "START_CHAPTER_REQ") {
+            const auto eligibility = room_.canStart(id, roomId, unsignedField(payload.at("expectedRoomRevision")));
+            if (eligibility.errorCode != "OK") return {encodeRoomCommandResponse(eligibility)};
+        }
+        const auto reply = battle_->chapterCommand(type, roomId + "-chapter", *actor, payload, room.members);
+        auto body = resultPayload(reply.errorCode, reply.errorCode == "OK" ? "" : "Chapter command rejected");
+        if (const auto view = battle_->chapterView(*actor); view.is_object()) body["chapterRevision"] = view.at("revision");
+        DispatchResult result{envelope("COMMAND_RES", id, roomId, "", std::move(body)).dump()};
+        if (reply.errorCode != "OK") return result;
+        publishChapter(result);
+        if (!reply.battleId.empty()) {
+            battleId_ = reply.battleId;
+            encounterId_ = reply.encounterId;
+            revision_ = 0;
+            room_.beginBattle();
+            result.roomChanged = true;
+            publishBattle(result, "BATTLE_START", true);
+        }
         return result;
     }
 
@@ -306,10 +343,23 @@ HostCommandDispatcher::DispatchResult HostCommandDispatcher::process(
                 result.publications.push_back({guest, message});
             }
             room_.finishBattle();
+            publishChapter(result);
             result.roomChanged = true;
         }
     }
     return result;
+}
+
+void HostCommandDispatcher::publishChapter(DispatchResult& result) const
+{
+    if (!battle_) return;
+    const auto room = room_.snapshot();
+    for (const auto& member : room.members) {
+        auto view = battle_->chapterView(member.playerId);
+        if (!view.is_object()) continue;
+        const auto recipient = member.playerId == room.hostId ? std::nullopt : room_.guestSessionId();
+        result.publications.push_back({recipient, envelope("CHAPTER_STATE", "", room.roomId, "", std::move(view)).dump()});
+    }
 }
 
 void HostCommandDispatcher::publishBattle(DispatchResult& result, const char* type,
@@ -335,6 +385,7 @@ HostCommandDispatcher::DispatchResult HostCommandDispatcher::abortBattle(const c
     DispatchResult result;
     const auto room = room_.snapshot();
     if (!battle_ || room.phase != RoomPhase::InBattle) {
+        if (battle_ && battle_->abortChapter()) publishChapter(result);
         return result;
     }
 
@@ -351,6 +402,7 @@ HostCommandDispatcher::DispatchResult HostCommandDispatcher::abortBattle(const c
         result.publications.push_back({guest, message});
     }
     room_.finishBattle();
+    if (battle_->abortChapter()) publishChapter(result);
     result.roomChanged = true;
     return result;
 }

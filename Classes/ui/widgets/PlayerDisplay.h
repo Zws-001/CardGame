@@ -1,6 +1,7 @@
 #pragma once
 
 #include <string>
+#include <vector>
 
 #include "cocos2d.h"
 
@@ -25,6 +26,13 @@ public:
     void refresh(const PlayerDisplayData& data);
 
 private:
+    struct HoverRegion {
+        cocos2d::Rect area;
+        std::string description;
+    };
+
+    void rebuildStatuses(const std::string& status);
+
     cocos2d::Sprite* portrait_ = nullptr;
     cocos2d::Label* name_ = nullptr;
     cocos2d::Label* nameShadow_ = nullptr;
@@ -32,7 +40,10 @@ private:
     cocos2d::Sprite* blockIcon_ = nullptr;
     cocos2d::Label* block_ = nullptr;
     cocos2d::Label* details_ = nullptr;
+    cocos2d::Label* tooltip_ = nullptr;
     cocos2d::DrawNode* statusLayer_ = nullptr;
+    cocos2d::Node* statusGroup_ = nullptr;
+    std::vector<HoverRegion> hoverRegions_;
 };
 
 }  // namespace frontend::ui

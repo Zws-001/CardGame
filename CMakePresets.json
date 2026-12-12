@@ -43,8 +43,8 @@
       },
       "cacheVariables": {
         "COCOS2DX_ROOT_PATH": "D:/cocos/cocos2d-x-git",
-        "CARDGAME_BUILD_CORE": "OFF",
-        "CARDGAME_BUILD_NETWORK": "OFF"
+        "CARDGAME_BUILD_CORE": "ON",
+        "CARDGAME_BUILD_NETWORK": "ON"
       }
     }
   ],

@@ -260,6 +260,10 @@ void NetworkClient::receive(const std::string& text)
             closeAfterMessage = requestType == "LEAVE_REQ" && ok;
             requestSync = type == "COMMAND_RES" && usesBattle(requestType) &&
                 payload.at("errorCode") == "STALE_STATE";
+        } else if (type == "CHAPTER_STATE") {
+            readCounter(payload.at("revision"));
+            if (!payload.at("map").is_object() || !payload.at("phase").is_string())
+                throw std::invalid_argument("Invalid chapter snapshot");
         } else if (type == "BATTLE_START" || type == "BATTLE_UPDATE") {
             const bool start = type == "BATTLE_START";
             if (battle.empty() || (start ? battle == battleId_ : battle != battleId_ || battleEnded_)) {

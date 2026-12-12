@@ -1,5 +1,6 @@
 #include "core/replay/AdventureReplay.h"
 #include "core/GameplayData.h"
+#include "core/GameplaySeed.h"
 
 #include <algorithm>
 #include <fstream>
@@ -22,27 +23,33 @@ AdventureReplay::AdventureReplay(std::uint32_t seed, std::string character)
     initialCheckpoint_ = checkpoint(adventure_, battle_);
 }
 
+AdventureReplay::AdventureReplay(std::string character)
+    : AdventureReplay(newGameplaySeed(), std::move(character)) {}
+
 bool AdventureReplay::submit(Action action) {
     if (entries_.size() >= MaxActions || action.index < 0 || !validText(action.id) ||
         action.targets.size() > 1 || action.discards.size() > 9 ||
         !std::all_of(action.discards.begin(), action.discards.end(), validText)) return false;
     auto nextAdventure = adventure_;
     auto nextBattle = battle_;
-    if (!apply(nextAdventure, nextBattle, action)) return false;
+    std::vector<BattleEvent> events;
+    if (!apply(nextAdventure, nextBattle, action, events)) return false;
     entries_.push_back({std::move(action), checkpoint(nextAdventure, nextBattle)});
     adventure_ = std::move(nextAdventure);
     battle_ = std::move(nextBattle);
+    lastEvents_ = std::move(events);
     return true;
 }
 
 bool AdventureReplay::apply(AdventureController& adventure, std::optional<BattleEngine>& battle,
-                            const Action& action) {
+                            const Action& action, std::vector<BattleEvent>& events) {
     switch (action.kind) {
     case Kind::Enter:
         if (!adventure.selectMapNode(action.index)) return false;
         if (adventure.getSnapshot().phase == "BATTLE") {
             battle.emplace();
             battle->initialize(adventure.createBattleConfig());
+            events = battle->currentEvents();
         }
         return true;
     case Kind::CardReward: return adventure.chooseCardReward(action.id);
@@ -63,10 +70,16 @@ bool AdventureReplay::apply(AdventureController& adventure, std::optional<Battle
     if (!battle || battle->isFinished()) return false;
     const int round = battle->snapshotFor(1).round;
     const auto revision = battle->getRevision();
-    if (action.kind == Kind::Play && !battle->playCard({1, round, action.id, action.targets,
-                                                       action.discards, revision}).success) return false;
-    if (action.kind == Kind::EndTurn && !battle->endTurn({1, round, revision}).success) return false;
-    if (action.kind == Kind::Abort) battle->abortBattle(action.id);
+    if (action.kind == Kind::Abort) {
+        battle->abortBattle(action.id);
+        events = battle->currentEvents();
+    } else {
+        auto result = action.kind == Kind::Play
+            ? battle->playCard({1, round, action.id, action.targets, action.discards, revision})
+            : battle->endTurn({1, round, revision});
+        if (!result.success) return false;
+        events = std::move(result.events);
+    }
     return !battle->isFinished() || adventure.completeBattle(battle->summary());
 }
 
@@ -154,5 +167,16 @@ AdventureReplay AdventureReplay::loadAndVerify(const std::filesystem::path& file
     in >> std::ws;
     if (!in.eof()) throw std::runtime_error("Unexpected data after replay actions");
     return replay;
+}
+
+AdventurePlayback::AdventurePlayback(AdventureReplay recording)
+    : recording_(std::move(recording)), current_(recording_.seed_, recording_.character_) {}
+
+bool AdventurePlayback::step() {
+    if (position() == size()) return false;
+    const auto& next = recording_.entries_[position()];
+    if (!current_.submit(next.action) || current_.entries_.back().checkpoint != next.checkpoint)
+        throw std::runtime_error("Replay diverged at step " + std::to_string(position() + 1));
+    return true;
 }
 }

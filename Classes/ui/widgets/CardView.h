@@ -16,6 +16,9 @@ struct CardViewData {
     int cost = 0;
     bool requiresTarget = false;
     bool playable = true;
+    std::string artworkId;
+    bool dragToEnemy = false;
+    std::string upgradedDescription;
 };
 
 class CardView : public cocos2d::Node {
@@ -28,6 +31,7 @@ public:
     void setEnergyAvailable(int energy);
     void setInteractionEnabled(bool enabled);
     void setTurnEnded(bool ended);
+    void setCardScale(float scale);
     const std::string& instanceId() const;
     void setClickHandler(std::function<void(const std::string&)> handler);
     void setDragHandler(
@@ -42,6 +46,7 @@ private:
     CardViewData data_;
     cocos2d::DrawNode* background_ = nullptr;
     cocos2d::Sprite* artwork_ = nullptr;
+    cocos2d::Sprite* energyOrb_ = nullptr;
     cocos2d::Label* costLabel_ = nullptr;
     cocos2d::Label* nameLabel_ = nullptr;
     cocos2d::Label* typeLabel_ = nullptr;
@@ -54,6 +59,7 @@ private:
     bool dragged_ = false;
     bool interactionEnabled_ = true;
     int energyAvailable_ = 99;
+    float baseScale_ = 1.0f;
     cocos2d::Vec2 touchStartWorld_;
 };
 

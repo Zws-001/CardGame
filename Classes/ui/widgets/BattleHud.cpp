@@ -37,6 +37,9 @@ std::string potionDescription(const std::string& potionId) {
     if (potionId == "fire_potion") {
         return "火焰药水：对目标造成伤害";
     }
+    if (potionId == "weak_potion") {
+        return "虚弱药水：给予目标 3 层虚弱";
+    }
     return potionId;
 }
 
@@ -48,40 +51,29 @@ Node* makeIconButton(
     if (!AssetLibrary::exists(assetPath)) {
         return nullptr;
     }
-    auto button = Node::create();
-    button->setContentSize(size);
-    button->setPosition(position);
-    auto icon = AssetLibrary::createSprite(assetPath, size);
-    if (!icon) {
+    auto probe = Sprite::create(assetPath);
+    if (!probe) {
         return nullptr;
     }
-    button->addChild(icon);
-
-    auto listener = EventListenerTouchOneByOne::create();
-    listener->onTouchBegan = [button](Touch* touch, Event*) {
-        const Vec2 local = button->convertToNodeSpace(touch->getLocation());
-        return Rect(
-                   -button->getContentSize().width * 0.5f,
-                   -button->getContentSize().height * 0.5f,
-                   button->getContentSize().width,
-                   button->getContentSize().height)
-            .containsPoint(local);
-    };
-    listener->onTouchEnded = [button, onClick](Touch* touch, Event*) {
-        const Vec2 local = button->convertToNodeSpace(touch->getLocation());
-        if (Rect(
-                -button->getContentSize().width * 0.5f,
-                -button->getContentSize().height * 0.5f,
-                button->getContentSize().width,
-                button->getContentSize().height)
-                .containsPoint(local) &&
-            onClick) {
-            onClick();
-        }
-    };
-    Director::getInstance()->getEventDispatcher()
-        ->addEventListenerWithSceneGraphPriority(listener, button);
-    return button;
+    const float scale = std::min(
+        size.width / probe->getContentSize().width,
+        size.height / probe->getContentSize().height);
+    auto item = MenuItemImage::create(
+        assetPath,
+        assetPath,
+        [onClick](Ref*) {
+            if (onClick) {
+                onClick();
+            }
+        });
+    if (!item) {
+        return nullptr;
+    }
+    item->setScale(scale);
+    auto menu = Menu::create(item, nullptr);
+    menu->setPosition(position);
+    menu->setContentSize(size);
+    return menu;
 }
 
 }  // namespace
@@ -295,8 +287,11 @@ void BattleHud::refresh(const BattleHudData& data) {
     roomLabel_->setString(data.roomName);
     floorLabel_->setString(std::to_string(data.floor));
     actLabel_->setString("第 " + std::to_string(data.act) + " 幕");
+    roundLabel_->setVisible(data.round > 0);
     roundLabel_->setString(
-        data.title + " · 第 " + std::to_string(data.round) + " 回合");
+        data.round > 0
+            ? data.title + " · 第 " + std::to_string(data.round) + " 回合"
+            : data.title);
     deckLabel_->setString(std::to_string(data.deckCount));
 
     if (renderedRelicIds_ != data.relicIds ||

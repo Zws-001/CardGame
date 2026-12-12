@@ -18,8 +18,21 @@ Enum readEnum(const Json& value, std::initializer_list<const char*> names) {
 }
 
 GameplayData load() {
-    std::ifstream input("data/cardgame.json");
-    if (!input) throw std::runtime_error("Could not open data/cardgame.json");
+    const char* candidates[] = {
+        "data/cardgame.json",
+        "Resources/data/cardgame.json",
+        "../data/cardgame.json",
+    };
+    std::ifstream input;
+    for (const char* path : candidates) {
+        input.open(path);
+        if (input) break;
+        input.clear();
+    }
+    if (!input) {
+        throw std::runtime_error(
+            "Could not open data/cardgame.json from the working directory");
+    }
     const auto root = Json::parse(input);
     GameplayData result;
     result.version = root.at("version").get<std::string>();
@@ -40,6 +53,7 @@ GameplayData load() {
                 effect.at("amount").get<int>(), effect.value("hitCount", 1)});
         }
         const auto id = def.id;
+        if (entry.value("starterOnly", false)) result.starterOnlyCards.insert(id);
         if (id.empty() || !result.cards.emplace(id, std::move(def)).second)
             throw std::invalid_argument("Empty or repeated card ID: " + id);
     }

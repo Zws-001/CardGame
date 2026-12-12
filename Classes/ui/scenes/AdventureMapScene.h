@@ -18,10 +18,18 @@ public:
 
 private:
     bool buildSinglePlayerMap();
+    bool buildCoreMap();
+    bool buildCoreMapScrollable();
     bool buildMultiplayerMap();
     void openBattle(bool boss);
     void selectMultiplayerNode(const std::string& nodeId);
     void chooseMapNode(const std::string& nodeId);
+    void chooseCoreNode(int nodeId);
+    void enterCoreNode(int nodeId);
+    void showCoreShop();
+    void showCoreDeck();
+    void setCoreMapScroll(float offset);
+    void updateCoreMapScroll();
     void simulateTeammateSelection();
     void enterSelectedNode();
     void refreshRouteMarkers();
@@ -34,6 +42,13 @@ private:
     cocos2d::Label* hint_ = nullptr;
     cocos2d::Label* consensusLabel_ = nullptr;
     cocos2d::Node* routeMarkerLayer_ = nullptr;
+    cocos2d::Node* coreMapCanvas_ = nullptr;
+    float coreMapScroll_ = 0.0f;
+    float coreMapScrollMax_ = 0.0f;
+    float coreMapViewportHeight_ = 0.0f;
+    float coreMapDragStartY_ = 0.0f;
+    float coreMapDragLastY_ = 0.0f;
+    bool coreMapDragging_ = false;
     std::vector<cocos2d::Vec2> nodePositions_;
 };
 

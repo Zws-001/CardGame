@@ -36,6 +36,12 @@ struct BattleView
 	std::uint64_t lastEventId = 0;
 };
 
+struct ChapterCommandResult {
+    std::string errorCode = "OK";
+    std::string battleId;
+    std::string encounterId;
+};
+
 class BattleBackend
 {
 public:
@@ -51,5 +57,11 @@ public:
 	// Return a complete snapshot and the latest events filtered for this viewer.
 	virtual BattleView view(std::uint32_t playerId) const = 0;
 	virtual BattleBackendResult abort(const std::string& reason) = 0;
+    virtual ChapterCommandResult chapterCommand(const std::string&, const std::string&,
+        std::uint32_t, const nlohmann::json&, const std::vector<RoomMemberSnapshot>&) {
+        return {"INVALID_PARAMETER"};
+    }
+    virtual nlohmann::json chapterView(std::uint32_t) const { return {}; }
+    virtual bool abortChapter() { return false; }
 };
 

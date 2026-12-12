@@ -68,12 +68,13 @@ void HandView::setCards(const std::vector<CardViewData>& data) {
     layoutCards();
     if (!turnEnded_) {
         for (auto* card : cards_) {
-            card->setOpacity(0);
-            card->setScale(0.82f);
-            card->runAction(Spawn::create(
-                FadeIn::create(0.18f),
-                ScaleTo::create(0.18f, 1.0f),
-                nullptr));
+            // A mouse-hover layout can call stopAllActions() immediately after
+            // a snapshot rebuild. Starting from opacity 0 would then leave every
+            // new card permanently invisible, so entry animation only changes
+            // scale while the cards remain fully opaque.
+            card->setOpacity(255);
+            card->setScale(0.9f);
+            card->runAction(ScaleTo::create(0.16f, 1.0f));
         }
     }
 }

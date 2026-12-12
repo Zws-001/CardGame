@@ -1,6 +1,7 @@
 #include "core/AdventureController.h"
 #include "core/AdventureRoom.h"
 #include "core/GameplayData.h"
+#include "core/GameplaySeed.h"
 
 #include <algorithm>
 #include <cstdlib>
@@ -10,7 +11,7 @@
 namespace {
 const std::vector<std::string> eliteRelics{
     "recovery_patch", "field_kit", "spare_pouch", "shock_lining", "reserve_cell",
-    "precision_badge", "reinforced_brace", "momentum_coil"
+    "precision_badge", "reinforced_brace", "momentum_coil", "reserve_plating"
 };
 
 void sampleChoices(std::vector<std::string>& options, std::size_t maximum, std::mt19937& random) {
@@ -51,15 +52,21 @@ BattleConfig demoBattle(std::uint32_t seed, bool cooperative) {
 
 bool AdventureController::startAdventure(const std::string& characterId) {
     if (characterId != "engineer" && characterId != "pathfinder") return false;
-    const auto setup = demoBattle(seed_, true);
+    auto nextSeed = fixedSeed_ ? *fixedSeed_ : newGameplaySeed();
+    if (!fixedSeed_)
+        while (nextSeed == seed_) nextSeed = newGameplaySeed();
+    const auto setup = demoBattle(nextSeed, true);
     const auto& player = setup.players[characterId == "engineer" ? 0 : 1];
-    auto map = generateMap(seed_);
+    auto map = generateMap(nextSeed);
     state_ = {characterId, "MAP", map.startNodeId, player.hp, player.maxHp, player.deck,
               player.relics, map.nodes.front().next};
     map_ = std::move(map);
+    seed_ = nextSeed;
     ++run_;
     offeredRelics_.clear();
     shop_.clear();
+    pendingGold_ = 0;
+    pendingPotion_.clear();
     return true;
 }
 
@@ -265,6 +272,28 @@ bool AdventureController::selectMapNode(int id) {
     return true;
 }
 
+bool AdventureController::debugJumpToNode(int id) {
+    const auto node = std::find_if(
+        map_.nodes.begin(),
+        map_.nodes.end(),
+        [id](const MapNode& item) { return item.id == id; });
+    if (node == map_.nodes.end()) {
+        return false;
+    }
+    std::string nextPhase =
+        cardgame::detail::roomFor(node->type).entryPhase();
+    if (nextPhase == "SHOP") {
+        shop_ = createShop(id);
+    }
+    state_.currentNodeId = id;
+    state_.availableNodeIds.clear();
+    state_.phase = std::move(nextPhase);
+    pendingGold_ = 0;
+    pendingPotion_.clear();
+    offeredRelics_.clear();
+    return true;
+}
+
 std::string AdventureController::battleId() const {
     return "adventure-" + std::to_string(run_) + "-" + std::to_string(state_.currentNodeId);
 }
@@ -318,7 +347,11 @@ bool AdventureController::completeBattle(const BattleSummary& summary) {
             offeredRelics_ = std::move(options);
         }
         state_.phase = reward.nextPhase;
-        state_.gold += reward.gold;
+        pendingGold_ = reward.gold;
+        pendingPotion_ =
+            std::string_view(reward.nextPhase) == "VICTORY"
+                ? std::string{}
+                : "weak_potion";
         break;
     }
     case BattlePhase::Defeat:
@@ -340,13 +373,37 @@ RewardDTO AdventureController::getReward() const {
     RewardDTO reward;
     for (const auto& [id, definition] : definitions) {
         if (!id.empty() && id.back() != '+' && definition.type != CardType::Status &&
-            definition.type != CardType::Curse) reward.choices.push_back(id);
+            definition.type != CardType::Curse && !gameplayData().starterOnlyCards.count(id))
+            reward.choices.push_back(id);
     }
     // A reward roll has a separate random stream from combat and shops.
     std::seed_seq domain{seed_, static_cast<std::uint32_t>(state_.currentNodeId), 0x43415244U};
     std::mt19937 random(domain);
     sampleChoices(reward.choices, 3, random);
     return reward;
+}
+
+bool AdventureController::claimGoldReward() {
+    if ((state_.phase != "REWARD" &&
+         state_.phase != "RELIC_REWARD") ||
+        pendingGold_ <= 0) {
+        return false;
+    }
+    state_.gold += pendingGold_;
+    pendingGold_ = 0;
+    return true;
+}
+
+bool AdventureController::claimPotionReward() {
+    if ((state_.phase != "REWARD" &&
+         state_.phase != "RELIC_REWARD") ||
+        pendingPotion_.empty() ||
+        state_.potionIds.size() >= 3) {
+        return false;
+    }
+    state_.potionIds.push_back(pendingPotion_);
+    pendingPotion_.clear();
+    return true;
 }
 
 bool AdventureController::chooseCardReward(const CardDefinitionId& id) {
@@ -411,6 +468,7 @@ std::vector<ShopItem> AdventureController::createShop(int nodeId) const {
     std::vector<ShopItem> items{{cards[first], "CARD", 28}, {cards[second], "CARD", 36}};
     std::vector<std::string> unowned;
     for (const auto& id : eliteRelics) {
+        if (id == "reserve_plating") continue;
         if (std::find(state_.relicIds.begin(), state_.relicIds.end(), id) == state_.relicIds.end() &&
             std::find(state_.relicIds.begin(), state_.relicIds.end(), id + "+") == state_.relicIds.end())
             unowned.push_back(id);
@@ -461,6 +519,8 @@ bool AdventureController::claimTreasure() {
 void AdventureController::advance() {
     state_.availableNodeIds = currentNode().next;
     state_.phase = "MAP";
+    pendingGold_ = 0;
+    pendingPotion_.clear();
 }
 
 bool AdventureController::isFinished() const {

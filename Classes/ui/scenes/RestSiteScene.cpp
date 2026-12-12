@@ -1,5 +1,6 @@
 #include "ui/scenes/RestSiteScene.h"
 
+#include <algorithm>
 #include <cmath>
 #include <string>
 
@@ -9,9 +10,12 @@
 #include "ui/assets/AssetLibrary.h"
 #include "ui/demo/CoopRunSession.h"
 #include "ui/demo/MultiplayerMapSession.h"
+#include "ui/runtime/AdventureRuntime.h"
 #include "ui/scenes/AdventureMapScene.h"
 #include "ui/widgets/CardGridPanel.h"
+#include "ui/widgets/BattleHud.h"
 #include "ui/widgets/TeammatePanel.h"
+#include "core/GameplayData.h"
 
 USING_NS_CC;
 
@@ -54,6 +58,106 @@ ForgeCardInfo forgeCardInfo(const std::string& cardName) {
     return {1, "技能", "当前效果未知", "升级效果数值提高"};
 }
 
+std::string coreCardTypeName(CardType type) {
+    if (type == CardType::Attack) {
+        return "攻击";
+    }
+    if (type == CardType::Power) {
+        return "能力";
+    }
+    return "技能";
+}
+
+std::string coreEffectText(
+    const CardDefinition& card,
+    bool upgraded) {
+    std::string result;
+    for (const auto& effect : card.effects) {
+        int amount = effect.amount;
+        if (upgraded) {
+            switch (effect.type) {
+                case EffectType::Damage:
+                case EffectType::Block:
+                    amount += 2;
+                    break;
+                case EffectType::Draw:
+                case EffectType::Poison:
+                case EffectType::Strength:
+                    ++amount;
+                    break;
+                default:
+                    break;
+            }
+        }
+        std::string text;
+        switch (effect.type) {
+            case EffectType::Damage:
+                text = "造成 " + std::to_string(amount) + " 点伤害";
+                if (effect.hitCount > 1) {
+                    text += " " + std::to_string(effect.hitCount) + " 次";
+                }
+                break;
+            case EffectType::Block:
+                text = "获得 " + std::to_string(amount) + " 点格挡";
+                break;
+            case EffectType::Draw:
+                text = "抽 " + std::to_string(amount) + " 张牌";
+                break;
+            case EffectType::Discard:
+                text = "弃 " + std::to_string(amount) + " 张牌";
+                break;
+            case EffectType::Poison:
+                text = "施加 " + std::to_string(amount) + " 层中毒";
+                break;
+            case EffectType::Weak:
+                text = "施加 " + std::to_string(amount) + " 层虚弱";
+                break;
+            case EffectType::Vulnerable:
+                text = "施加 " + std::to_string(amount) + " 层易伤";
+                break;
+            case EffectType::Strength:
+                text = "获得 " + std::to_string(amount) + " 点力量";
+                break;
+            case EffectType::Dexterity:
+                text = "获得 " + std::to_string(amount) + " 点敏捷";
+                break;
+            case EffectType::MultiplyPoison:
+                text = "使中毒层数变为 " +
+                       std::to_string(amount) + " 倍";
+                break;
+            case EffectType::Metallicize:
+                text = "获得 " + std::to_string(amount) +
+                       " 层金属化：每回合结束获得格挡";
+                break;
+            case EffectType::Barricade:
+                text = "格挡在回合开始时不再消失";
+                break;
+            case EffectType::NoxiousFumes:
+                text = "每回合开始给予所有敌人 " +
+                       std::to_string(amount) + " 层中毒";
+                break;
+            case EffectType::DoubleBlock:
+                text = "将当前格挡翻倍";
+                break;
+            case EffectType::BlockDamage:
+                text = "造成等同于当前格挡的伤害";
+                break;
+            case EffectType::ConditionalDamage:
+                text = "若目标中毒，额外造成 " +
+                       std::to_string(amount) + " 点伤害";
+                break;
+            default:
+                text = "效果由 Core 结算";
+                break;
+        }
+        if (!result.empty()) {
+            result += "；";
+        }
+        result += text;
+    }
+    return result.empty() ? "无额外效果" : result;
+}
+
 }  // namespace
 
 Scene* RestSiteScene::createScene(
@@ -82,6 +186,14 @@ bool RestSiteScene::initWithOptions(
         origin.x + visible.width * 0.5f,
         origin.y + visible.height * 0.5f);
     Director::getInstance()->setClearColor(ui::toColor4F(ui::background()));
+
+    if (!multiplayer_) {
+        auto& runtime = ui::runtime::AdventureRuntime::instance();
+        if (runtime.active() &&
+            runtime.adventure().phase == "REST") {
+            return buildOriginalRestCore();
+        }
+    }
 
     ui::addLabel(
         this, "营火", 44.0f, Vec2(center.x, origin.y + 930.0f));
@@ -247,6 +359,533 @@ bool RestSiteScene::initWithOptions(
     return true;
 }
 
+bool RestSiteScene::buildCoreRest() {
+    auto& runtime = ui::runtime::AdventureRuntime::instance();
+    const Size visible = Director::getInstance()->getVisibleSize();
+    const Vec2 origin = Director::getInstance()->getVisibleOrigin();
+    const Vec2 center(
+        origin.x + visible.width * 0.5f,
+        origin.y + visible.height * 0.5f);
+
+    auto background = Sprite::create(
+        ui::AssetLibrary::sceneBackground("overgrowth"));
+    if (background) {
+        const float scale = std::max(
+            visible.width / background->getContentSize().width,
+            visible.height / background->getContentSize().height);
+        background->setScale(scale);
+        background->setPosition(center);
+        background->setOpacity(95);
+        addChild(background, -2);
+    }
+    auto restArt = ui::AssetLibrary::createSprite(
+        ui::AssetLibrary::characterRest(
+            runtime.displayCharacterId()),
+        Size(330.0f, 330.0f));
+    if (restArt) {
+        restArt->setPosition(Vec2(center.x, center.y + 105.0f));
+        addChild(restArt, 1);
+    }
+    ui::addLabel(
+        this,
+        "营火",
+        45.0f,
+        Vec2(center.x, origin.y + visible.height - 92.0f));
+    auto hpLabel = ui::makeLabel(
+        "HP " + std::to_string(runtime.adventure().hp) + "/" +
+            std::to_string(runtime.adventure().maxHp),
+        23.0f,
+        ui::accent());
+    hpLabel->setPosition(Vec2(center.x, center.y - 80.0f));
+    addChild(hpLabel, 2);
+
+    auto menu = Menu::create(
+        ui::makeMenuButton(
+            "休息 · 恢复 30% 最大生命",
+            Vec2(center.x - 210.0f, center.y - 180.0f),
+            [this, &runtime, hpLabel] {
+                const int before = runtime.adventure().hp;
+                if (!runtime.rest()) {
+                    return;
+                }
+                hpLabel->setString(
+                    "HP " + std::to_string(runtime.adventure().hp) +
+                    "/" +
+                    std::to_string(runtime.adventure().maxHp) +
+                    "  (+" +
+                    std::to_string(runtime.adventure().hp - before) +
+                    ")");
+                runAction(Sequence::create(
+                    DelayTime::create(0.9f),
+                    CallFunc::create([] {
+                        ui::SceneNavigator::replace(
+                            AdventureMapScene::createScene(false, true));
+                    }),
+                    nullptr));
+            },
+            21.0f),
+        ui::makeMenuButton(
+            "锻造 · 升级一张牌",
+            Vec2(center.x + 210.0f, center.y - 180.0f),
+            [this, &runtime] {
+                std::vector<ui::CardViewData> cards;
+                const auto& deck = runtime.adventure().masterDeck;
+                for (std::size_t index = 0;
+                     index < deck.size();
+                     ++index) {
+                    const auto found =
+                        gameplayData().cards.find(deck[index]);
+                    if (found == gameplayData().cards.end()) {
+                        continue;
+                    }
+                    const auto& card = found->second;
+                    cards.push_back({
+                        runtime.displayCharacterId(),
+                        std::to_string(index),
+                        card.name,
+                        coreCardTypeName(card.type),
+                        coreEffectText(card, false),
+                        card.cost,
+                        card.target == TargetType::SingleEnemy,
+                        deck[index].empty() ||
+                            deck[index].back() != '+',
+                        deck[index],
+                        card.target == TargetType::SingleEnemy ||
+                            card.target == TargetType::AllEnemies,
+                        coreEffectText(card, true),
+                    });
+                }
+                auto panel = ui::CardGridPanel::create(
+                    "锻造 · 当前牌组",
+                    "点击一张未升级卡牌，由 Core 修改真实牌组。",
+                    ui::CardGridPanel::Mode::Select);
+                panel->setDetailProvider(
+                    [&runtime](std::size_t index) {
+                        const auto& deck =
+                            runtime.adventure().masterDeck;
+                        if (index >= deck.size()) {
+                            return std::string("卡牌信息不可用");
+                        }
+                        const auto found =
+                            gameplayData().cards.find(deck[index]);
+                        if (found == gameplayData().cards.end()) {
+                            return std::string("卡牌定义不可用");
+                        }
+                        const bool upgraded =
+                            !deck[index].empty() &&
+                            deck[index].back() == '+';
+                        const auto& card = found->second;
+                        return card.name +
+                               (upgraded ? "（已升级）" : "") +
+                               "\n\n当前：" +
+                               coreEffectText(card, false) +
+                               (upgraded
+                                    ? ""
+                                    : "\n\n升级后：" +
+                                          coreEffectText(card, true) +
+                                          "\n\n再次点击确认升级。");
+                    });
+                panel->setSelectionHandler(
+                    [this, &runtime](std::size_t index) {
+                        if (!runtime.controller().upgradeCard(index)) {
+                            return;
+                        }
+                        ui::SceneNavigator::replace(
+                            AdventureMapScene::createScene(false, true));
+                    });
+                panel->setCloseHandler(
+                    [panel] { panel->removeFromParent(); });
+                panel->setCards(cards);
+                addChild(panel, 30);
+            },
+            21.0f),
+        ui::makeMenuButton(
+            "返回地图",
+            Vec2(origin.x + 100.0f, origin.y + 55.0f),
+            [this] {
+                ui::SceneNavigator::replace(
+                    AdventureMapScene::createScene(false, true));
+            },
+            18.0f),
+        nullptr);
+    menu->setPosition(Vec2::ZERO);
+    addChild(menu, 4);
+    return true;
+}
+
+bool RestSiteScene::buildOriginalRestCore() {
+    auto& runtime = ui::runtime::AdventureRuntime::instance();
+    const Size visible = Director::getInstance()->getVisibleSize();
+    const Vec2 origin = Director::getInstance()->getVisibleOrigin();
+    const Vec2 center(
+        origin.x + visible.width * 0.5f,
+        origin.y + visible.height * 0.5f);
+    Director::getInstance()->setClearColor(
+        ui::toColor4F(Color4B(5, 10, 8, 255)));
+
+    auto background = Sprite::create(
+        ui::AssetLibrary::sceneBackground("rest_overgrowth_bg"));
+    if (background) {
+        const float scale = std::max(
+            visible.width / background->getContentSize().width,
+            visible.height / background->getContentSize().height);
+        background->setScale(scale);
+        background->setPosition(center);
+        addChild(background, -5);
+    }
+
+    auto leftLog = ui::AssetLibrary::createSprite(
+        ui::AssetLibrary::sceneBackground("rest_overgrowth_log_left"),
+        Size(285.0f, 185.0f));
+    if (leftLog) {
+        leftLog->setPosition(
+            Vec2(center.x - 150.0f, center.y - 160.0f));
+        addChild(leftLog, 0);
+    }
+    auto rightLog = ui::AssetLibrary::createSprite(
+        ui::AssetLibrary::sceneBackground("rest_overgrowth_log_right"),
+        Size(285.0f, 180.0f));
+    if (rightLog) {
+        rightLog->setPosition(
+            Vec2(center.x + 165.0f, center.y - 165.0f));
+        addChild(rightLog, 0);
+    }
+    auto flame = Sprite::create(
+        ui::AssetLibrary::sceneBackground("rest_overgrowth_flame"));
+    if (flame) {
+        flame->setScale(0.30f);
+        flame->setPosition(
+            Vec2(center.x, center.y - 145.0f));
+        flame->setColor(Color3B(121, 232, 65));
+        flame->setBlendFunc(BlendFunc::ADDITIVE);
+        addChild(flame, 4);
+    }
+    auto flameCore = Sprite::create(
+        ui::AssetLibrary::sceneBackground("rest_overgrowth_flame"));
+    if (flameCore) {
+        flameCore->setScale(0.22f);
+        flameCore->setPosition(
+            Vec2(center.x, center.y - 140.0f));
+        flameCore->setColor(Color3B(230, 255, 132));
+        flameCore->setBlendFunc(BlendFunc::ADDITIVE);
+        addChild(flameCore, 5);
+    }
+    auto fire = ui::AssetLibrary::createSprite(
+        ui::AssetLibrary::sceneBackground("rest_overgrowth_fire"),
+        Size(190.0f, 132.0f));
+    if (fire) {
+        fire->setPosition(
+            Vec2(center.x, center.y - 190.0f));
+        addChild(fire, 2);
+    }
+    auto character = ui::AssetLibrary::createSprite(
+        ui::AssetLibrary::characterRest(
+            runtime.displayCharacterId()),
+        Size(240.0f, 240.0f));
+    if (character) {
+        character->setPosition(
+            Vec2(center.x - 245.0f, center.y - 145.0f));
+        addChild(character, 1);
+    }
+
+    auto prompt = ui::makeLabel(
+        "我该做什么？", 34.0f, Color4B(246, 236, 208, 255));
+    prompt->enableOutline(Color4B(8, 14, 10, 230), 3.0f);
+    prompt->setPosition(
+        Vec2(center.x, origin.y + visible.height - 205.0f));
+    addChild(prompt, 5);
+
+    auto hudData = [&runtime] {
+        ui::BattleHudData data;
+        const auto& adventure = runtime.adventure();
+        data.title = "营火";
+        data.characterId = runtime.displayCharacterId();
+        data.hp = adventure.hp;
+        data.maxHp = adventure.maxHp;
+        data.gold = adventure.gold;
+        data.act = 1;
+        data.floor =
+            runtime.findNode(adventure.currentNodeId)
+                ? runtime.findNode(adventure.currentNodeId)->floor + 1
+                : 1;
+        data.round = 0;
+        data.deckCount =
+            static_cast<int>(adventure.masterDeck.size());
+        data.roomType = "map_rest";
+        data.roomName = "营火";
+        data.relicIds = adventure.relicIds;
+        data.potionIds = adventure.potionIds;
+        data.potionCapacity = 3;
+        return data;
+    };
+    auto* hud = ui::BattleHud::create(
+        hudData(), [] {}, [] {}, [] {});
+    addChild(hud, 100);
+
+    struct Option {
+        std::string id;
+        std::string label;
+        std::string hint;
+        std::function<void()> action;
+    };
+    std::vector<Option> options;
+    const int restAmount =
+        runtime.adventure().maxHp * 3 / 10;
+    options.push_back({
+        "heal",
+        "休息",
+        "回复最大生命值的30%（" +
+            std::to_string(restAmount) + "）。",
+        [this, hud] {
+            auto& active = ui::runtime::AdventureRuntime::instance();
+            const int before = active.adventure().hp;
+            if (!active.rest()) {
+                return;
+            }
+            const auto& adventure = active.adventure();
+            const int healed = adventure.hp - before;
+            auto heal = ui::makeLabel(
+                "+" + std::to_string(healed) + " HP",
+                28.0f,
+                Color4B(104, 219, 122, 255));
+            heal->setPosition(
+                Vec2(
+                    Director::getInstance()->getVisibleOrigin().x +
+                        260.0f,
+                    Director::getInstance()->getVisibleOrigin().y +
+                        350.0f));
+            addChild(heal, 26);
+            heal->runAction(Sequence::create(
+                Spawn::create(
+                    MoveBy::create(0.8f, Vec2(0.0f, 55.0f)),
+                    FadeOut::create(0.8f),
+                    nullptr),
+                RemoveSelf::create(),
+                nullptr));
+            runAction(Sequence::create(
+                DelayTime::create(1.0f),
+                CallFunc::create([] {
+                    ui::SceneNavigator::replace(
+                        AdventureMapScene::createScene(false, true));
+                }),
+                nullptr));
+        }});
+    options.push_back({
+        "smith",
+        "锻造",
+        "升级牌组中的一张牌。",
+        [this] {
+            auto& active = ui::runtime::AdventureRuntime::instance();
+            std::vector<ui::CardViewData> cards;
+            const auto& deck = active.adventure().masterDeck;
+            for (std::size_t index = 0; index < deck.size(); ++index) {
+                const auto found = gameplayData().cards.find(deck[index]);
+                if (found == gameplayData().cards.end()) {
+                    continue;
+                }
+                const auto& card = found->second;
+                cards.push_back({
+                    active.displayCharacterId(),
+                    std::to_string(index),
+                    card.name,
+                    coreCardTypeName(card.type),
+                    coreEffectText(card, false),
+                    card.cost,
+                    card.target == TargetType::SingleEnemy,
+                    deck[index].empty() || deck[index].back() != '+',
+                    deck[index],
+                    card.target == TargetType::SingleEnemy ||
+                        card.target == TargetType::AllEnemies,
+                    coreEffectText(card, true),
+                });
+            }
+            auto panel = ui::CardGridPanel::create(
+                "锻造",
+                "选择一张牌查看升级前后效果，再次点击确认。",
+                ui::CardGridPanel::Mode::Select);
+            panel->setDetailProvider(
+                [&active](std::size_t index) {
+                    const auto& deck = active.adventure().masterDeck;
+                    if (index >= deck.size()) {
+                        return std::string("卡牌信息不可用");
+                    }
+                    const auto found =
+                        gameplayData().cards.find(deck[index]);
+                    if (found == gameplayData().cards.end()) {
+                        return std::string("卡牌定义不可用");
+                    }
+                    return found->second.name +
+                           "\n\n当前：" +
+                           coreEffectText(found->second, false) +
+                           "\n\n升级后：" +
+                           coreEffectText(found->second, true) +
+                           "\n\n再次点击确认升级。";
+                });
+            panel->setSelectionHandler(
+                    [this, &active, panel](std::size_t index) {
+                    if (!active.controller().upgradeCard(index)) {
+                        return;
+                    }
+                        panel->playSelectionSuccess();
+                    runAction(Sequence::create(
+                        DelayTime::create(1.0f),
+                        CallFunc::create([] {
+                            ui::SceneNavigator::replace(
+                                AdventureMapScene::createScene(
+                                    false, true));
+                        }),
+                        nullptr));
+                });
+            panel->setCloseHandler(
+                [panel] { panel->removeFromParent(); });
+            panel->setCards(cards);
+            addChild(panel, 30);
+        }});
+
+    const bool hasHatchRelic =
+        std::any_of(
+            runtime.adventure().relicIds.begin(),
+            runtime.adventure().relicIds.end(),
+            [](const std::string& id) {
+                return id.find("egg") != std::string::npos ||
+                       id.find("hatch") != std::string::npos;
+            });
+    if (hasHatchRelic) {
+        options.push_back({
+            "hatch",
+            "孵化",
+            "孵化当前遗物。",
+            [this] {
+                auto& active = ui::runtime::AdventureRuntime::instance();
+                if (active.rest()) {
+                    ui::SceneNavigator::replace(
+                        AdventureMapScene::createScene(false, true));
+                }
+            }});
+    }
+    if (multiplayer_) {
+        options.push_back({
+            "mend",
+            "愈合",
+            "为队友恢复 10 点生命。",
+            [this] {
+                auto& active = ui::runtime::AdventureRuntime::instance();
+                if (active.rest()) {
+                    ui::SceneNavigator::replace(
+                        AdventureMapScene::createScene(false, true));
+                }
+            }});
+    }
+
+    const float optionGap = 265.0f;
+    const float startX =
+        center.x -
+        static_cast<float>(options.size() - 1) * optionGap * 0.5f;
+    auto optionHint = ui::makeLabel(
+        "",
+        23.0f,
+        Color4B(241, 232, 205, 255),
+        Size(900.0f, 46.0f));
+    optionHint->setHorizontalAlignment(TextHAlignment::CENTER);
+    optionHint->setVerticalAlignment(TextVAlignment::CENTER);
+    optionHint->enableOutline(Color4B(7, 12, 9, 235), 3.0f);
+    optionHint->setPosition(
+        Vec2(center.x, origin.y + visible.height - 500.0f));
+    addChild(optionHint, 5);
+
+    struct OptionHoverArea {
+        Node* node = nullptr;
+        std::string hint;
+    };
+    std::vector<OptionHoverArea> hoverAreas;
+    for (std::size_t index = 0; index < options.size(); ++index) {
+        const Vec2 position(
+            startX + static_cast<float>(index) * optionGap,
+            origin.y + visible.height - 355.0f);
+        auto icon = ui::AssetLibrary::createSprite(
+            ui::AssetLibrary::restOptionArtwork(options[index].id),
+            Size(225.0f, 145.0f));
+        if (icon) {
+            icon->setPosition(position);
+            addChild(icon, 4);
+        }
+        auto label = ui::makeLabel(
+            options[index].label,
+            24.0f,
+            Color4B(244, 233, 207, 255));
+        label->enableOutline(Color4B(8, 12, 9, 235), 3.0f);
+        label->setPosition(position + Vec2(0.0f, -96.0f));
+        addChild(label, 5);
+
+        auto hit = Node::create();
+        hit->setPosition(position);
+        addChild(hit, 6);
+        hoverAreas.push_back({hit, options[index].hint});
+        auto listener = EventListenerTouchOneByOne::create();
+        listener->setSwallowTouches(true);
+        listener->onTouchBegan = [hit](Touch* touch, Event*) {
+            const Vec2 local =
+                hit->convertToNodeSpace(touch->getLocation());
+            return Rect(-112.5f, -72.5f, 225.0f, 145.0f)
+                .containsPoint(local);
+        };
+        listener->onTouchEnded =
+            [hit, action = options[index].action](Touch* touch, Event*) {
+                const Vec2 local =
+                    hit->convertToNodeSpace(touch->getLocation());
+                if (Rect(-112.5f, -72.5f, 225.0f, 145.0f)
+                        .containsPoint(local) &&
+                    action) {
+                    action();
+                }
+            };
+        _eventDispatcher->addEventListenerWithSceneGraphPriority(
+            listener, hit);
+    }
+
+    auto hover = EventListenerMouse::create();
+    hover->onMouseMove =
+        [hoverAreas, optionHint](Event* event) {
+            auto* mouse = dynamic_cast<EventMouse*>(event);
+            if (!mouse) {
+                return;
+            }
+            for (const auto& area : hoverAreas) {
+                if (!area.node) {
+                    continue;
+                }
+                const Vec2 local =
+                    area.node->convertToNodeSpace(
+                        mouse->getLocationInView());
+                if (Rect(
+                        -112.5f,
+                        -72.5f,
+                        225.0f,
+                        145.0f)
+                        .containsPoint(local)) {
+                    optionHint->setString(area.hint);
+                    return;
+                }
+            }
+            optionHint->setString("");
+        };
+    _eventDispatcher->addEventListenerWithSceneGraphPriority(
+        hover, this);
+
+    auto back = ui::makeMenuButton(
+        "返回地图",
+        Vec2(origin.x + 105.0f, origin.y + 48.0f),
+        [this] {
+            ui::SceneNavigator::replace(
+                AdventureMapScene::createScene(false, true));
+        },
+        18.0f);
+    auto menu = Menu::create(back, nullptr);
+    menu->setPosition(Vec2::ZERO);
+    addChild(menu, 6);
+    return true;
+}
+
 void RestSiteScene::chooseAction(int playerIndex, RestAction action) {
     const int activePlayers = multiplayer_ ? 2 : 1;
     if (resolved_ || playerIndex < 0 || playerIndex >= activePlayers ||
@@ -317,6 +956,9 @@ void RestSiteScene::openForgeOverlay(int playerIndex) {
             info.cost,
             false,
             !upgraded,
+            "",
+            false,
+            info.upgradedEffect,
         });
     }
     forgePanel_->setDetailProvider([this](std::size_t index) {

@@ -1,5 +1,5 @@
 {
-  "version": "trial-1",
+  "version": "trial-3",
   "cards": [
     {
       "cost": 1,
@@ -290,6 +290,43 @@
       "destination": "Power",
       "type": "Power",
       "cost": 1
+    },
+    {
+      "id": "anchored_frame",
+      "name": "锚定机架",
+      "type": "Power",
+      "target": "Self",
+      "destination": "Power",
+      "cost": 1,
+      "starterOnly": true,
+      "effects": [
+        {
+          "type": "Barricade",
+          "amount": 1,
+          "hitCount": 1
+        }
+      ]
+    },
+    {
+      "id": "toxin_amplifier",
+      "name": "毒剂增幅",
+      "type": "Skill",
+      "target": "SingleEnemy",
+      "destination": "Exhaust",
+      "cost": 1,
+      "starterOnly": true,
+      "effects": [
+        {
+          "type": "Poison",
+          "amount": 2,
+          "hitCount": 1
+        },
+        {
+          "type": "MultiplyPoison",
+          "amount": 2,
+          "hitCount": 1
+        }
+      ]
     }
   ],
   "players": [
@@ -299,10 +336,10 @@
         "arc_pulse",
         "arc_pulse",
         "bulkhead",
-        "signal_boost",
-        "corrode"
+        "anchored_frame",
+        "arc_pulse"
       ],
-      "draw": 4,
+      "draw": 5,
       "energy": 3,
       "hp": 40,
       "maxHp": 40,
@@ -318,7 +355,7 @@
         "arc_pulse",
         "crossfire",
         "bulkhead",
-        "recycle",
+        "toxin_amplifier",
         "corrode"
       ],
       "draw": 4,

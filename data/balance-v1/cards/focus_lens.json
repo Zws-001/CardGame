@@ -1,0 +1,26 @@
+{
+  "target": "Self",
+  "id": "focus_lens",
+  "name": "聚焦镜",
+  "effects": [
+    {
+      "hitCount": 1,
+      "type": "Dexterity",
+      "amount": 1
+    }
+  ],
+  "destination": "Power",
+  "type": "Power",
+  "cost": 1,
+  "upgrade": {
+    "id": "focus_lens+",
+    "cost": 1,
+    "effects": [
+      {
+        "hitCount": 1,
+        "type": "Dexterity",
+        "amount": 1
+      }
+    ]
+  }
+}

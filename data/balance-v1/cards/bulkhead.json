@@ -1,0 +1,26 @@
+{
+  "cost": 1,
+  "destination": "Discard",
+  "effects": [
+    {
+      "amount": 6,
+      "hitCount": 1,
+      "type": "Block"
+    }
+  ],
+  "id": "bulkhead",
+  "target": "Self",
+  "type": "Skill",
+  "name": "隔离护板",
+  "upgrade": {
+    "id": "bulkhead+",
+    "cost": 1,
+    "effects": [
+      {
+        "amount": 8,
+        "hitCount": 1,
+        "type": "Block"
+      }
+    ]
+  }
+}

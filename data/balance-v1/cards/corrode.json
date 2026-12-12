@@ -1,0 +1,26 @@
+{
+  "cost": 1,
+  "destination": "Exhaust",
+  "effects": [
+    {
+      "amount": 4,
+      "hitCount": 1,
+      "type": "Poison"
+    }
+  ],
+  "id": "corrode",
+  "target": "SingleEnemy",
+  "type": "Skill",
+  "name": "腐蚀剂",
+  "upgrade": {
+    "id": "corrode+",
+    "cost": 1,
+    "effects": [
+      {
+        "amount": 5,
+        "hitCount": 1,
+        "type": "Poison"
+      }
+    ]
+  }
+}

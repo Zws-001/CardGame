@@ -1,0 +1,13 @@
+{
+  "id": "reinforced_brace+",
+  "name": "加固支架+",
+  "trigger": "everyThirdAttackInRound",
+  "effect": {
+    "type": "Block",
+    "amount": 6
+  },
+  "logicSource": "GameCore",
+  "everyAttacks": 3,
+  "counterResetsEachRound": true,
+  "upgradeOf": "reinforced_brace"
+}

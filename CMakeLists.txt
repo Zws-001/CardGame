@@ -14,9 +14,10 @@ endif()
 set(APP_NAME CardGame)
 project(${APP_NAME} LANGUAGES CXX)
 
+
 option(CARDGAME_BUILD_CORE "Build the pure C++ game core and its tests" ON)
 option(CARDGAME_BUILD_NETWORK "Build the network module and its tests" ON)
-
+option(CARDGAME_BUILD_FRONTEND "Build the Cocos2d-x game frontend" ON)
 function(cardgame_require_cxx17 target)
     target_compile_features(${target} PRIVATE cxx_std_17)
     set_target_properties(${target} PROPERTIES
@@ -89,20 +90,21 @@ if(CARDGAME_BUILD_NETWORK)
     if(WIN32)
         target_compile_definitions(CardGameNetwork PUBLIC _WIN32_WINNT=0x0A00)
     endif()
-
     if(TARGET GameCore)
+        target_sources(CardGameNetwork PRIVATE src/network/CoreBattleBackend.cpp)
+        target_link_libraries(CardGameNetwork PRIVATE GameCore)
+        target_compile_definitions(CardGameNetwork PUBLIC CARDGAME_NETWORK_WITH_CORE)
+
         add_library(CardGameBattleBackend
             src/core/NetworkBattleBackend.cpp
             src/core/replay/CooperativeHistory.cpp
             src/application/RemoteBattleGateway.cpp
         )
-        target_link_libraries(
-            CardGameBattleBackend
-            PUBLIC GameCore CardGameNetwork
-        )
+        target_link_libraries(CardGameBattleBackend PUBLIC GameCore CardGameNetwork)
     endif()
 endif()
 
+if(CARDGAME_BUILD_FRONTEND)
 if(NOT DEFINED COCOS2DX_ROOT_PATH OR COCOS2DX_ROOT_PATH STREQUAL "")
     if(DEFINED ENV{COCOS2DX_ROOT})
         set(COCOS2DX_ROOT_PATH "$ENV{COCOS2DX_ROOT}")
@@ -270,6 +272,8 @@ if(LINUX OR WINDOWS)
     cocos_get_resource_path(APP_RES_DIR ${APP_NAME})
     cocos_copy_target_res(${APP_NAME} LINK_TO ${APP_RES_DIR} FOLDERS ${GAME_RES_FOLDER})
 endif()
+
+endif() # CARDGAME_BUILD_FRONTEND
 
 if(TARGET GameCore)
     add_executable(CardGameCoreDemo src/core_demo.cpp)

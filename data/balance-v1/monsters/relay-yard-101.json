@@ -1,0 +1,15 @@
+{
+  "phaseBlock": 0,
+  "phaseAttacks": [],
+  "id": 101,
+  "hp": 28,
+  "name": "中继守卫",
+  "attacks": [
+    5,
+    8
+  ],
+  "phaseThreshold": 0,
+  "definitionId": "relay-yard-101",
+  "encounterId": "relay-yard",
+  "encounterTier": "Normal"
+}

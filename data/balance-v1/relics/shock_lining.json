@@ -1,0 +1,15 @@
+{
+  "id": "shock_lining",
+  "name": "防震内衬",
+  "trigger": "firstRound",
+  "effect": {
+    "type": "Block",
+    "amount": 6
+  },
+  "logicSource": "GameCore",
+  "upgradeId": "shock_lining+",
+  "rewardSources": [
+    "elite",
+    "shop"
+  ]
+}

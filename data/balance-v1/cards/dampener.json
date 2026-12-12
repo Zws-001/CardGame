@@ -1,0 +1,26 @@
+{
+  "target": "SingleEnemy",
+  "id": "dampener",
+  "name": "消能脉冲",
+  "effects": [
+    {
+      "hitCount": 1,
+      "type": "Weak",
+      "amount": 1
+    }
+  ],
+  "destination": "Discard",
+  "type": "Skill",
+  "cost": 0,
+  "upgrade": {
+    "id": "dampener+",
+    "cost": 0,
+    "effects": [
+      {
+        "hitCount": 1,
+        "type": "Weak",
+        "amount": 1
+      }
+    ]
+  }
+}

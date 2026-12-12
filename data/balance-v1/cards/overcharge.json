@@ -1,0 +1,26 @@
+{
+  "cost": 1,
+  "destination": "Power",
+  "effects": [
+    {
+      "amount": 2,
+      "hitCount": 1,
+      "type": "Strength"
+    }
+  ],
+  "id": "overcharge",
+  "target": "Self",
+  "type": "Power",
+  "name": "过载",
+  "upgrade": {
+    "id": "overcharge+",
+    "cost": 1,
+    "effects": [
+      {
+        "amount": 3,
+        "hitCount": 1,
+        "type": "Strength"
+      }
+    ]
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "id": "recovery_patch",
+  "name": "修复贴片",
+  "trigger": "victoryIfAlive",
+  "effect": {
+    "type": "Heal",
+    "amount": 4
+  },
+  "logicSource": "GameCore",
+  "cappedAtMaxHp": true,
+  "upgradeId": "recovery_patch+",
+  "rewardSources": [
+    "elite",
+    "shop",
+    "event"
+  ]
+}

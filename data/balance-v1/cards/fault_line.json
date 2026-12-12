@@ -1,0 +1,36 @@
+{
+  "target": "SingleEnemy",
+  "id": "fault_line",
+  "name": "断层冲击",
+  "effects": [
+    {
+      "hitCount": 1,
+      "type": "Damage",
+      "amount": 4
+    },
+    {
+      "hitCount": 1,
+      "type": "Vulnerable",
+      "amount": 2
+    }
+  ],
+  "destination": "Discard",
+  "type": "Attack",
+  "cost": 1,
+  "upgrade": {
+    "id": "fault_line+",
+    "cost": 1,
+    "effects": [
+      {
+        "hitCount": 1,
+        "type": "Damage",
+        "amount": 6
+      },
+      {
+        "hitCount": 1,
+        "type": "Vulnerable",
+        "amount": 2
+      }
+    ]
+  }
+}

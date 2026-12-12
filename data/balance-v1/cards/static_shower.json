@@ -1,0 +1,26 @@
+{
+  "target": "AllEnemies",
+  "id": "static_shower",
+  "name": "静电暴雨",
+  "effects": [
+    {
+      "hitCount": 2,
+      "type": "Damage",
+      "amount": 3
+    }
+  ],
+  "destination": "Discard",
+  "type": "Attack",
+  "cost": 1,
+  "upgrade": {
+    "id": "static_shower+",
+    "cost": 1,
+    "effects": [
+      {
+        "hitCount": 2,
+        "type": "Damage",
+        "amount": 5
+      }
+    ]
+  }
+}

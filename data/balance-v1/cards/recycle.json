@@ -1,0 +1,36 @@
+{
+  "cost": 0,
+  "destination": "Discard",
+  "effects": [
+    {
+      "amount": 1,
+      "hitCount": 1,
+      "type": "Discard"
+    },
+    {
+      "amount": 2,
+      "hitCount": 1,
+      "type": "Draw"
+    }
+  ],
+  "id": "recycle",
+  "target": "Self",
+  "type": "Skill",
+  "name": "回收",
+  "upgrade": {
+    "id": "recycle+",
+    "cost": 0,
+    "effects": [
+      {
+        "amount": 1,
+        "hitCount": 1,
+        "type": "Discard"
+      },
+      {
+        "amount": 3,
+        "hitCount": 1,
+        "type": "Draw"
+      }
+    ]
+  }
+}

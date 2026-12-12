@@ -1,0 +1,60 @@
+{
+  "version": "balance-1",
+  "runtimeFile": "cardgame.json",
+  "runtimeMode": "Copy the runtime file as data/cardgame.json under a test working directory",
+  "relicBehaviorSource": "src/core/BattleEngine.cpp",
+  "files": {
+    "characters": [
+      "characters/engineer.json",
+      "characters/pathfinder.json"
+    ],
+    "cards": [
+      "cards/acid_circuit.json",
+      "cards/acid_spark.json",
+      "cards/arc_pulse.json",
+      "cards/bulkhead.json",
+      "cards/compound_reagent.json",
+      "cards/corrode.json",
+      "cards/counterplate.json",
+      "cards/crossfire.json",
+      "cards/dampener.json",
+      "cards/fault_line.json",
+      "cards/focus_lens.json",
+      "cards/iron_shell.json",
+      "cards/overcharge.json",
+      "cards/pressure_ram.json",
+      "cards/recycle.json",
+      "cards/seal_bulkhead.json",
+      "cards/signal_boost.json",
+      "cards/static_shower.json"
+    ],
+    "monsters": [
+      "monsters/drone-yard-101.json",
+      "monsters/drone-yard-102.json",
+      "monsters/furnace-sentinel-101.json",
+      "monsters/relay-yard-101.json",
+      "monsters/scrap-crossing-101.json",
+      "monsters/signal-tower-101.json",
+      "monsters/vault-warden-101.json",
+      "monsters/vault-warden-102.json"
+    ],
+    "relics": [
+      "relics/field_kit+.json",
+      "relics/field_kit.json",
+      "relics/momentum_coil+.json",
+      "relics/momentum_coil.json",
+      "relics/precision_badge+.json",
+      "relics/precision_badge.json",
+      "relics/recovery_patch+.json",
+      "relics/recovery_patch.json",
+      "relics/reinforced_brace+.json",
+      "relics/reinforced_brace.json",
+      "relics/reserve_cell+.json",
+      "relics/reserve_cell.json",
+      "relics/shock_lining+.json",
+      "relics/shock_lining.json",
+      "relics/spare_pouch+.json",
+      "relics/spare_pouch.json"
+    ]
+  }
+}

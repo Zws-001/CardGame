@@ -1,0 +1,24 @@
+{
+  "characterId": "pathfinder",
+  "deck": [
+    "arc_pulse",
+    "bulkhead",
+    "bulkhead",
+    "corrode",
+    "corrode",
+    "recycle",
+    "dampener",
+    "acid_spark"
+  ],
+  "draw": 4,
+  "energy": 3,
+  "hp": 38,
+  "maxHp": 38,
+  "playerId": 2,
+  "relics": [
+    "spare_pouch"
+  ],
+  "nickname": "探路者",
+  "roomCharacterId": "silent",
+  "archetype": "Poison, cycling and enemy suppression"
+}

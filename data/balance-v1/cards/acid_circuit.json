@@ -1,0 +1,26 @@
+{
+  "cost": 2,
+  "destination": "Power",
+  "effects": [
+    {
+      "amount": 1,
+      "hitCount": 1,
+      "type": "NoxiousFumes"
+    }
+  ],
+  "id": "acid_circuit",
+  "target": "Self",
+  "type": "Power",
+  "name": "酸蚀回路",
+  "upgrade": {
+    "id": "acid_circuit+",
+    "cost": 2,
+    "effects": [
+      {
+        "amount": 1,
+        "hitCount": 1,
+        "type": "NoxiousFumes"
+      }
+    ]
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "id": "spare_pouch",
+  "name": "备用卡袋",
+  "trigger": "firstRound",
+  "effect": {
+    "type": "Draw",
+    "amount": 1
+  },
+  "logicSource": "GameCore",
+  "upgradeId": "spare_pouch+",
+  "starterFor": "pathfinder",
+  "rewardSources": [
+    "elite",
+    "shop"
+  ]
+}

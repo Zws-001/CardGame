@@ -1,0 +1,26 @@
+{
+  "cost": 1,
+  "destination": "Discard",
+  "effects": [
+    {
+      "amount": 3,
+      "hitCount": 2,
+      "type": "Damage"
+    }
+  ],
+  "id": "crossfire",
+  "target": "AllEnemies",
+  "type": "Attack",
+  "name": "交叉火力",
+  "upgrade": {
+    "id": "crossfire+",
+    "cost": 1,
+    "effects": [
+      {
+        "amount": 5,
+        "hitCount": 2,
+        "type": "Damage"
+      }
+    ]
+  }
+}

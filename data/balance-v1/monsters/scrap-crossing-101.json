@@ -1,0 +1,16 @@
+{
+  "phaseBlock": 0,
+  "phaseAttacks": [],
+  "id": 101,
+  "hp": 22,
+  "name": "拾荒机械",
+  "attacks": [
+    4,
+    6,
+    5
+  ],
+  "phaseThreshold": 0,
+  "definitionId": "scrap-crossing-101",
+  "encounterId": "scrap-crossing",
+  "encounterTier": "Normal"
+}

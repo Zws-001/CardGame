@@ -1,0 +1,36 @@
+{
+  "target": "Self",
+  "id": "counterplate",
+  "name": "反冲护板",
+  "effects": [
+    {
+      "hitCount": 1,
+      "type": "Block",
+      "amount": 4
+    },
+    {
+      "hitCount": 1,
+      "type": "DoubleBlock",
+      "amount": 0
+    }
+  ],
+  "destination": "Discard",
+  "type": "Skill",
+  "cost": 1,
+  "upgrade": {
+    "id": "counterplate+",
+    "cost": 1,
+    "effects": [
+      {
+        "hitCount": 1,
+        "type": "Block",
+        "amount": 6
+      },
+      {
+        "hitCount": 1,
+        "type": "DoubleBlock",
+        "amount": 0
+      }
+    ]
+  }
+}

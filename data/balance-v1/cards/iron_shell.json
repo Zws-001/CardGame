@@ -1,0 +1,26 @@
+{
+  "cost": 1,
+  "destination": "Power",
+  "effects": [
+    {
+      "amount": 2,
+      "hitCount": 1,
+      "type": "Metallicize"
+    }
+  ],
+  "id": "iron_shell",
+  "target": "Self",
+  "type": "Power",
+  "name": "铁壳",
+  "upgrade": {
+    "id": "iron_shell+",
+    "cost": 1,
+    "effects": [
+      {
+        "amount": 2,
+        "hitCount": 1,
+        "type": "Metallicize"
+      }
+    ]
+  }
+}

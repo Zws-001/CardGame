@@ -20,6 +20,12 @@ public:
                 std::shared_ptr<BattleBackend> battle = {});
     ~NetworkHost();
 
+#ifdef CARDGAME_NETWORK_WITH_CORE
+    static std::shared_ptr<NetworkHost> createWithCore(asio::io_context& io,
+        std::string roomId, std::string roomName, std::string hostNickname,
+        LocalMessageHandler onLocalMessage);
+#endif
+
     // Call once, on the network thread or before running io_context.
     Endpoint listen(const Endpoint& endpoint);
     void submitLocal(std::string message);

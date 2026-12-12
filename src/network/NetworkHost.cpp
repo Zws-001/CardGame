@@ -5,6 +5,11 @@
 
 #include "JsonCodec.h"
 
+#ifdef CARDGAME_NETWORK_WITH_CORE
+#include "CoreBattleBackend.h"
+#include "core/GameplayData.h"
+#endif
+
 using namespace std::chrono_literals;
 
 NetworkHost::NetworkHost(asio::io_context& io, RoomSession room,
@@ -13,6 +18,18 @@ NetworkHost::NetworkHost(asio::io_context& io, RoomSession room,
       dispatcher_(room_, battle_.get()), onLocalMessage_(std::move(onLocalMessage)), idleTimer_(io)
 {
 }
+
+#ifdef CARDGAME_NETWORK_WITH_CORE
+std::shared_ptr<NetworkHost> NetworkHost::createWithCore(asio::io_context& io,
+    std::string roomId, std::string roomName, std::string hostNickname,
+    LocalMessageHandler onLocalMessage)
+{
+    RoomSession room(std::move(roomId), std::move(roomName), std::move(hostNickname),
+        gameplayData().version);
+    return std::make_shared<NetworkHost>(io, std::move(room), std::move(onLocalMessage),
+        std::make_shared<CoreBattleBackend>());
+}
+#endif
 
 NetworkHost::~NetworkHost()
 {

@@ -1,0 +1,13 @@
+{
+  "id": "precision_badge+",
+  "name": "精准徽章+",
+  "trigger": "everyThirdAttackInRound",
+  "effect": {
+    "type": "Dexterity",
+    "amount": 2
+  },
+  "logicSource": "GameCore",
+  "everyAttacks": 3,
+  "counterResetsEachRound": true,
+  "upgradeOf": "precision_badge"
+}

@@ -1,0 +1,11 @@
+{
+  "id": "field_kit+",
+  "name": "现场工具箱+",
+  "trigger": "battleStart",
+  "effect": {
+    "type": "Strength",
+    "amount": 2
+  },
+  "logicSource": "GameCore",
+  "upgradeOf": "field_kit"
+}

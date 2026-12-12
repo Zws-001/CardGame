@@ -16,6 +16,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 option(CARDGAME_BUILD_NETWORK "Build the network module and its tests" ON)
 option(CARDGAME_BUILD_CORE "Build the pure C++ game core and its tests" ON)
+option(CARDGAME_BUILD_FRONTEND "Build the Cocos2d-x game frontend" ON)
 
 if(CARDGAME_BUILD_CORE)
     find_package(nlohmann_json CONFIG REQUIRED)
@@ -54,7 +55,14 @@ if(CARDGAME_BUILD_NETWORK)
     if(WIN32)
         target_compile_definitions(CardGameNetwork PUBLIC _WIN32_WINNT=0x0A00)
     endif()
+    if(TARGET GameCore)
+        target_sources(CardGameNetwork PRIVATE src/network/CoreBattleBackend.cpp)
+        target_link_libraries(CardGameNetwork PRIVATE GameCore)
+        target_compile_definitions(CardGameNetwork PUBLIC CARDGAME_NETWORK_WITH_CORE)
+    endif()
 endif()
+
+if(CARDGAME_BUILD_FRONTEND)
 if(NOT DEFINED COCOS2DX_ROOT_PATH OR COCOS2DX_ROOT_PATH STREQUAL "")
     if(DEFINED ENV{COCOS2DX_ROOT})
         set(COCOS2DX_ROOT_PATH "$ENV{COCOS2DX_ROOT}")
@@ -204,6 +212,8 @@ if(LINUX OR WINDOWS)
     cocos_get_resource_path(APP_RES_DIR ${APP_NAME})
     cocos_copy_target_res(${APP_NAME} LINK_TO ${APP_RES_DIR} FOLDERS ${GAME_RES_FOLDER})
 endif()
+
+endif() # CARDGAME_BUILD_FRONTEND
 
 if(TARGET GameCore)
     add_executable(CardGameCoreDemo src/core_demo.cpp)

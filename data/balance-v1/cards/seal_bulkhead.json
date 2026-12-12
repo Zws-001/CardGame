@@ -1,0 +1,26 @@
+{
+  "cost": 2,
+  "destination": "Power",
+  "effects": [
+    {
+      "amount": 1,
+      "hitCount": 1,
+      "type": "Barricade"
+    }
+  ],
+  "id": "seal_bulkhead",
+  "target": "Self",
+  "type": "Power",
+  "name": "封闭舱门",
+  "upgrade": {
+    "id": "seal_bulkhead+",
+    "cost": 2,
+    "effects": [
+      {
+        "amount": 1,
+        "hitCount": 1,
+        "type": "Barricade"
+      }
+    ]
+  }
+}

@@ -39,11 +39,13 @@ public:
         std::function<void()> deckHandler,
         std::function<void()> settingsHandler);
     void refresh(const BattleHudData& data);
+    void setPotionHandler(std::function<void(std::size_t)> handler);
 
 private:
     struct HoverRegion {
         cocos2d::Rect area;
         std::string description;
+        int potionIndex = -1;
     };
 
     void rebuildRelics(const std::vector<std::string>& relicIds);
@@ -71,6 +73,7 @@ private:
     std::vector<std::string> renderedPotionIds_;
     int renderedPotionCapacity_ = 0;
     std::vector<HoverRegion> hoverRegions_;
+    std::function<void(std::size_t)> potionHandler_;
 };
 
 }  // namespace frontend::ui

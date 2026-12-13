@@ -303,17 +303,6 @@ if(BUILD_TESTING)
         cardgame_require_cxx17(ShopPotionTest)
         add_test(NAME ShopPotionTest COMMAND ShopPotionTest)
 
-        add_executable(
-            CooperativeChapterOfflineTest
-            tests/CooperativeChapterOfflineTest.cpp)
-        target_link_libraries(
-            CooperativeChapterOfflineTest
-            PRIVATE CardGameBattleBackend)
-        cardgame_require_cxx17(CooperativeChapterOfflineTest)
-        add_test(
-            NAME CooperativeChapterOfflineTest
-            COMMAND CooperativeChapterOfflineTest)
-
         add_executable(CardGameCombatTests tests/CombatTests.cpp)
         target_link_libraries(CardGameCombatTests PRIVATE GameCore)
         cardgame_require_cxx17(CardGameCombatTests)
@@ -381,6 +370,11 @@ if(BUILD_TESTING)
         cardgame_require_cxx17(NetworkFlowTest)
 
         if(TARGET CardGameBattleBackend)
+            add_executable(CooperativeChapterOfflineTest tests/CooperativeChapterOfflineTest.cpp)
+            target_link_libraries(CooperativeChapterOfflineTest PRIVATE CardGameBattleBackend)
+            cardgame_require_cxx17(CooperativeChapterOfflineTest)
+            add_test(NAME CooperativeChapterOfflineTest COMMAND CooperativeChapterOfflineTest)
+
             add_executable(CoreNetworkFlowTest tests/network/CoreNetworkFlowTest.cpp)
             target_link_libraries(CoreNetworkFlowTest PRIVATE CardGameBattleBackend)
             cardgame_require_cxx17(CoreNetworkFlowTest)

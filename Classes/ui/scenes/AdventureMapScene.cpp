@@ -609,7 +609,7 @@ bool AdventureMapScene::buildCoreMapScrollable() {
     hudData.roomName = "冒险地图";
     hudData.relicIds = adventure.relicIds;
     hudData.potionIds = adventure.potionIds;
-    hudData.potionCapacity = 3;
+    hudData.potionCapacity = adventure.potionCapacity;
     auto* hud = ui::BattleHud::create(
         hudData,
         [] {},
@@ -1315,27 +1315,40 @@ void AdventureMapScene::showCoreShop() {
             }
         } else if (item.type == "RELIC") {
             name += "（遗物）";
+        } else if (item.type == "POTION") {
+            const auto& potions = gameplayData().potions;
+            const auto potion = potions.find(item.id);
+            if (potion != potions.end()) name = potion->second.name;
+            name += "（药水）";
         }
         const Vec2 position(
-            center.x,
+            center.x + (index % 2 == 0 ? -215.0f : 215.0f),
             center.y + 120.0f -
-                static_cast<float>(index) * 92.0f);
+                static_cast<float>(index / 2) * 53.0f);
         auto button = ui::makeMenuButton(
             name + " · " + std::to_string(item.price) + " 金币",
             position,
-            [gold, status, index] {
+            [gold, status, menu, index] {
                 auto& active =
                     ui::runtime::AdventureRuntime::instance();
-                if (!active.controller().buyShopItem(index)) {
+                const auto result = active.controller().tryBuyShopItem(index);
+                if (result == "POTION_SLOTS_FULL") {
+                    status->setString("药水栏已满。");
+                    return;
+                }
+                if (result != "OK") {
                     status->setString("金币不足、商品已售出或请求无效。");
                     return;
                 }
+                auto* item = static_cast<MenuItem*>(menu->getChildByTag(static_cast<int>(index + 1)));
+                item->setEnabled(false);
                 gold->setString(
                     "金币 " +
                     std::to_string(active.adventure().gold));
                 status->setString("购买成功，奖励已写入 Core 状态。");
             },
             19.0f);
+        button->setTag(static_cast<int>(index + 1));
         if (item.sold) {
             button->setEnabled(false);
         }

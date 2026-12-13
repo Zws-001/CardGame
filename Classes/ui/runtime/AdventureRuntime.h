@@ -41,6 +41,7 @@ public:
         const CardInstanceId& cardInstanceId,
         std::vector<EntityId> targetIds);
     std::string endTurn();
+    std::string usePotion(std::size_t index);
     void stopBattle();
 
     bool chooseCardReward(const CardDefinitionId& cardId);

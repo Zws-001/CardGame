@@ -136,6 +136,7 @@ private:
     bool networkMode_ = false;
     std::shared_ptr<RemoteBattleGateway> networkGateway_;
     bool coreEndTurnPending_ = false;
+    bool corePotionPending_ = false;
     bool coreFinishPending_ = false;
     bool coreSummaryHandled_ = false;
     bool suppressCoreSnapshotFeedback_ = false;

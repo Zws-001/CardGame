@@ -871,7 +871,7 @@ bool BattleScene::initWithOptions(
         auto& runtime = ui::runtime::AdventureRuntime::instance();
         const auto adventure = runtime.adventure();
         hudData.gold = adventure.gold;
-        hudData.potionIds = adventure.potionIds;
+        hudData.potionIds = coreSnapshot_.selfPotions;
         hudData.potionCapacity = adventure.potionCapacity;
         deckCount =
             static_cast<int>(adventure.masterDeck.size());
@@ -948,6 +948,31 @@ bool BattleScene::initWithOptions(
             showPileOverlay("牌组 · 当前牌组", deckCount);
         },
         [] {});
+    if (coreMode_ || networkMode_) {
+        hud_->setPotionHandler([this](std::size_t index) {
+            const auto state = stateMachine_.state();
+            if (corePotionPending_ || coreEndTurnPending_ || coreFeedbackPlaying_ ||
+                coreFinishPending_ || state != ui::BattleUiState::Idle ||
+                coreSnapshot_.phase != BattlePhase::Player) return;
+            std::string request;
+            if (networkMode_) {
+                if (!networkGateway_) return;
+                const auto& network = ui::runtime::CoopNetworkRuntime::instance();
+                request = networkGateway_->usePotion({
+                    coreSnapshot_.selfPlayerId, coreSnapshot_.round, index,
+                    network.latestBattle().value("revision", Revision{0}), false,
+                });
+            } else {
+                request = ui::runtime::AdventureRuntime::instance().usePotion(index);
+            }
+            if (request.empty()) {
+                toast_->show("无法提交用药请求");
+                return;
+            }
+            corePotionPending_ = true;
+            updateHint("等待药水结算。");
+        });
+    }
     addChild(hud_, 100);
 
     const std::string pileCharacter = silent ? "silent" : "ironclad";
@@ -1132,7 +1157,7 @@ void BattleScene::update(float) {
             }
             coreSummaryHandled_ = true;
             if (phase == "REWARD" ||
-                phase == "RELIC_REWARD") {
+                phase == "RELIC_REWARD" || phase == "POTION_REWARD") {
                 ui::SceneNavigator::replace(
                     RewardScene::createScene(
                         true, localPlayerIsHost_));
@@ -1184,6 +1209,7 @@ void BattleScene::attachNetworkHandlers() {
                 return;
             }
             coreEndTurnPending_ = false;
+            corePotionPending_ = false;
             stateMachine_.commandRejected();
             if (hand_) {
                 hand_->clearSelection();
@@ -1228,6 +1254,7 @@ void BattleScene::attachCoreHandlers() {
                 return;
             }
             coreEndTurnPending_ = false;
+            corePotionPending_ = false;
             stateMachine_.commandRejected();
             hand_->clearSelection();
             rebuildCoreHand();
@@ -1255,6 +1282,7 @@ void BattleScene::detachCoreHandlers() {
 void BattleScene::applyCoreSnapshot(const BattleSnapshot& snapshot) {
     coreSnapshot_ = snapshot;
     coreEndTurnPending_ = false;
+    corePotionPending_ = false;
     round_ = snapshot.round;
     stateMachine_.commandRejected();
 
@@ -1733,7 +1761,7 @@ void BattleScene::navigateAfterCoreBattle() {
 }
 
 void BattleScene::selectCard(const std::string& cardInstanceId) {
-    if (!stateMachine_.canAcceptInput()) {
+    if (corePotionPending_ || !stateMachine_.canAcceptInput()) {
         return;
     }
     if (coreMode_ || networkMode_) {
@@ -1823,7 +1851,7 @@ void BattleScene::selectCard(const std::string& cardInstanceId) {
 void BattleScene::onCardDragged(
     const std::string& cardInstanceId,
     const Vec2& worldPosition) {
-    if (coreFeedbackPlaying_ ||
+    if (corePotionPending_ || coreFeedbackPlaying_ ||
         !stateMachine_.canAcceptInput()) {
         return;
     }
@@ -2440,7 +2468,7 @@ void BattleScene::refreshResourceUI() {
             roomAsset,
             roomName,
             relicIds,
-            runtime.adventure().potionIds,
+            snapshot.selfPotions,
             runtime.adventure().potionCapacity,
         });
         return;
@@ -2812,6 +2840,7 @@ void BattleScene::closePileOverlay() {
 }
 
 void BattleScene::endTurn() {
+    if (corePotionPending_) return;
     stateMachine_.reset();
     hand_->clearSelection();
     for (auto& enemy : enemies_) {

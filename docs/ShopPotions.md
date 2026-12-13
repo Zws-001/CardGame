@@ -43,10 +43,10 @@ AdventureReplay::submit 是需要保存整局历史时的输入入口。保留�
 当前容量 3。行动阶段可使用本人药水，零能量，不限次数，不能传目标。治疗 15，护盾 12，力量和敏捷各加 2，能量加 2，抽牌 3，净化清除中毒、易伤和虚弱，再生持续本人 3 次回合结束、每次恢复 4。再生在结束回合的格挡效果之后、弃牌之前结算。重复使用再生分别计时。未使用的药水在战斗结算时带回冒险。战斗结束、本人死亡、已结束回合和旧版本均拒绝。
 
 - 前端统一调用 IBattleGateway::usePotion，LocalBattleGateway 和 RemoteBattleGateway 均已实现。单机也可以直接调用 BattleEngine::usePotion。PotionCommand 依次传玩家、回合、药水索引、战斗版本和 discard。discard 为真仅丢弃。快照 selfPotions 只包含接收者自己的药水。
-- 双人 Core 已提供 NetworkBattleBackend::applyPotion(actor, battleId, round, expectedRevision, index, discard)，并支持历史录制。actor 必须取自已认证连接。现有 Network 的 BattleAction 只有 PlayCard 和 EndTurn，远程适配器已提交下表所列请求，实际 TCP 使用或丢弃药水仍需 Network 注册消息和房主分发。沿用请求去重和 BATTLE_UPDATE，禁止用章节版本替代战斗版本。接收端 RemoteBattleGateway 已读取 potionIds 和药水事件。
-- 商店和战后奖励复用既有章节消息。前端演示工程仍未接入这些接口。此版没有新增图像文件。
+- 双人战斗界面调用 RemoteBattleGateway::usePotion。房主通过 NetworkBattleBackend::applyPotion(actor, battleId, round, expectedRevision, index, discard) 执行规则并录制历史，actor 取自已加入房间的连接。接收端从 BATTLE_UPDATE 读取自己的药水和可见事件。
+- 双人商店和战后奖励复用既有章节消息。单机与双人战斗界面的药水栏都在收到战斗快照后刷新。
 
-## Network 对接清单
+## Network 请求
 
 | 战斗请求类型 | payload 字段 | 房主调用 applyPotion 的 discard |
 |---|---|---|
@@ -55,10 +55,7 @@ AdventureReplay::submit 是需要保存整局历史时的输入入口。保留�
 
 三个字段都必须为整数，round 从 1 开始，index 从 0 开始，expectedRevision 使用战斗版本。禁止由请求指定玩家或目标。战斗外丢弃仍走 CHAPTER_ACTION_REQ 的 DISCARD_POTION。
 
-1. NetworkClient::usesBattle 和 NetworkHost 本机发送入口需为这两类请求设置当前 battleId。
-2. HostCommandDispatcher 需识别两种战斗请求，验证 battleId 和会话身份，在进入 END_TURN_REQ 分支前单独处理。通过 BattleBackend 增加等价分发入口，转交 NetworkBattleBackend::applyPotion。不要把用药解释成结束回合。
-3. 复用 requestId 去重、COMMAND_RES 和 BATTLE_UPDATE。成功时向各自接收者发布独立快照，失败时不重复消耗。客户端从 snapshot.potionIds 读取自己的背包。
-4. CooperativeChapterOfflineTest 用模拟传输测试两种请求和重复回执。它未覆盖真实 TCP 分发。
+NetworkClient 和 NetworkHost 为两类请求附上当前 battleId。HostCommandDispatcher 校验战斗、连接身份和战斗版本后将请求交给 NetworkBattleBackend::applyPotion。成功时房主向双方分别发布 BATTLE_UPDATE，客户端从 snapshot.potionIds 读取自己的背包。CooperativeChapterOfflineTest 覆盖远程网关的模拟传输与重复回执，CoreNetworkFlowTest 覆盖本机 TCP 用药和旧版本请求拒绝。
 
 ## Data 与构建
 

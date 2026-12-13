@@ -23,7 +23,8 @@ std::uint64_t readCounter(const Json& value)
 
 bool usesBattle(const std::string& type)
 {
-    return type == "PLAY_CARD_REQ" || type == "END_TURN_REQ" || type == "SYNC_REQ";
+    return type == "PLAY_CARD_REQ" || type == "END_TURN_REQ" || type == "SYNC_REQ" ||
+        type == "USE_POTION_REQ" || type == "DISCARD_POTION_REQ";
 }
 }
 

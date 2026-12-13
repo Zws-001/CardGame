@@ -112,9 +112,7 @@ BattleEvent event(const Json& j, PlayerId viewer) {
 }
 
 RemoteBattleGateway::RemoteBattleGateway(NetworkBattleGateway::Submit submit)
-    : submit_(std::move(submit)), transport_(std::ref(submit_)) {
-    if (!submit_) throw std::invalid_argument("Missing battle request sender");
-}
+    : transport_(std::move(submit)) {}
 
 std::string RemoteBattleGateway::playCard(const PlayCardCommand& command) {
     if (command.round < 1) throw std::invalid_argument("Invalid turn number");
@@ -132,9 +130,7 @@ std::string RemoteBattleGateway::endTurn(const EndTurnCommand& command) {
 }
 
 std::string RemoteBattleGateway::usePotion(const PotionCommand& command) {
-    if (command.round < 1) throw std::invalid_argument("Invalid turn number");
-    const auto id = submit_(command.discard ? "DISCARD_POTION_REQ" : "USE_POTION_REQ",
-        {{"round", command.round}, {"index", command.index}, {"expectedRevision", command.expectedRevision}});
+    const auto id = transport_.usePotion(command.round, command.index, command.expectedRevision, command.discard);
     pending_.insert(id);
     return id;
 }

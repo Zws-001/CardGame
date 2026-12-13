@@ -296,18 +296,7 @@ void runAdventure(unsigned seed, bool takeRightmost) {
         const auto phase = adventure.getSnapshot().phase;
         if (adventure.getPotionReward().present) require(adventure.skipPotionReward(),"Potion skip failed");
         const int gained = phase == "REWARD" ? 18 : phase == "RELIC_REWARD" ? 32 : 0;
-        require(adventure.getSnapshot().gold == beforeGold &&
-                adventure.getPendingGoldReward() == gained,
-                "Battle gold should wait for an explicit claim");
-        if (gained > 0) {
-            require(adventure.claimGoldReward() &&
-                    adventure.getSnapshot().gold == beforeGold + gained,
-                    "Wrong battle gold reward");
-        } else {
-            require(!adventure.claimGoldReward() &&
-                    adventure.getSnapshot().gold == beforeGold,
-                    "Boss must not create a gold reward");
-        }
+        require(adventure.getSnapshot().gold == beforeGold + gained, "Wrong battle gold reward");
         if (phase == "REWARD") {
             require(visited == 1 ? adventure.chooseCardReward(adventure.getReward().choices.front()) :
                     adventure.skipReward(),

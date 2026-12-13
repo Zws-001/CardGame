@@ -19,6 +19,7 @@ public:
         bool multiplayer = true,
         bool localPlayerIsHost = true);
     bool initWithOptions(bool multiplayer, bool localPlayerIsHost);
+    void update(float delta) override;
 
 private:
     enum class RestAction {
@@ -36,6 +37,11 @@ private:
     void refreshUI(bool animateHealth = false);
     bool buildCoreRest();
     bool buildOriginalRestCore();
+    bool buildOriginalRestCoop();
+    bool buildNetworkRest();
+    void syncNetworkRest();
+    void openHudMap();
+    void showHudDeck();
 
     bool multiplayer_ = true;
     bool localPlayerIsHost_ = true;
@@ -53,6 +59,9 @@ private:
     cocos2d::Label* hint_ = nullptr;
     ui::CardGridPanel* forgePanel_ = nullptr;
     int forgePlayerIndex_ = -1;
+    bool networkMode_ = false;
+    bool networkActionPending_ = false;
+    cocos2d::Label* networkHint_ = nullptr;
 };
 
 }  // namespace frontend

@@ -44,7 +44,6 @@ bool AdventureReplay::submit(Action action) {
 bool AdventureReplay::apply(AdventureController& adventure, std::optional<BattleEngine>& battle,
                             const Action& action, std::vector<BattleEvent>& events) {
     switch (action.kind) {
-    case Kind::ClaimGold: return adventure.claimGoldReward();
     case Kind::ClaimPotion: return adventure.claimPotionReward()=="OK";
     case Kind::SkipPotion: return adventure.skipPotionReward();
     case Kind::DiscardPotion:
@@ -100,8 +99,7 @@ std::uint64_t AdventureReplay::checkpoint(const AdventureController& adventure,
     state.imbue(std::locale::classic());
     const auto view = adventure.getSnapshot();
     state << std::quoted(view.characterId) << ' ' << std::quoted(view.phase) << ' '
-          << view.currentNodeId << ' ' << view.hp << ' ' << view.maxHp << ' ' << view.gold
-          << ' ' << adventure.getPendingGoldReward();
+          << view.currentNodeId << ' ' << view.hp << ' ' << view.maxHp << ' ' << view.gold;
     state << " potion " << std::quoted(view.potionReward) << ' ' << view.potionCapacity;
     for (int id : view.availableNodeIds) state << ' ' << id;
     for (const auto& list : {view.masterDeck, view.relicIds, view.potionIds, adventure.getReward().choices,
@@ -167,7 +165,7 @@ AdventureReplay AdventureReplay::loadAndVerify(const std::filesystem::path& file
         std::size_t size;
         std::uint64_t expected;
         if (!(in >> kind >> action.index >> std::quoted(action.id) >> size) ||
-            kind < 0 || kind > static_cast<int>(Kind::ClaimGold) || size > 1) throw failure();
+            kind < 0 || kind > static_cast<int>(Kind::DiscardPotion) || size > 1) throw failure();
         action.kind = static_cast<Kind>(kind);
         action.targets.resize(size);
         for (auto& target : action.targets) if (!(in >> target)) throw failure();

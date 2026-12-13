@@ -61,15 +61,12 @@ public:
     explicit AdventureController(std::uint32_t seed) : fixedSeed_(seed), seed_(seed) {}
     std::uint32_t seed() const { return seed_; }
     bool startAdventure(const std::string& characterId);
-    const AdventureSnapshot& getSnapshot() const { return state_; }
-    const MapDTO& getMap() const { return map_; }
+    AdventureSnapshot getSnapshot() const { return state_; }
+    MapDTO getMap() const { return map_; }
     bool selectMapNode(int nodeId);
-    bool debugJumpToNode(int nodeId);
     BattleConfig createBattleConfig() const;
     bool completeBattle(const BattleSummary& summary);
     RewardDTO getReward() const;
-    int getPendingGoldReward() const { return pendingGold_; }
-    bool claimGoldReward();
     bool chooseCardReward(const CardDefinitionId& cardId);
     bool skipReward();
     bool rest();
@@ -106,5 +103,4 @@ private:
     MapDTO map_;
     std::vector<std::string> offeredRelics_;
     std::vector<ShopItem> shop_;
-    int pendingGold_ = 0;
 };

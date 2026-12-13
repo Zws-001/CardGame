@@ -68,7 +68,6 @@ bool AdventureController::startAdventure(const std::string& characterId) {
     ++run_;
     offeredRelics_.clear();
     shop_.clear();
-    pendingGold_ = 0;
     return true;
 }
 
@@ -274,28 +273,6 @@ bool AdventureController::selectMapNode(int id) {
     return true;
 }
 
-bool AdventureController::debugJumpToNode(int id) {
-    const auto node = std::find_if(
-        map_.nodes.begin(),
-        map_.nodes.end(),
-        [id](const MapNode& item) { return item.id == id; });
-    if (node == map_.nodes.end()) {
-        return false;
-    }
-    std::string nextPhase =
-        cardgame::detail::roomFor(node->type).entryPhase();
-    if (nextPhase == "SHOP" && !cooperative_) {
-        shop_ = ShopSystem::generate(seed_, id, state_);
-    }
-    state_.currentNodeId = id;
-    state_.availableNodeIds.clear();
-    state_.phase = std::move(nextPhase);
-    pendingGold_ = 0;
-    state_.potionReward.clear();
-    offeredRelics_.clear();
-    return true;
-}
-
 std::string AdventureController::battleId() const {
     return "adventure-" + std::to_string(run_) + "-" + std::to_string(state_.currentNodeId);
 }
@@ -367,7 +344,7 @@ bool AdventureController::completeBattle(const BattleSummary& summary) {
                 state_.potionReward=std::next(data.potions.begin(),rng()%data.potions.size())->first; // One roll per victory.
         }
         state_.phase = reward.nextPhase;
-        pendingGold_ = reward.gold;
+        state_.gold += reward.gold;
         break;
     }
     case BattlePhase::Defeat:
@@ -398,18 +375,6 @@ RewardDTO AdventureController::getReward() const {
     std::mt19937 random(domain);
     sampleChoices(reward.choices, 3, random);
     return reward;
-}
-
-bool AdventureController::claimGoldReward() {
-    if ((state_.phase != "REWARD" &&
-         state_.phase != "RELIC_REWARD" &&
-         state_.phase != "POTION_REWARD") ||
-        pendingGold_ <= 0) {
-        return false;
-    }
-    state_.gold += pendingGold_;
-    pendingGold_ = 0;
-    return true;
 }
 
 bool AdventureController::chooseCardReward(const CardDefinitionId& id) {
@@ -544,7 +509,6 @@ void AdventureController::advance() {
     }
     state_.availableNodeIds = currentNode().next;
     state_.phase = "MAP";
-    pendingGold_ = 0;
 }
 
 bool AdventureController::isFinished() const {

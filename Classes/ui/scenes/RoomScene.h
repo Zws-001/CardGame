@@ -11,18 +11,19 @@ class RoomScene : public cocos2d::Scene {
 public:
     static cocos2d::Scene* createScene(bool host);
     bool initWithHost(bool host);
+    void update(float delta) override;
 
 private:
     void toggleReady();
     void startBattle();
     void leaveRoom();
+    void selectCharacter(const std::string& characterId);
     void refreshStatus();
     bool allMembersReady() const;
 
     bool host_ = true;
-    bool ready_ = false;
-    std::size_t localMemberIndex_ = 0;
-    std::vector<cocos2d::Label*> memberStatusLabels_;
+    bool enteredChapter_ = false;
+    cocos2d::Node* memberLayer_ = nullptr;
     cocos2d::MenuItemLabel* readyButton_ = nullptr;
     cocos2d::MenuItemLabel* startButton_ = nullptr;
     cocos2d::Label* roomHint_ = nullptr;

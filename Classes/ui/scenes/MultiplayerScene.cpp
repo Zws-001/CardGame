@@ -3,10 +3,11 @@
 #include "ui/SceneNavigator.h"
 #include "ui/UiFactory.h"
 #include "ui/UiTheme.h"
-#include "ui/demo/CoopRunSession.h"
-#include "ui/demo/MultiplayerMapSession.h"
+#include "ui/runtime/CoopNetworkRuntime.h"
 #include "ui/scenes/MainMenuScene.h"
 #include "ui/scenes/RoomScene.h"
+
+#include <cstdlib>
 
 USING_NS_CC;
 
@@ -26,8 +27,6 @@ bool MultiplayerScene::init() {
         origin.x + visible.width * 0.5f,
         origin.y + visible.height * 0.5f);
     Director::getInstance()->setClearColor(ui::toColor4F(ui::background()));
-    ui::demo::CoopRunSession::instance().reset();
-    ui::demo::MultiplayerMapSession::instance().reset();
 
     ui::addLabel(
         this, "联机合作", 48.0f, Vec2(center.x, center.y + 180.0f));
@@ -38,33 +37,96 @@ bool MultiplayerScene::init() {
         Vec2(center.x, center.y + 130.0f),
         ui::inkMuted());
 
+    ui::addLabel(
+        this,
+        "房主 IP 地址",
+        18.0f,
+        Vec2(center.x, center.y - 28.0f),
+        ui::inkMuted());
+    addressField_ = cocos2d::ui::TextField::create(
+        "127.0.0.1:7777",
+        ui::fontPath(),
+        22.0f);
+    addressField_->setMaxLengthEnabled(true);
+    addressField_->setMaxLength(64);
+    addressField_->setTextHorizontalAlignment(
+        cocos2d::TextHAlignment::CENTER);
+    addressField_->setContentSize(Size(360.0f, 44.0f));
+    addressField_->setPosition(
+        Vec2(center.x, center.y - 72.0f));
+    addChild(addressField_, 3);
+
     auto menu = Menu::create(
         ui::makeMenuButton(
             "创建房间",
-            Vec2(center.x, center.y + 30.0f),
+            Vec2(center.x, center.y + 55.0f),
             [this] { openRoom(true); },
             27.0f),
         ui::makeMenuButton(
             "加入房间",
-            Vec2(center.x, center.y - 55.0f),
+            Vec2(center.x, center.y - 130.0f),
             [this] { openRoom(false); },
             27.0f),
         ui::makeMenuButton(
             "返回主菜单",
-            Vec2(center.x, center.y - 145.0f),
+            Vec2(center.x, center.y - 205.0f),
             [this] { returnToMenu(); },
             21.0f),
         nullptr);
     menu->setPosition(Vec2::ZERO);
     addChild(menu, 3);
+    hint_ = ui::makeLabel(
+        "",
+        17.0f,
+        ui::inkMuted(),
+        Size(640.0f, 44.0f));
+    hint_->setHorizontalAlignment(cocos2d::TextHAlignment::CENTER);
+    hint_->setPosition(Vec2(center.x, center.y - 265.0f));
+    addChild(hint_, 3);
     return true;
 }
 
 void MultiplayerScene::openRoom(bool host) {
-    ui::SceneNavigator::replace(RoomScene::createScene(host));
+    auto& runtime =
+        ui::runtime::CoopNetworkRuntime::instance();
+    if (host) {
+        runtime.startHost("房主", 7777);
+        ui::SceneNavigator::replace(
+            RoomScene::createScene(true));
+        return;
+    }
+
+    std::string text =
+        addressField_ ? addressField_->getString() : "";
+    if (text.empty()) {
+        text = "127.0.0.1:7777";
+    }
+    std::string address = text;
+    std::uint16_t port = 7777;
+    const auto colon = text.rfind(':');
+    if (colon != std::string::npos) {
+        address = text.substr(0, colon);
+        try {
+            port = static_cast<std::uint16_t>(
+                std::stoul(text.substr(colon + 1)));
+        } catch (...) {
+            if (hint_) {
+                hint_->setString("端口格式不正确。");
+            }
+            return;
+        }
+    }
+    if (!runtime.joinHost(address, port, "队友")) {
+        if (hint_) {
+            hint_->setString(runtime.localError());
+        }
+        return;
+    }
+    ui::SceneNavigator::replace(RoomScene::createScene(false));
 }
 
 void MultiplayerScene::returnToMenu() {
+    ui::runtime::CoopNetworkRuntime::instance().leave();
     ui::SceneNavigator::replace(MainMenuScene::createScene());
 }
 

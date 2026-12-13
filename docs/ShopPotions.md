@@ -8,8 +8,6 @@
 
 AdventureReplay::submit 是需要保存整局历史时的输入入口。保留原动作序号，新增 ClaimPotion、SkipPotion、UsePotion、DiscardPotion，序号依次为 13 至 16。药水槽从 0 开始，使用或丢弃后后续药水前移，应刷新背包。商品槽位则始终不移动。
 
-单机可通过 ClaimGold 记录领取金币。双人战斗胜利时房主直接把奖励金币发给双方。
-
 ## 双人商店
 
 房主在 CooperativeAdventure 内生成唯一库存，双方各有独立的钱包和背包。通过 NetworkBattleGateway::chapterAction(action, expectedRevision, id, index) 提交。商店操作的 id 填入 shopView.shopId，index 为商品槽号。旧 BUY_ITEM 等同选择商品。不要把命令确认当成购买完成。
@@ -44,8 +42,9 @@ AdventureReplay::submit 是需要保存整局历史时的输入入口。保留�
 
 当前容量 3。行动阶段可使用本人药水，零能量，不限次数，不能传目标。治疗 15，护盾 12，力量和敏捷各加 2，能量加 2，抽牌 3，净化清除中毒、易伤和虚弱，再生持续本人 3 次回合结束、每次恢复 4。再生在结束回合的格挡效果之后、弃牌之前结算。重复使用再生分别计时。未使用的药水在战斗结算时带回冒险。战斗结束、本人死亡、已结束回合和旧版本均拒绝。
 
-- 单机战斗界面的药水栏通过 AdventureRuntime 调用 LocalBattleGateway::usePotion。远程界面可调用 RemoteBattleGateway::usePotion。PotionCommand 依次传玩家、回合、药水索引、战斗版本和 discard。discard 为真时执行丢弃。快照 selfPotions 包含接收者自己的药水。
-- 商店和战后奖励复用章节消息。Cocos 双人演示界面仍使用演示状态。单机商店和奖励界面读取 Core 药水数据，战斗栏对缺少图片的药水显示文字。
+- 前端统一调用 IBattleGateway::usePotion，LocalBattleGateway 和 RemoteBattleGateway 均已实现。单机也可以直接调用 BattleEngine::usePotion。PotionCommand 依次传玩家、回合、药水索引、战斗版本和 discard。discard 为真仅丢弃。快照 selfPotions 只包含接收者自己的药水。
+- 双人战斗界面调用 RemoteBattleGateway::usePotion。房主通过 NetworkBattleBackend::applyPotion(actor, battleId, round, expectedRevision, index, discard) 执行规则并录制历史，actor 取自已加入房间的连接。接收端从 BATTLE_UPDATE 读取自己的药水和可见事件。
+- 双人商店和战后奖励复用既有章节消息。单机与双人战斗界面的药水栏都在收到战斗快照后刷新。
 
 ## Network 请求
 
@@ -56,7 +55,7 @@ AdventureReplay::submit 是需要保存整局历史时的输入入口。保留�
 
 三个字段都必须为整数，round 从 1 开始，index 从 0 开始，expectedRevision 使用战斗版本。禁止由请求指定玩家或目标。战斗外丢弃仍走 CHAPTER_ACTION_REQ 的 DISCARD_POTION。
 
-NetworkHost 和 NetworkClient 为两类请求附上当前 battleId。HostCommandDispatcher 从连接身份确定玩家，校验战斗和版本后调用 NetworkBattleBackend::applyPotion。接口复用 requestId 去重和 COMMAND_RES。成功时为双方分别发布 BATTLE_UPDATE，客户端从 snapshot.potionIds 读取自己的背包。CoreNetworkFlowTest 通过本机 TCP 测试请求分发、药水消耗和旧版本拒绝。
+NetworkClient 和 NetworkHost 为两类请求附上当前 battleId。HostCommandDispatcher 校验战斗、连接身份和战斗版本后将请求交给 NetworkBattleBackend::applyPotion。成功时房主向双方分别发布 BATTLE_UPDATE，客户端从 snapshot.potionIds 读取自己的背包。CooperativeChapterOfflineTest 覆盖远程网关的模拟传输与重复回执，CoreNetworkFlowTest 覆盖本机 TCP 用药和旧版本请求拒绝。
 
 ## Data 与构建
 

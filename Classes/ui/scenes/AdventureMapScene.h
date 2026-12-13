@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -14,6 +15,7 @@ public:
         bool localPlayerIsHost = true,
         bool returnToBattle = false);
     bool init() override;
+    void update(float delta) override;
     bool initWithOptions(bool multiplayer, bool localPlayerIsHost);
 
 private:
@@ -23,11 +25,14 @@ private:
     bool buildMultiplayerMap();
     void openBattle(bool boss);
     void selectMultiplayerNode(const std::string& nodeId);
+    void chooseNetworkNode(int nodeId);
+    void syncNetworkChapter();
     void chooseMapNode(const std::string& nodeId);
     void chooseCoreNode(int nodeId);
     void enterCoreNode(int nodeId);
     void showCoreShop();
     void showCoreDeck();
+    void showNetworkDeck();
     void setCoreMapScroll(float offset);
     void updateCoreMapScroll();
     void simulateTeammateSelection();
@@ -39,10 +44,19 @@ private:
     bool multiplayer_ = false;
     bool localPlayerIsHost_ = true;
     bool returnToBattle_ = false;
+    bool chapterNavigationLocked_ = false;
+    std::string networkPhase_;
+    std::uint64_t networkRevision_ = 0;
+    float networkRequestElapsed_ = 0.0f;
+    bool networkSnapshotRequested_ = false;
+    float networkBattleWaitElapsed_ = 0.0f;
+    bool networkBattleSnapshotRequested_ = false;
     cocos2d::Label* hint_ = nullptr;
     cocos2d::Label* consensusLabel_ = nullptr;
     cocos2d::Node* routeMarkerLayer_ = nullptr;
     cocos2d::Node* coreMapCanvas_ = nullptr;
+    cocos2d::Node* menuBackButton_ = nullptr;
+    bool deckPanelOpen_ = false;
     float coreMapScroll_ = 0.0f;
     float coreMapScrollMax_ = 0.0f;
     float coreMapViewportHeight_ = 0.0f;

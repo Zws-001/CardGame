@@ -214,7 +214,6 @@ bool CooperativeAdventure::completeBattle(const BattleSummary& summary) {
         if (summary.result == BattlePhase::Victory && !individual.players.front().finalHp)
             individual.players.front().finalHp = 1;
         if (!next[i].completeBattle(individual)) return false;
-        next[i].claimGoldReward();
     }
     players_ = std::move(next);
     ++revision_;

@@ -95,13 +95,18 @@ Node* makeRibbonBackButton(
     auto listener = EventListenerTouchOneByOne::create();
     listener->setSwallowTouches(true);
     listener->onTouchBegan = [button](Touch* touch, Event*) {
+        if (!button->isVisible() || !button->getParent()) {
+            return false;
+        }
         return Rect(-95.0f, -40.0f, 190.0f, 80.0f)
             .containsPoint(
                 button->convertToNodeSpace(touch->getLocation()));
     };
     listener->onTouchEnded =
         [button, onClick](Touch* touch, Event*) {
-            if (Rect(-95.0f, -40.0f, 190.0f, 80.0f)
+            if (button->isVisible() &&
+                button->getParent() &&
+                Rect(-95.0f, -40.0f, 190.0f, 80.0f)
                     .containsPoint(
                         button->convertToNodeSpace(
                             touch->getLocation())) &&
@@ -112,6 +117,105 @@ Node* makeRibbonBackButton(
     Director::getInstance()
         ->getEventDispatcher()
         ->addEventListenerWithSceneGraphPriority(listener, button);
+    return button;
+}
+
+Node* makeRibbonProceedButton(
+    const Vec2& position,
+    const std::function<void()>& onClick) {
+    auto button = Node::create();
+    button->setPosition(position);
+    button->setContentSize(Size(222.0f, 104.0f));
+
+    auto image = AssetLibrary::createSprite(
+        AssetLibrary::uiArtwork("proceed_button"),
+        Size(222.0f, 104.0f));
+    if (image) {
+        button->addChild(image, 0);
+    }
+    auto label = makeLabel(
+        "前进",
+        22.0f,
+        Color4B(247, 237, 211, 255));
+    label->enableOutline(Color4B(58, 12, 8, 230), 2.0f);
+    label->setPosition(Vec2(-22.0f, 0.0f));
+    button->addChild(label, 1);
+
+    auto mouse = EventListenerMouse::create();
+    mouse->onMouseDown =
+        [button, onClick](Event* event) {
+            auto* mouseEvent = dynamic_cast<EventMouse*>(event);
+            if (!button->isVisible() || !button->getParent() ||
+                !mouseEvent) {
+                return;
+            }
+            if (Rect(-111.0f, -52.0f, 222.0f, 104.0f)
+                    .containsPoint(
+                        button->convertToNodeSpace(
+                            mouseEvent->getLocationInView())) &&
+                onClick) {
+                onClick();
+            }
+        };
+    Director::getInstance()
+        ->getEventDispatcher()
+        ->addEventListenerWithSceneGraphPriority(mouse, button);
+
+    auto touch = EventListenerTouchOneByOne::create();
+    touch->setSwallowTouches(true);
+    touch->onTouchBegan = [button](Touch* current, Event*) {
+        if (!button->isVisible() || !button->getParent()) {
+            return false;
+        }
+        return Rect(-111.0f, -52.0f, 222.0f, 104.0f)
+            .containsPoint(
+                button->convertToNodeSpace(current->getLocation()));
+    };
+    touch->onTouchEnded =
+        [button, onClick](Touch* current, Event*) {
+            if (button->isVisible() && button->getParent() &&
+                Rect(-111.0f, -52.0f, 222.0f, 104.0f)
+                    .containsPoint(
+                        button->convertToNodeSpace(
+                            current->getLocation())) &&
+                onClick) {
+                onClick();
+            }
+        };
+    Director::getInstance()
+        ->getEventDispatcher()
+        ->addEventListenerWithSceneGraphPriority(touch, button);
+    return button;
+}
+
+Node* makeRectangleButton(
+    const std::string& text,
+    const Vec2& position,
+    const std::function<void()>& onClick,
+    const Size& size,
+    float fontSize) {
+    auto button = Node::create();
+    button->setContentSize(size);
+    button->setPosition(position);
+    auto frame = makePanel(
+        size,
+        Color4B(39, 31, 25, 245),
+        Color4B(154, 120, 73, 245));
+    button->addChild(frame, 0);
+
+    auto item = makeMenuButton(
+        text,
+        Vec2::ZERO,
+        onClick,
+        fontSize);
+    if (auto* label =
+            dynamic_cast<Label*>(item->getLabel())) {
+        label->setTextColor(
+            Color4B(241, 232, 211, 255));
+    }
+    auto menu = Menu::create(item, nullptr);
+    menu->setPosition(Vec2::ZERO);
+    button->addChild(menu, 1);
     return button;
 }
 

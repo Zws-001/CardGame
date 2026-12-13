@@ -296,18 +296,7 @@ void runAdventure(unsigned seed, bool takeRightmost) {
         const auto phase = adventure.getSnapshot().phase;
         if (adventure.getPotionReward().present) require(adventure.skipPotionReward(),"Potion skip failed");
         const int gained = phase == "REWARD" ? 18 : phase == "RELIC_REWARD" ? 32 : 0;
-        require(adventure.getSnapshot().gold == beforeGold &&
-                adventure.getPendingGoldReward() == gained,
-                "Battle gold should wait for an explicit claim");
-        if (gained > 0) {
-            require(adventure.claimGoldReward() &&
-                    adventure.getSnapshot().gold == beforeGold + gained,
-                    "Wrong battle gold reward");
-        } else {
-            require(!adventure.claimGoldReward() &&
-                    adventure.getSnapshot().gold == beforeGold,
-                    "Boss must not create a gold reward");
-        }
+        require(adventure.getSnapshot().gold == beforeGold + gained, "Wrong battle gold reward");
         if (phase == "REWARD") {
             require(visited == 1 ? adventure.chooseCardReward(adventure.getReward().choices.front()) :
                     adventure.skipReward(),
@@ -374,13 +363,11 @@ void recordAdventure(const std::filesystem::path& path) {
         } else if (view.phase=="POTION_REWARD") {
             require(run.submit({Kind::ClaimPotion}) || run.submit({Kind::SkipPotion}),"Potion decision failed");
         } else if (view.phase == "REWARD") {
-            require(run.submit({Kind::ClaimGold}), "Could not record gold reward");
             if (view.masterDeck.size() == 5)
                 require(run.submit({Kind::CardReward, 0, run.adventure().getReward().choices.front()}),
                         "Could not record card reward");
             else require(run.submit({Kind::Skip}), "Could not record skipped reward");
         } else if (view.phase == "RELIC_REWARD") {
-            require(run.submit({Kind::ClaimGold}), "Could not record gold reward");
             const auto options = run.adventure().getRelicReward();
             require(options.empty() ? run.submit({Kind::Skip}) :
                     run.submit({Kind::RelicReward, 0, options.front()}), "Could not record relic reward");

@@ -3,11 +3,11 @@
 #include "ui/SceneNavigator.h"
 #include "ui/UiFactory.h"
 #include "ui/UiTheme.h"
-#include "ui/demo/DemoData.h"
-#include "ui/demo/MultiplayerMapSession.h"
+#include "ui/runtime/CoopNetworkRuntime.h"
 #include "ui/scenes/AdventureMapScene.h"
-#include "ui/scenes/BattleScene.h"
 #include "ui/scenes/MultiplayerScene.h"
+
+#include <algorithm>
 
 USING_NS_CC;
 
@@ -39,173 +39,240 @@ bool RoomScene::initWithHost(bool host) {
         this,
         host_ ? "房间 · 房主" : "房间 · 加入者",
         42.0f,
-        Vec2(center.x, center.y + 230.0f));
+        Vec2(center.x, center.y + 250.0f));
     ui::addLabel(
         this,
-        host_ ? "双人合作  ·  房间号 4281  ·  端口 7777"
-              : "双人合作  ·  已加入房间 4281",
+        host_
+            ? "真实 TCP 房间 · 端口 7777"
+            : "正在连接真实房主会话",
         20.0f,
-        Vec2(center.x, center.y + 185.0f),
+        Vec2(center.x, center.y + 205.0f),
         ui::inkMuted());
 
-    const auto& members = ui::demo::roomMembers();
-    localMemberIndex_ = 0;
-    for (std::size_t index = 0; index < members.size(); ++index) {
-        if (members[index].host == host_) {
-            localMemberIndex_ = index;
-            break;
-        }
-    }
-    ready_ = host_;
+    memberLayer_ = Node::create();
+    addChild(memberLayer_, 3);
 
-    constexpr float cardWidth = 380.0f;
-    constexpr float cardHeight = 108.0f;
-    constexpr float columnGap = 420.0f;
-    constexpr float rowGap = 126.0f;
-    const std::size_t columnCount = members.size() <= 1 ? 1 : 2;
-    const std::size_t rowCount =
-        members.empty() ? 0 : (members.size() + 1) / 2;
-    const float gridTop = center.y + 88.0f;
-    memberStatusLabels_.reserve(members.size());
-
-    for (std::size_t index = 0; index < members.size(); ++index) {
-        const std::size_t row = index / columnCount;
-        const std::size_t itemsInRow =
-            std::min(columnCount, members.size() - row * columnCount);
-        const std::size_t column = index % columnCount;
-        const float rowWidth =
-            (static_cast<float>(itemsInRow) - 1.0f) * columnGap;
-        const Vec2 cardPosition(
-            center.x - rowWidth * 0.5f +
-                static_cast<float>(column) * columnGap,
-            gridTop - static_cast<float>(row) * rowGap);
-
-        auto panel = ui::makePanel(Size(cardWidth, cardHeight));
-        panel->setPosition(cardPosition);
-        addChild(panel, 0);
-
-        const std::string role =
-            members[index].host ? "房主" : "队友";
-        ui::addLabel(
-            this,
-            role + " · " + members[index].character,
-            23.0f,
-            cardPosition + Vec2(0.0f, 24.0f));
-        auto status = ui::makeLabel("", 18.0f, ui::inkMuted());
-        status->setPosition(cardPosition + Vec2(0.0f, -25.0f));
-        addChild(status, 2);
-        memberStatusLabels_.push_back(status);
-    }
-
-    if (rowCount > 2) {
-        ui::addLabel(
-            this,
-            "房间成员较多，成员卡片按两列继续向下排列",
-            15.0f,
-            Vec2(center.x, center.y - 158.0f),
-            ui::inkMuted());
-    }
-
+    auto ironclad = ui::makeMenuButton(
+        "选择铁甲战士",
+        Vec2(center.x - 130.0f, center.y - 110.0f),
+        [this] { selectCharacter("ironclad"); },
+        19.0f);
+    auto silent = ui::makeMenuButton(
+        "选择静默猎手",
+        Vec2(center.x + 130.0f, center.y - 110.0f),
+        [this] { selectCharacter("silent"); },
+        19.0f);
     readyButton_ = ui::makeMenuButton(
         "准备",
         Vec2(center.x - 150.0f, center.y - 220.0f),
         [this] { toggleReady(); },
         23.0f);
     startButton_ = ui::makeMenuButton(
-        host_ ? "开始战斗" : "模拟房主开始",
+        host_ ? "开始联机冒险" : "等待房主开始",
         Vec2(center.x + 150.0f, center.y - 220.0f),
         [this] { startBattle(); },
         23.0f);
     auto leaveButton = ui::makeMenuButton(
-        "离开房间",
-        Vec2(origin.x + 100.0f, origin.y + 55.0f),
+        "断开并离开房间",
+        Vec2(origin.x + 120.0f, origin.y + 55.0f),
         [this] { leaveRoom(); },
-        20.0f);
+        19.0f);
     auto menu = Menu::create(
-        readyButton_, startButton_, leaveButton, nullptr);
+        ironclad,
+        silent,
+        readyButton_,
+        startButton_,
+        leaveButton,
+        nullptr);
     menu->setPosition(Vec2::ZERO);
-    addChild(menu, 3);
+    addChild(menu, 4);
 
     roomHint_ = ui::makeLabel(
-        "", 17.0f, ui::inkMuted());
+        "", 17.0f, ui::inkMuted(), Size(760.0f, 48.0f));
+    roomHint_->setHorizontalAlignment(TextHAlignment::CENTER);
     roomHint_->setPosition(
-        Vec2(center.x, center.y - 270.0f));
-    addChild(roomHint_, 3);
+        Vec2(center.x, center.y - 275.0f));
+    addChild(roomHint_, 4);
+    scheduleUpdate();
     refreshStatus();
     return true;
 }
 
-void RoomScene::toggleReady() {
-    ready_ = !ready_;
+void RoomScene::update(float) {
+    auto& runtime =
+        ui::runtime::CoopNetworkRuntime::instance();
+    runtime.pump();
     refreshStatus();
+    if (!enteredChapter_ &&
+        runtime.hasChapter() &&
+        runtime.connected()) {
+        enteredChapter_ = true;
+        ui::SceneNavigator::replace(
+            AdventureMapScene::createScene(true, host_));
+    }
 }
 
-void RoomScene::startBattle() {
-    if (!allMembersReady()) {
+void RoomScene::toggleReady() {
+    auto& runtime =
+        ui::runtime::CoopNetworkRuntime::instance();
+    const auto id = runtime.localPlayerId();
+    const auto found = std::find_if(
+        runtime.roomMembers().begin(),
+        runtime.roomMembers().end(),
+        [id](const ui::runtime::CoopRoomMember& member) {
+            return member.playerId == id;
+        });
+    if (found == runtime.roomMembers().end() ||
+        !found->characterId.has_value()) {
         if (roomHint_) {
-            roomHint_->setString("仍有成员未准备，暂不能开始。");
+            roomHint_->setString("请先选择角色。");
         }
         return;
     }
-    auto& map = ui::demo::MultiplayerMapSession::instance();
-    if (map.hasStarted()) {
-        ui::SceneNavigator::replace(
-            AdventureMapScene::createScene(true, host_));
+    runtime.setReady(!found->ready);
+}
+
+void RoomScene::selectCharacter(const std::string& characterId) {
+    auto& runtime =
+        ui::runtime::CoopNetworkRuntime::instance();
+    if (!runtime.connected()) {
+        if (roomHint_) {
+            roomHint_->setString("正在连接房主，请稍候。");
+        }
         return;
     }
-    map.beginRunAtStart();
-    ui::SceneNavigator::replace(
-        AdventureMapScene::createScene(true, host_));
+    runtime.selectCharacter(characterId);
+}
+
+void RoomScene::startBattle() {
+    if (!host_) {
+        return;
+    }
+    auto& runtime =
+        ui::runtime::CoopNetworkRuntime::instance();
+    if (!allMembersReady()) {
+        if (roomHint_) {
+            roomHint_->setString("两名玩家都选择角色并准备后才能开始。");
+        }
+        return;
+    }
+    runtime.startChapter();
+    if (roomHint_) {
+        roomHint_->setString("正在请求后端创建整章冒险……");
+    }
 }
 
 void RoomScene::leaveRoom() {
+    ui::runtime::CoopNetworkRuntime::instance().leave();
     ui::SceneNavigator::replace(MultiplayerScene::createScene());
 }
 
 void RoomScene::refreshStatus() {
-    const auto& members = ui::demo::roomMembers();
-    for (std::size_t index = 0;
-         index < memberStatusLabels_.size() && index < members.size();
-         ++index) {
-        const bool memberReady =
-            index == localMemberIndex_ ? ready_ : members[index].ready;
-        memberStatusLabels_[index]->setString(
-            memberReady ? "已准备" : "未准备");
-        memberStatusLabels_[index]->setTextColor(
-            memberReady ? ui::accent() : ui::inkMuted());
+    auto& runtime =
+        ui::runtime::CoopNetworkRuntime::instance();
+    if (memberLayer_) {
+        memberLayer_->removeAllChildren();
     }
-    if (readyButton_) {
-        if (auto* label =
-                dynamic_cast<Label*>(readyButton_->getLabel())) {
-            label->setString(ready_ ? "取消准备" : "准备");
-        }
+    const auto& members = runtime.roomMembers();
+    const float visibleWidth =
+        Director::getInstance()->getVisibleSize().width;
+    const Vec2 origin =
+        Director::getInstance()->getVisibleOrigin();
+    const Vec2 center(
+        origin.x + visibleWidth * 0.5f,
+        origin.y +
+            Director::getInstance()->getVisibleSize().height * 0.5f);
+    for (std::size_t index = 0; index < members.size(); ++index) {
+        const auto& member = members[index];
+        const float x =
+            center.x + (members.size() == 1
+                            ? 0.0f
+                            : (index == 0 ? -215.0f : 215.0f));
+        const Vec2 position(x, center.y + 80.0f);
+        auto panel = ui::makePanel(Size(380.0f, 116.0f));
+        panel->setPosition(position);
+        memberLayer_->addChild(panel);
+
+        const std::string role =
+            member.playerId == runtime.hostPlayerId()
+                ? "房主"
+                : "队友";
+        const std::string character =
+            member.characterId.has_value()
+                ? (*member.characterId == "silent"
+                       ? "静默猎手"
+                       : "铁甲战士")
+                : "尚未选择角色";
+        auto name = ui::makeLabel(
+            role + " · " + member.nickname,
+            23.0f,
+            ui::ink());
+        name->setPosition(position + Vec2(0.0f, 28.0f));
+        memberLayer_->addChild(name, 2);
+        auto state = ui::makeLabel(
+            character + (member.ready ? " · 已准备" : " · 未准备"),
+            17.0f,
+            member.ready ? ui::accent() : ui::inkMuted());
+        state->setPosition(position + Vec2(0.0f, -24.0f));
+        memberLayer_->addChild(state, 2);
     }
-    const bool canStart = allMembersReady();
-    if (startButton_) {
-        startButton_->setEnabled(canStart);
-    }
-    if (roomHint_) {
-        if (canStart) {
+
+    if (!runtime.connected() && runtime.active()) {
+        if (roomHint_) {
             roomHint_->setString(
-                host_
-                    ? "全员已准备，可以开始战斗。"
-                    : "全员已准备，可模拟房主开始战斗。");
-        } else {
-            roomHint_->setString("所有成员准备后才能开始战斗。");
+                runtime.localError().empty()
+                    ? "正在连接房主……"
+                    : runtime.localError());
+        }
+    } else if (roomHint_) {
+        roomHint_->setString(
+            members.size() < 2
+                ? "等待另一名玩家加入房间。"
+                : (allMembersReady()
+                       ? (host_
+                              ? "双方已准备，可以开始。"
+                              : "双方已准备，等待房主开始。")
+                       : "选择角色并准备。"));
+    }
+
+    if (startButton_) {
+        startButton_->setEnabled(
+            host_ && runtime.connected() && allMembersReady());
+    }
+
+    auto local = std::find_if(
+        members.begin(),
+        members.end(),
+        [&runtime](const auto& member) {
+            return member.playerId == runtime.localPlayerId();
+        });
+    if (readyButton_) {
+        readyButton_->setEnabled(
+            runtime.connected() &&
+            local != members.end() &&
+            local->characterId.has_value());
+        if (auto* label = dynamic_cast<Label*>(
+                readyButton_->getLabel())) {
+            label->setString(
+                local != members.end() && local->ready
+                    ? "取消准备"
+                    : "准备");
         }
     }
 }
 
 bool RoomScene::allMembersReady() const {
-    const auto& members = ui::demo::roomMembers();
-    for (std::size_t index = 0; index < members.size(); ++index) {
-        const bool memberReady =
-            index == localMemberIndex_ ? ready_ : members[index].ready;
-        if (!memberReady) {
-            return false;
-        }
-    }
-    return !members.empty();
+    const auto& runtime =
+        ui::runtime::CoopNetworkRuntime::instance();
+    const auto& members = runtime.roomMembers();
+    return members.size() == 2 &&
+           std::all_of(
+               members.begin(),
+               members.end(),
+               [](const ui::runtime::CoopRoomMember& member) {
+                   return member.connected && member.ready &&
+                          member.characterId.has_value();
+               });
 }
 
 }  // namespace frontend

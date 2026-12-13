@@ -54,6 +54,8 @@ private:
         int potionCapacity);
     void showTooltip(const std::string& text);
     void hideTooltip();
+    void openSettings();
+    void closeSettings();
 
     cocos2d::Label* hpLabel_ = nullptr;
     cocos2d::Label* blockLabel_ = nullptr;
@@ -66,6 +68,7 @@ private:
     cocos2d::Label* tooltip_ = nullptr;
     cocos2d::Node* relicLayer_ = nullptr;
     cocos2d::Node* potionLayer_ = nullptr;
+    cocos2d::Node* settingsOverlay_ = nullptr;
     std::vector<std::string> renderedRelicIds_;
     std::vector<std::string> renderedPotionIds_;
     int renderedPotionCapacity_ = 0;

@@ -89,6 +89,7 @@ void deathAndRejections() {
 void survivingPlayer() {
     BattleEngine engine;
     auto config = fixture(true);
+    config.seed = 0;
     config.players[0].hp = 1;
     config.enemies = {{101, 10, {1}}};
     engine.initialize(config);
@@ -99,6 +100,44 @@ void survivingPlayer() {
     rejected(engine, "PLAYER_DEAD", [&] { return engine.endTurn({1, 2, 2}); });
     require(engine.endTurn({2, 2, 2}).success && engine.snapshotFor(2).round == 3,
             "Surviving player could not advance independently");
+}
+
+void checkCooperativeTargetRotation() {
+    BattleEngine game;
+    auto config = fixture(true);
+    config.seed = 0;
+    config.players.front().hp = 6;
+    config.enemies = {{101, 20, {1}}, {107, 20, {3}}};
+    game.initialize(config);
+    const auto initial = game.snapshotFor(1);
+    require(initial.enemies[0].target == 1 && initial.enemies[1].target == 2 &&
+            game.snapshotFor(2).enemies[0].intent->targetIds == std::vector<EntityId>{1},
+            "Both viewers must see the same staggered targets");
+    require(game.endTurn({2, 1, 0}).success && game.endTurn({1, 1, 1}).success,
+            "Turn submission order changed resolution");
+    const auto next = game.snapshotFor(1);
+    require(next.players[0].hp == 5 && next.players[1].hp == 9 &&
+            next.enemies[0].target == 2 && next.enemies[1].target == 1,
+            "Damage must follow the shown targets, then alternate");
+    auto alternate = config;
+    alternate.seed = 1;
+    game.initialize(alternate);
+    require(game.snapshotFor(1).enemies[0].target == 2, "Seed must determine the opening side");
+
+    config.players.front().hp = 1;
+    config.enemies.push_back({120, 20, {2}});
+    game.initialize(config);
+    require(game.endTurn({1, 1, 0}).success, "First player could not end turn");
+    const auto result = game.endTurn({2, 1, 1});
+    const auto retarget = std::find_if(result.events.begin(), result.events.end(), [](const auto& event) {
+        return event.type == "ENEMY_INTENT_CHANGED" && event.actor == 120 &&
+               event.intent && event.intent->targetIds == std::vector<EntityId>{2};
+    });
+    const auto hit = std::find_if(result.events.begin(), result.events.end(), [](const auto& event) {
+        return event.type == "DAMAGE_DEALT" && event.actor == 120 && event.target == 2;
+    });
+    require(result.success && hit != result.events.end() && retarget < hit &&
+            game.snapshotFor(2).players[1].hp == 7, "Late retarget must be published before the new target is hit");
 }
 
 void invalidConfigAndRollback() {
@@ -340,6 +379,8 @@ void checkExtendedCombatRules() {
 void checkPlayableCharacterRules() {
     const auto& data = gameplayData();
     auto engineer = data.players.front();
+    require(engineer.draw == 4, "Engineer must draw four cards in the standard game");
+    engineer.draw = 5; // Expose all starter cards in this relic and block fixture.
     require(engineer.relics == std::vector<std::string>{"field_kit"}, "Unexpected starter relics");
     engineer.relics.insert(engineer.relics.end(), {"precision_badge", "reserve_plating"});
     BattleConfig config{"characters", "training", 55, {engineer},
@@ -382,6 +423,7 @@ int main() {
     try {
         deathAndRejections();
         survivingPlayer();
+        checkCooperativeTargetRotation();
         invalidConfigAndRollback();
         dedupAndPrivacy();
         departureAndCapacity();

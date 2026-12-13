@@ -12,9 +12,11 @@
 
 class BattleEngine {
 public:
-    static constexpr const char* RulesVersion = "core-0.5";
+    static constexpr const char* RulesVersion = "core-0.6-shop";
+    static constexpr const char* CooperativeRulesVersion = "core-coop-0.7-shop";
     void initialize(const BattleConfig& config);
     CommandResult playCard(const PlayCardCommand& command);
+    CommandResult usePotion(const PotionCommand&);
     CommandResult endTurn(const EndTurnCommand& command);
     BattleSnapshot snapshotFor(PlayerId viewerId) const;
     BattlePhase getPhase() const { return phase_; }
@@ -37,15 +39,21 @@ private:
         int energy = 0, damageDealt = 0, damageTaken = 0, cardsPlayed = 0;
         bool ended = false;
         int attacksPlayed = 0;
+        std::vector<std::pair<int,int>> regeneration; // amount, remaining ticks
         std::vector<CardInstance> hand, draw, discard, exhaust, power;
     };
     struct Enemy { EnemyConfig config; Unit unit; std::size_t action = 0; bool secondPhase = false; };
     Player* findPlayer(PlayerId);
-    const Player* enemyTarget() const;
+    std::size_t preferredTargetSlot(const Enemy&) const;
+    const Player* enemyTarget(const Enemy&) const;
+    bool hasLivingPlayer() const;
     Enemy* findEnemy(EntityId);
     CommandResult reject(const std::string&) const;
     CommandResult accept();
     CommandResult applyPlayCard(const PlayCardCommand&);
+    CommandResult applyPotion(const PotionCommand&);
+    void heal(Player&, int);
+    void tickRegeneration(Player&);
     CommandResult applyEndTurn(const EndTurnCommand&);
     template<class Command, class Apply>
     CommandResult transact(const Command&, Apply);

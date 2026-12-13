@@ -187,6 +187,13 @@ std::string AdventureRuntime::endTurn() {
     });
 }
 
+std::string AdventureRuntime::usePotion(std::size_t index) {
+    if (!gateway_) return {};
+    return gateway_->usePotion({
+        battleSnapshot_.selfPlayerId, battleSnapshot_.round, index, revision_, false,
+    });
+}
+
 void AdventureRuntime::stopBattle() {
     detachBattleUi();
     if (gateway_) {

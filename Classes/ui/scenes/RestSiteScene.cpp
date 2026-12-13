@@ -615,7 +615,7 @@ bool RestSiteScene::buildOriginalRestCore() {
         data.roomName = "营火";
         data.relicIds = adventure.relicIds;
         data.potionIds = adventure.potionIds;
-        data.potionCapacity = 3;
+        data.potionCapacity = adventure.potionCapacity;
         return data;
     };
     auto* hud = ui::BattleHud::create(

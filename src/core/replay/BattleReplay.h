@@ -1,5 +1,6 @@
 #pragma once
 
+#include "common/BattleContracts.h"
 #include <cstddef>
 #include <cstdint>
 #include <stdexcept>
@@ -22,7 +23,7 @@ struct CheckResult {
 template<class BattleConfig, class PlayCardCommand, class EndTurnCommand>
 class BattleReplay {
 public:
-    using Action = std::variant<PlayCardCommand, EndTurnCommand, std::string>;
+    using Action = std::variant<PlayCardCommand, EndTurnCommand, std::string, PotionCommand>;
 
     struct Step {
         Action action;
@@ -50,6 +51,13 @@ public:
                 std::string digest) {
         if (!result.success) return false;
         append(command, result.revision, std::move(digest));
+        return true;
+    }
+
+    template<class CommandResult>
+    bool record(const PotionCommand& command, const CommandResult& result, std::string digest) {
+        if (!result.success) return false;
+        append(command,result.revision,std::move(digest));
         return true;
     }
 
@@ -98,6 +106,8 @@ private:
             return engine.playCard(*command).success;
         if (const auto* command = std::get_if<EndTurnCommand>(&action))
             return engine.endTurn(*command).success;
+        if (const auto* command=std::get_if<PotionCommand>(&action))
+            return engine.usePotion(*command).success;
         engine.abortBattle(std::get<std::string>(action));
         return true;
     }

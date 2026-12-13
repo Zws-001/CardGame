@@ -719,8 +719,8 @@ bool BattleScene::initWithOptions(
     if (coreMode_) {
         auto& runtime = ui::runtime::AdventureRuntime::instance();
         hudData.gold = runtime.adventure().gold;
-        hudData.potionIds = runtime.adventure().potionIds;
-        hudData.potionCapacity = 3;
+        hudData.potionIds = coreSnapshot_.selfPotions;
+        hudData.potionCapacity = runtime.adventure().potionCapacity;
         deckCount =
             static_cast<int>(runtime.adventure().masterDeck.size());
         hudData.deckCount = deckCount;
@@ -780,6 +780,21 @@ bool BattleScene::initWithOptions(
             showPileOverlay("牌组 · 当前牌组", deckCount);
         },
         [this] { toast_->show("设置功能暂未接入"); });
+    if (coreMode_) {
+        hud_->setPotionHandler([this](std::size_t index) {
+            const auto state = stateMachine_.state();
+            if (corePotionPending_ || coreEndTurnPending_ || coreFeedbackPlaying_ ||
+                coreFinishPending_ || state != ui::BattleUiState::Idle ||
+                coreSnapshot_.phase != BattlePhase::Player) return;
+            auto& runtime = ui::runtime::AdventureRuntime::instance();
+            if (runtime.usePotion(index).empty()) {
+                toast_->show("无法提交用药请求");
+                return;
+            }
+            corePotionPending_ = true;
+            updateHint("等待药水结算。");
+        });
+    }
     addChild(hud_, 100);
 
     const std::string pileCharacter = silent ? "silent" : "ironclad";
@@ -961,6 +976,7 @@ void BattleScene::attachCoreHandlers() {
                 return;
             }
             coreEndTurnPending_ = false;
+            corePotionPending_ = false;
             stateMachine_.commandRejected();
             hand_->clearSelection();
             rebuildCoreHand();
@@ -988,6 +1004,7 @@ void BattleScene::detachCoreHandlers() {
 void BattleScene::applyCoreSnapshot(const BattleSnapshot& snapshot) {
     coreSnapshot_ = snapshot;
     coreEndTurnPending_ = false;
+    corePotionPending_ = false;
     round_ = snapshot.round;
     stateMachine_.commandRejected();
 
@@ -1418,7 +1435,7 @@ void BattleScene::navigateAfterCoreBattle() {
 }
 
 void BattleScene::selectCard(const std::string& cardInstanceId) {
-    if (!stateMachine_.canAcceptInput()) {
+    if (corePotionPending_ || !stateMachine_.canAcceptInput()) {
         return;
     }
     if (coreMode_) {
@@ -1508,7 +1525,7 @@ void BattleScene::selectCard(const std::string& cardInstanceId) {
 void BattleScene::onCardDragged(
     const std::string& cardInstanceId,
     const Vec2& worldPosition) {
-    if (coreFeedbackPlaying_ ||
+    if (corePotionPending_ || coreFeedbackPlaying_ ||
         !stateMachine_.canAcceptInput()) {
         return;
     }
@@ -1902,8 +1919,8 @@ void BattleScene::refreshResourceUI() {
             roomAsset,
             roomName,
             relicIds,
-            runtime.adventure().potionIds,
-            3,
+            snapshot.selfPotions,
+            runtime.adventure().potionCapacity,
         });
         return;
     }
@@ -2198,6 +2215,7 @@ void BattleScene::closePileOverlay() {
 }
 
 void BattleScene::endTurn() {
+    if (corePotionPending_) return;
     stateMachine_.reset();
     hand_->clearSelection();
     for (auto& enemy : enemies_) {

@@ -37,10 +37,60 @@ GameplayData load() {
     GameplayData result;
     result.version = root.at("version").get<std::string>();
     if (result.version.empty()) throw std::invalid_argument("Missing gameplay data version");
+    const auto& rules = root.at("shop");
+    auto integer = [](const Json& v, int lo, int hi) {
+        if (!v.is_number_integer() || v < lo || v > hi) throw std::invalid_argument("Invalid shop value");
+        return v.get<int>();
+    };
+    auto ranges = [&](const Json& src, ShopRules::Ranges& target, int limit) {
+        if (!src.is_array() || src.size()!=4) throw std::invalid_argument("Invalid shop categories");
+        for (size_t i=0;i<4;++i) {
+            const auto& pair = src.at(i);
+            if (!pair.is_array() || pair.size()!=2) throw std::invalid_argument("Invalid shop range");
+            target[i][0] = integer(pair.at(0),1,limit);
+            target[i][1] = integer(pair.at(1),target[i][0],limit);
+        }
+    };
+    ranges(rules.at("solo"),result.shop.solo,32);
+    ranges(rules.at("duo"),result.shop.duo,32);
+    ranges(rules.at("prices"),result.shop.prices,10000);
+    result.shop.capacity = integer(rules.at("capacity"),1,16);
+    result.shop.normalDrop = integer(rules.at("normalDrop"),0,100);
+    result.shop.eliteDrop = integer(rules.at("eliteDrop"),0,100);
+    for (const auto& k : root.at("keywords"))
+        if (!result.keywords.emplace(k.at("id").get<std::string>(),ItemDefinition{k.at("name"),k.at("description"),""}).second)
+            throw std::invalid_argument("Duplicate keyword");
+    auto keywords = [&](const Json& item) {
+        auto ids = item.at("keywordIds").get<std::vector<std::string>>();
+        for (const auto& id : ids) if (!result.keywords.count(id)) throw std::invalid_argument("Invalid keyword");
+        return ids;
+    };
+    for (const auto& r : root.at("relics")) {
+        auto id = r.at("id").get<std::string>();
+        if (id.empty() || !result.relics.emplace(id,ItemDefinition{r.at("name"),r.at("description"),r.at("assetId")}).second)
+            throw std::invalid_argument("Duplicate or empty relic");
+        if (r.at("shop").get<bool>()) result.shopRelics.push_back(id);
+    }
+    const std::set<std::string> effects{"Heal","Block","Strength","Dexterity","Energy","Draw","Cleanse","Regen"};
+    for (const auto& p : root.at("potions")) {
+        PotionDefinitionDTO def{{p.at("name"),p.at("description"),p.at("assetId")},p.at("potionId"),
+            p.at("effect"),keywords(p),integer(p.at("amount"),1,100),integer(p.at("turns"),1,20)};
+        if (def.potionId.empty() || !effects.count(def.effect) || !result.potions.emplace(def.potionId,def).second)
+            throw std::invalid_argument("Invalid potion");
+    }
+    if (result.potions.empty()) throw std::invalid_argument("Empty potion pool");
     for (const auto& entry : root.at("cards")) {
         CardDefinition def{};
         def.id = entry.at("id").get<std::string>();
         def.name = entry.at("name").get<std::string>();
+        def.characterId = entry.at("characterId").get<std::string>();
+        def.rarity = entry.at("rarity").get<std::string>();
+        def.description = entry.at("description").get<std::string>();
+        def.assetId = entry.at("assetId").get<std::string>();
+        def.keywordIds = keywords(entry);
+        if ((def.characterId!="engineer" && def.characterId!="pathfinder" && def.characterId!="common") ||
+            (def.rarity!="RARE" && def.rarity!="COMMON") || def.description.empty() || def.assetId.empty())
+            throw std::invalid_argument("Invalid shop card definition");
         def.type = readEnum<CardType>(entry.at("type"), {"Attack","Skill","Power","Status","Curse"});
         def.target = readEnum<TargetType>(entry.at("target"),
             {"Self","SingleEnemy","AllEnemies","SingleAlly","AllAllies","None"});

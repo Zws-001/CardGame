@@ -126,6 +126,7 @@ private:
     bool localPlayerIsHost_ = true;
     bool coreMode_ = false;
     bool coreEndTurnPending_ = false;
+    bool corePotionPending_ = false;
     bool coreFinishPending_ = false;
     bool coreSummaryHandled_ = false;
     bool suppressCoreSnapshotFeedback_ = false;

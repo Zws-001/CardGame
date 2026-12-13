@@ -4,6 +4,7 @@
 #include <functional>
 #include <memory>
 
+#include "core/GameplayData.h"
 #include "ui/CardPresentation.h"
 #include "ui/SceneNavigator.h"
 #include "ui/UiFactory.h"
@@ -35,9 +36,9 @@ std::string relicName(const std::string& id) {
 }
 
 std::string potionName(const std::string& id) {
-    if (id == "weak_potion") return "虚弱药水";
-    if (id == "fire_potion") return "火焰药水";
-    return id;
+    const auto& potions = gameplayData().potions;
+    const auto potion = potions.find(id);
+    return potion == potions.end() ? id : potion->second.name;
 }
 
 ui::BattleHudData rewardHudData() {
@@ -61,7 +62,7 @@ ui::BattleHudData rewardHudData() {
     data.roomName = "战斗奖励";
     data.relicIds = adventure.relicIds;
     data.potionIds = adventure.potionIds;
-    data.potionCapacity = 3;
+    data.potionCapacity = adventure.potionCapacity;
     return data;
 }
 
@@ -99,6 +100,7 @@ Node* makeLootRow(
     auto listener = EventListenerTouchOneByOne::create();
     listener->setSwallowTouches(true);
     listener->onTouchBegan = [row](Touch* touch, Event*) {
+        if (!row->isVisible()) return false;
         const Vec2 local = row->convertToNodeSpace(touch->getLocation());
         return Rect(-255.0f, -33.0f, 510.0f, 66.0f)
             .containsPoint(local);
@@ -136,10 +138,11 @@ bool RewardScene::init() {
 
     auto& runtime = ui::runtime::AdventureRuntime::instance();
     const auto& adventure = runtime.adventure();
+    const bool potionOnly = adventure.phase == "POTION_REWARD";
     const bool coreReward =
         runtime.active() &&
         (adventure.phase == "REWARD" ||
-         adventure.phase == "RELIC_REWARD");
+         adventure.phase == "RELIC_REWARD" || potionOnly);
     if (!coreReward) {
         ui::addLabel(
             this, "战斗胜利", 44.0f,
@@ -218,18 +221,24 @@ bool RewardScene::init() {
             }
         });
     const std::string pendingPotion =
-        runtime.controller().getPendingPotionReward();
+        runtime.controller().getPotionReward().potionId;
     Node* potionRow = nullptr;
     if (!pendingPotion.empty()) {
         potionRow = makeLootRow(
             lootLayer,
             Vec2(center.x, center.y + 102.0f),
             AssetLibrary::potionArtwork(pendingPotion),
-            potionName(pendingPotion),
-            [this, updateLootVisibility] {
+            potionName(pendingPotion) +
+                (adventure.potionIds.size() >= static_cast<std::size_t>(adventure.potionCapacity)
+                    ? " · 药水栏已满" : ""),
+            [potionOnly, updateLootVisibility] {
                 auto& active =
                     ui::runtime::AdventureRuntime::instance();
-                if (active.controller().claimPotionReward()) {
+                if (active.controller().claimPotionReward() == "OK") {
+                    if (potionOnly) {
+                        ui::SceneNavigator::replace(AdventureMapScene::createScene(false, true));
+                        return;
+                    }
                     (*updateLootVisibility)();
                 }
             });
@@ -406,23 +415,24 @@ bool RewardScene::init() {
             }
         });
 
-    *updateLootVisibility = [goldRow, potionRow, cardRow, hud] {
+    cardRow->setVisible(!potionOnly);
+    *updateLootVisibility = [goldRow, potionRow, hud] {
         auto& active = ui::runtime::AdventureRuntime::instance();
         hud->refresh(rewardHudData());
         if (active.controller().getPendingGoldReward() <= 0) {
             goldRow->setVisible(false);
         }
         if (!potionRow ||
-            active.controller().getPendingPotionReward().empty()) {
+            !active.controller().getPotionReward().present) {
             if (potionRow) {
                 potionRow->setVisible(false);
             }
         }
-        (void)cardRow;
     };
+    (*updateLootVisibility)();
 
     auto skip = ui::makeMenuButton(
-        "跳过",
+        potionOnly ? "放弃药水" : "跳过",
         Vec2(
             origin.x + visible.width - 150.0f,
             origin.y + 105.0f),
@@ -442,13 +452,22 @@ void RewardScene::takeReward(const std::string& id, bool relic) {
     if (!accepted) {
         return;
     }
+    if (runtime.adventure().phase == "POTION_REWARD") {
+        ui::SceneNavigator::replace(RewardScene::createScene());
+        return;
+    }
     ui::SceneNavigator::replace(
         AdventureMapScene::createScene(false, true));
 }
 
 void RewardScene::skipReward() {
     auto& runtime = ui::runtime::AdventureRuntime::instance();
-    if (!runtime.skipReward()) {
+    const bool potionOnly = runtime.adventure().phase == "POTION_REWARD";
+    if (!(potionOnly ? runtime.controller().skipPotionReward() : runtime.skipReward())) {
+        return;
+    }
+    if (runtime.adventure().phase == "POTION_REWARD") {
+        ui::SceneNavigator::replace(RewardScene::createScene());
         return;
     }
     ui::SceneNavigator::replace(

@@ -14,6 +14,26 @@ void require(bool value, const char* error) {
 
 int main() {
     try {
+        {
+            auto config = makeFrontendBattleConfig();
+            config.players.front().potionIds = {"block_potion", "energy_potion"};
+            LocalBattleGateway local(config, 1);
+            IBattleGateway& gateway = local;
+            CommandResponse response{};
+            BattleSnapshot view{};
+            gateway.setResultHandler([&](const auto& r) { response = r; });
+            gateway.setUpdateHandler([&](Revision, const auto& s, const auto&, auto) { view = s; });
+            auto id = gateway.usePotion({99, 1, 0, 0, false});
+            require(response.requestId.empty(), "Synchronous potion response");
+            local.pumpCallbacks();
+            require(response.success && response.requestId == id && view.selfPotions.size() == 1 &&
+                    view.players.front().block == 12, "Local use failed");
+            const auto energy = view.players.front().energy;
+            id = gateway.usePotion({99, 1, 0, 1, true});
+            local.pumpCallbacks();
+            require(response.success && response.requestId == id && view.selfPotions.empty() &&
+                    view.players.front().energy == energy, "Discard applied an effect");
+        }
         const auto fixture = makeFrontendBattleSample();
         require(fixture.revision == 0 && fixture.snapshot.selfHand.size() == 5 &&
                 fixture.snapshot.players.front().hp == 80 && fixture.snapshot.enemies.front().intent &&

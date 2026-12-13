@@ -4,6 +4,7 @@
 #include <cmath>
 #include <utility>
 
+#include "core/GameplayData.h"
 #include "ui/UiFactory.h"
 #include "ui/UiTheme.h"
 #include "ui/assets/AssetLibrary.h"
@@ -34,6 +35,11 @@ std::string relicDescription(const std::string& relicId) {
 }
 
 std::string potionDescription(const std::string& potionId) {
+    const auto& potions = gameplayData().potions;
+    const auto potion = potions.find(potionId);
+    if (potion != potions.end()) {
+        return potion->second.name + " · " + potion->second.description;
+    }
     if (potionId == "fire_potion") {
         return "火焰药水：对目标造成伤害";
     }
@@ -273,8 +279,34 @@ bool BattleHud::initWithData(
     _eventDispatcher->addEventListenerWithSceneGraphPriority(
         mouseListener, this);
 
+    auto* potionListener = EventListenerTouchOneByOne::create();
+    potionListener->setSwallowTouches(true);
+    potionListener->onTouchBegan = [this](Touch* touch, Event*) {
+        if (!potionHandler_ || !isVisible()) return false;
+        const auto local = convertToNodeSpace(touch->getLocation());
+        return std::any_of(hoverRegions_.begin(), hoverRegions_.end(),
+            [local](const HoverRegion& region) {
+                return region.potionIndex >= 0 && region.area.containsPoint(local);
+            });
+    };
+    potionListener->onTouchEnded = [this](Touch* touch, Event*) {
+        if (!potionHandler_ || !isVisible()) return;
+        const auto local = convertToNodeSpace(touch->getLocation());
+        for (const auto& region : hoverRegions_) {
+            if (region.potionIndex >= 0 && region.area.containsPoint(local)) {
+                potionHandler_(static_cast<std::size_t>(region.potionIndex));
+                return;
+            }
+        }
+    };
+    _eventDispatcher->addEventListenerWithSceneGraphPriority(potionListener, this);
+
     refresh(data);
     return true;
+}
+
+void BattleHud::setPotionHandler(std::function<void(std::size_t)> handler) {
+    potionHandler_ = std::move(handler);
 }
 
 void BattleHud::refresh(const BattleHudData& data) {
@@ -366,15 +398,18 @@ void BattleHud::rebuildPotions(
                          potionIds[static_cast<std::size_t>(index)])
                    : AssetLibrary::uiArtwork("potion_empty_slot"),
             Size(slotSize, slotSize));
-        if (!slot) {
-            continue;
+        if (slot) {
+            slot->setPosition(position);
+            if (!filled) {
+                slot->setColor(Color3B(132, 141, 136));
+                slot->setOpacity(135);
+            }
+            potionLayer_->addChild(slot);
+        } else if (filled) {
+            auto* label = makeLabel("药", 20.0f, kHudGold);
+            label->setPosition(position);
+            potionLayer_->addChild(label);
         }
-        slot->setPosition(position);
-        if (!filled) {
-            slot->setColor(Color3B(132, 141, 136));
-            slot->setOpacity(135);
-        }
-        potionLayer_->addChild(slot);
         hoverRegions_.push_back({
             Rect(
                 position.x - slotSize * 0.5f,
@@ -384,6 +419,7 @@ void BattleHud::rebuildPotions(
             filled ? potionDescription(
                          potionIds[static_cast<std::size_t>(index)])
                    : "空药水槽",
+            filled ? index : -1,
         });
     }
 }

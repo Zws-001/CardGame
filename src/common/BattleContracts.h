@@ -28,6 +28,8 @@ struct CardDefinition {
     std::vector<Effect> effects;
     Destination destination = Destination::Discard;
     std::string name;
+    std::string characterId, rarity, description, assetId;
+    std::vector<std::string> keywordIds;
 };
 struct PlayerConfig {
     PlayerId id;
@@ -36,6 +38,7 @@ struct PlayerConfig {
     std::vector<CardDefinitionId> deck;
     std::vector<std::string> relics;
     std::string nickname;
+    std::vector<std::string> potionIds;
 };
 struct EnemyConfig {
     EntityId id; int hp; std::vector<int> attacks;
@@ -57,6 +60,13 @@ struct PlayCardCommand {
     std::vector<EntityId> targetIds;
     std::vector<CardInstanceId> discardChoices;
     Revision expectedRevision;
+};
+struct PotionCommand {
+    PlayerId playerId;
+    int round;
+    std::size_t index;
+    Revision expectedRevision;
+    bool discard = false;
 };
 struct EndTurnCommand { PlayerId playerId; int round; Revision expectedRevision; };
 struct CardInstance {
@@ -124,10 +134,12 @@ struct BattleSnapshot {
     std::vector<PlayerView> players;
     std::vector<EnemyView> enemies;
     std::vector<CardInstance> selfHand;
+    std::vector<std::string> selfPotions;
 };
 struct PlayerSummary {
     PlayerId id; int finalHp, damageDealt, damageTaken, cardsPlayed;
     std::string characterId;
+    std::vector<std::string> potionIds;
 };
 struct BattleSummary {
     std::string battleId, reason;

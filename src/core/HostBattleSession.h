@@ -8,7 +8,7 @@
 // player identities and sends each update only to its addressed recipient.
 class HostBattleSession {
 public:
-    using Command = std::variant<PlayCardCommand, EndTurnCommand>;
+    using Command = std::variant<PlayCardCommand, EndTurnCommand, PotionCommand>;
     struct Reply {
         bool success;
         std::string errorCode;

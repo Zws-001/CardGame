@@ -191,8 +191,9 @@ HostCommandDispatcher::DispatchResult HostCommandDispatcher::process(
         return {encodeRoomCommandResponse(result.response), result.roomChanged};
     }
 
+    const bool potionRequest = type == "USE_POTION_REQ" || type == "DISCARD_POTION_REQ";
     const bool battleRequest = type == "START_BATTLE_REQ" || type == "PLAY_CARD_REQ" ||
-        type == "END_TURN_REQ" || type == "SYNC_REQ";
+        type == "END_TURN_REQ" || type == "SYNC_REQ" || potionRequest;
     const bool chapterRequest = type == "START_CHAPTER_REQ" || type == "CHAPTER_SELECT_NODE_REQ" ||
         type == "CHAPTER_ACTION_REQ" || type == "CHAPTER_SYNC_REQ";
     if (!battleRequest && !chapterRequest && type != "LEAVE_REQ") {
@@ -324,7 +325,18 @@ HostCommandDispatcher::DispatchResult HostCommandDispatcher::process(
         return {envelope("COMMAND_RES", id, roomId, battleId_, std::move(body)).dump()};
     }
 
-    const auto reply = battle_->apply(*actor, action);
+    BattleBackendResult reply;
+    if (potionRequest) {
+        const auto index = unsignedField(payload.at("index"));
+        if (action.round > std::numeric_limits<int>::max() ||
+            index > std::numeric_limits<std::size_t>::max()) {
+            throw std::invalid_argument("Potion command is out of range");
+        }
+        reply = battle_->applyPotion(*actor, battleId_, static_cast<int>(action.round),
+            action.expectedRevision, static_cast<std::size_t>(index), type == "DISCARD_POTION_REQ");
+    } else {
+        reply = battle_->apply(*actor, action);
+    }
     if (reply.errorCode == "OK") {
         revision_ = reply.revision;
     }

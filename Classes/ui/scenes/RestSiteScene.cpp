@@ -378,9 +378,7 @@ bool RestSiteScene::buildNetworkRest() {
     const auto& chapter = network.chapter();
     if (chapter.value("phase", std::string{}) != "REST") {
         if (chapter.value("phase", std::string{}) == "MAP") {
-            ui::SceneNavigator::replace(
-                AdventureMapScene::createScene(
-                    true, localPlayerIsHost_));
+            scheduleUpdate();
             return true;
         }
         return false;
@@ -508,43 +506,22 @@ bool RestSiteScene::buildNetworkRest() {
         [] {});
     addChild(hud, 100);
 
-    auto restIcon =
-        ui::AssetLibrary::createSprite(
-            ui::AssetLibrary::restOptionArtwork("heal"),
-            Size(82.0f, 56.0f));
-    if (restIcon) {
-        restIcon->setPosition(
-            Vec2(center.x - 95.0f,
-                 origin.y + visible.height - 355.0f));
-        addChild(restIcon, 4);
-    }
-    auto forgeIcon =
-        ui::AssetLibrary::createSprite(
-            ui::AssetLibrary::restOptionArtwork("smith"),
-            Size(82.0f, 56.0f));
-    if (forgeIcon) {
-        forgeIcon->setPosition(
-            Vec2(center.x + 95.0f,
-                 origin.y + visible.height - 355.0f));
-        addChild(forgeIcon, 4);
-    }
-
-    auto* rest = ui::makeMenuButton(
-        "休息",
-        Vec2(center.x - 95.0f,
-             origin.y + visible.height - 405.0f),
-        [this] {
-            chooseAction(0, RestAction::Rest);
-        },
-        19.0f);
-    auto* forge = ui::makeMenuButton(
-        "锻造",
-        Vec2(center.x + 95.0f,
-             origin.y + visible.height - 405.0f),
-        [this] {
-            chooseAction(0, RestAction::Forge);
-        },
-        19.0f);
+    const auto makeRestOption = [&](const char* name, const char* artwork, float offset, RestAction action) {
+        auto* label = ui::makeLabel(name, 19.0f, Color4B(246, 236, 208, 255));
+        auto* button = MenuItemLabel::create(label, [this, action](Ref*) { chooseAction(0, action); });
+        button->setContentSize(Size(150.0f, 104.0f));
+        button->setPosition(Vec2(center.x + offset, origin.y + visible.height - 378.0f));
+        label->setAnchorPoint(Vec2::ANCHOR_MIDDLE);
+        label->setPosition(Vec2(75.0f, 25.0f));
+        if (auto* icon = ui::AssetLibrary::createSprite(
+                ui::AssetLibrary::restOptionArtwork(artwork), Size(82.0f, 56.0f))) {
+            icon->setPosition(Vec2(75.0f, 75.0f));
+            button->addChild(icon);
+        }
+        return button;
+    };
+    auto* rest = makeRestOption("休息", "heal", -95.0f, RestAction::Rest);
+    auto* forge = makeRestOption("锻造", "smith", 95.0f, RestAction::Forge);
     actionButtons_[0] = {rest, forge, nullptr};
     auto menu = Menu::create(rest, forge, nullptr);
     menu->setPosition(Vec2::ZERO);
@@ -579,15 +556,15 @@ bool RestSiteScene::buildNetworkRest() {
     return true;
 }
 
-void RestSiteScene::update(float) {
-    if (!networkMode_) {
+void RestSiteScene::update(float delta) {
+    if (!networkMode_ || Director::getInstance()->getRunningScene() != this) {
         return;
     }
     ui::runtime::CoopNetworkRuntime::instance().pump();
-    syncNetworkRest();
+    syncNetworkRest(delta);
 }
 
-void RestSiteScene::syncNetworkRest() {
+void RestSiteScene::syncNetworkRest(float delta) {
     auto& network =
         ui::runtime::CoopNetworkRuntime::instance();
     if (!network.hasChapter()) {
@@ -615,15 +592,53 @@ void RestSiteScene::syncNetworkRest() {
                 phase == "VICTORY"));
         return;
     }
-    if (networkHint_) {
-        if (chapter.value(
-                "waitingForPartner", false)) {
-            networkHint_->setString(
-                "你已处理完营火，正在等待队友。");
-        } else if (networkActionPending_) {
-            networkHint_->setString(
-                "已提交选择，等待后端返回章节状态。");
+    if (!networkActionRequestId_.empty()) {
+        const auto response = network.takeChapterActionResult(networkActionRequestId_);
+        if (response && !response->success) {
+            networkActionRequestId_.clear();
+            setNetworkActionsEnabled(true);
+            if (response->errorCode == "STALE_STATE") {
+                network.requestChapterSnapshot();
+                networkHint_->setString("队友刚完成了选择。请重新选择休息或锻造。");
+            } else {
+                networkHint_->setString(response->message.empty()
+                    ? "营火选择未生效，请重新选择。"
+                    : response->message);
+            }
+            return;
         }
+        networkActionElapsed_ += delta;
+        if (networkActionElapsed_ >= 2.0f && !networkActionSyncRequested_) {
+            networkActionSyncRequested_ = true;
+            network.requestChapterSnapshot();
+            networkHint_->setString("正在核对营火选择是否生效……");
+        }
+        if (networkActionElapsed_ >= 6.0f) {
+            networkActionRequestId_.clear();
+            setNetworkActionsEnabled(true);
+            networkHint_->setString("未收到营火结果，请重新选择。");
+        }
+    }
+}
+
+bool RestSiteScene::submitNetworkRestAction(const char* action, std::size_t index) {
+    if (!networkActionRequestId_.empty()) return false;
+    auto& network = ui::runtime::CoopNetworkRuntime::instance();
+    networkActionRequestId_ = network.chapterAction(action, {}, index, true);
+    if (networkActionRequestId_.empty()) {
+        networkHint_->setString(network.localError().empty() ? "无法提交营火选择。" : network.localError());
+        return false;
+    }
+    networkActionElapsed_ = 0.0f;
+    networkActionSyncRequested_ = false;
+    setNetworkActionsEnabled(false);
+    networkHint_->setString("已提交选择，等待房主确认……");
+    return true;
+}
+
+void RestSiteScene::setNetworkActionsEnabled(bool enabled) {
+    for (auto* button : actionButtons_[0]) {
+        if (button) button->setEnabled(enabled);
     }
 }
 
@@ -1122,8 +1137,8 @@ bool RestSiteScene::buildOriginalRestCore() {
         std::function<void()> action;
     };
     std::vector<Option> options;
-    const int restAmount =
-        runtime.adventure().maxHp * 3 / 10;
+    const auto adventure = runtime.adventure();
+    const int restAmount = adventure.maxHp * 3 / 10;
     options.push_back({
         "heal",
         "休息",
@@ -1237,8 +1252,8 @@ bool RestSiteScene::buildOriginalRestCore() {
 
     const bool hasHatchRelic =
         std::any_of(
-            runtime.adventure().relicIds.begin(),
-            runtime.adventure().relicIds.end(),
+            adventure.relicIds.begin(),
+            adventure.relicIds.end(),
             [](const std::string& id) {
                 return id.find("egg") != std::string::npos ||
                        id.find("hatch") != std::string::npos;
@@ -1382,7 +1397,7 @@ bool RestSiteScene::buildOriginalRestCore() {
 void RestSiteScene::chooseAction(int playerIndex, RestAction action) {
     if (networkMode_) {
         if (playerIndex != 0 ||
-            networkActionPending_ ||
+            !networkActionRequestId_.empty() ||
             action == RestAction::Mend) {
             return;
         }
@@ -1391,23 +1406,7 @@ void RestSiteScene::chooseAction(int playerIndex, RestAction action) {
             openForgeOverlay(0);
             return;
         }
-        auto& network =
-            ui::runtime::CoopNetworkRuntime::instance();
-        networkActionPending_ = true;
-        const auto request =
-            network.chapterAction("REST");
-        for (auto* button : actionButtons_[0]) {
-            if (button) {
-                button->setEnabled(false);
-            }
-        }
-        if (request.empty() && networkHint_) {
-            networkActionPending_ = false;
-            networkHint_->setString(
-                network.localError().empty()
-                    ? "无法提交营火选择。"
-                    : network.localError());
-        }
+        submitNetworkRestAction("REST");
         return;
     }
     const int activePlayers = multiplayer_ ? 2 : 1;
@@ -1457,7 +1456,6 @@ void RestSiteScene::openForgeOverlay(int playerIndex) {
         if (!network.hasChapter() || playerIndex != 0) {
             return;
         }
-        forgePlayerIndex_ = 0;
         std::vector<std::string> deck;
         const auto& rawDeck =
             network.chapter()["masterDeck"];
@@ -1469,11 +1467,8 @@ void RestSiteScene::openForgeOverlay(int playerIndex) {
                           "definitionId",
                           std::string{}));
         }
-        forgePanel_ = ui::CardGridPanel::create(
-            "锻造",
-            "点击一张未升级的牌，确认后由后端升级。",
-            ui::CardGridPanel::Mode::Select);
         std::vector<ui::CardViewData> cards;
+        std::vector<std::size_t> deckSlots;
         const bool silent =
             network.chapter().value(
                 "characterId", std::string{}) ==
@@ -1495,6 +1490,7 @@ void RestSiteScene::openForgeOverlay(int playerIndex) {
                 continue;
             }
             const auto& card = definition->second;
+            deckSlots.push_back(index);
             cards.push_back({
                 characterId,
                 std::to_string(index),
@@ -1511,13 +1507,23 @@ void RestSiteScene::openForgeOverlay(int playerIndex) {
                 coreEffectText(card, true),
             });
         }
+        if (std::none_of(cards.begin(), cards.end(), [](const auto& card) { return card.playable; })) {
+            selections_[0] = RestAction::None;
+            networkHint_->setString("牌组中没有可锻造的卡牌，可以选择休息。");
+            return;
+        }
+        forgePlayerIndex_ = 0;
+        forgePanel_ = ui::CardGridPanel::create(
+            "锻造",
+            "点击一张未升级的牌，确认后由后端升级。",
+            ui::CardGridPanel::Mode::Select);
         forgePanel_->setDetailProvider(
-            [deck](std::size_t index) {
-                if (index >= deck.size()) {
+            [deck, deckSlots](std::size_t index) {
+                if (index >= deckSlots.size()) {
                     return std::string(
                         "卡牌信息不可用");
                 }
-                std::string id = deck[index];
+                std::string id = deck[deckSlots[index]];
                 const bool upgraded =
                     !id.empty() && id.back() == '+';
                 if (upgraded) {
@@ -1549,33 +1555,10 @@ void RestSiteScene::openForgeOverlay(int playerIndex) {
         forgePanel_->setCloseHandler(
             [this] { closeForgeOverlay(true); });
         forgePanel_->setSelectionHandler(
-            [this](std::size_t index) {
-                auto& active =
-                    ui::runtime::CoopNetworkRuntime::instance();
-                networkActionPending_ = true;
-                const auto request =
-                    active.chapterAction(
-                        "UPGRADE_CARD",
-                        {},
-                        index);
-                if (request.empty()) {
-                    networkActionPending_ = false;
-                    if (networkHint_) {
-                        networkHint_->setString(
-                            active.localError().empty()
-                                ? "无法提交锻造请求。"
-                                : active.localError());
-                    }
-                    return;
+            [this, deckSlots](std::size_t index) {
+                if (index < deckSlots.size() && submitNetworkRestAction("UPGRADE_CARD", deckSlots[index])) {
+                    closeForgeOverlay(false);
                 }
-                actionCommitted_[0] = true;
-                selections_[0] = RestAction::Forge;
-                for (auto* button : actionButtons_[0]) {
-                    if (button) {
-                        button->setEnabled(false);
-                    }
-                }
-                closeForgeOverlay(false);
             });
         forgePanel_->setCards(cards);
         addChild(forgePanel_, 30);
@@ -1812,7 +1795,7 @@ void RestSiteScene::refreshUI(bool animateHealth) {
 void RestSiteScene::openHudMap() {
     ui::SceneNavigator::push(
         AdventureMapScene::createScene(
-            multiplayer_, localPlayerIsHost_, true));
+            multiplayer_, localPlayerIsHost_, "返回营火"));
 }
 
 void RestSiteScene::showHudDeck() {

@@ -40,14 +40,16 @@ bool RoomScene::initWithHost(bool host) {
         host_ ? "房间 · 房主" : "房间 · 加入者",
         42.0f,
         Vec2(center.x, center.y + 250.0f));
-    ui::addLabel(
-        this,
-        host_
-            ? "真实 TCP 房间 · 端口 7777"
-            : "正在连接真实房主会话",
-        20.0f,
-        Vec2(center.x, center.y + 205.0f),
-        ui::inkMuted());
+    if (host_) {
+        ui::addLabel(this, "队友加入时填写的 IPv4 和端口", 18.0f,
+            Vec2(center.x, center.y + 210.0f), ui::inkMuted());
+        hostAddressLabel_ = ui::addLabel(this, "正在获取房间地址……", 20.0f,
+            Vec2(center.x, center.y + 175.0f), ui::ink(), Size(1080.0f, 52.0f));
+        hostAddressLabel_->setHorizontalAlignment(TextHAlignment::CENTER);
+    } else {
+        ui::addLabel(this, "正在连接真实房主会话", 20.0f,
+            Vec2(center.x, center.y + 205.0f), ui::inkMuted());
+    }
 
     memberLayer_ = Node::create();
     addChild(memberLayer_, 3);
@@ -99,6 +101,7 @@ bool RoomScene::initWithHost(bool host) {
 }
 
 void RoomScene::update(float) {
+    if (Director::getInstance()->getRunningScene() != this) return;
     auto& runtime =
         ui::runtime::CoopNetworkRuntime::instance();
     runtime.pump();
@@ -170,6 +173,14 @@ void RoomScene::leaveRoom() {
 void RoomScene::refreshStatus() {
     auto& runtime =
         ui::runtime::CoopNetworkRuntime::instance();
+    if (hostAddressLabel_) {
+        const auto addresses = runtime.hostJoinAddresses();
+        const auto addressText = !addresses.empty() ? addresses
+            : (runtime.active() ? "正在获取房间地址……" : "房间未启动");
+        if (hostAddressLabel_->getString() != addressText) {
+            hostAddressLabel_->setString(addressText);
+        }
+    }
     if (memberLayer_) {
         memberLayer_->removeAllChildren();
     }

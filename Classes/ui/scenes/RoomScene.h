@@ -26,6 +26,7 @@ private:
     cocos2d::Node* memberLayer_ = nullptr;
     cocos2d::MenuItemLabel* readyButton_ = nullptr;
     cocos2d::MenuItemLabel* startButton_ = nullptr;
+    cocos2d::Label* hostAddressLabel_ = nullptr;
     cocos2d::Label* roomHint_ = nullptr;
 };
 

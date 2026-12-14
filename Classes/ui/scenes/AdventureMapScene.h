@@ -13,7 +13,7 @@ public:
     static cocos2d::Scene* createScene(
         bool multiplayer = false,
         bool localPlayerIsHost = true,
-        bool returnToBattle = false);
+        const std::string& returnLabel = {});
     bool init() override;
     void update(float delta) override;
     bool initWithOptions(bool multiplayer, bool localPlayerIsHost);
@@ -43,7 +43,7 @@ private:
 
     bool multiplayer_ = false;
     bool localPlayerIsHost_ = true;
-    bool returnToBattle_ = false;
+    std::string returnLabel_;
     bool chapterNavigationLocked_ = false;
     std::string networkPhase_;
     std::uint64_t networkRevision_ = 0;
@@ -51,6 +51,7 @@ private:
     bool networkSnapshotRequested_ = false;
     float networkBattleWaitElapsed_ = 0.0f;
     bool networkBattleSnapshotRequested_ = false;
+    float guestMapSyncElapsed_ = 0.0f;
     cocos2d::Label* hint_ = nullptr;
     cocos2d::Label* consensusLabel_ = nullptr;
     cocos2d::Node* routeMarkerLayer_ = nullptr;

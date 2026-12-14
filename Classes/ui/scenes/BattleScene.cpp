@@ -3037,11 +3037,11 @@ void BattleScene::returnToMenu() {
 void BattleScene::returnToMap() {
     if (multiplayer_) {
         ui::SceneNavigator::push(
-            AdventureMapScene::createScene(true, localPlayerIsHost_, true));
+            AdventureMapScene::createScene(true, localPlayerIsHost_, "返回战斗"));
         return;
     }
     ui::SceneNavigator::push(
-        AdventureMapScene::createScene(false, true, true));
+        AdventureMapScene::createScene(false, true, "返回战斗"));
 }
 
 }  // namespace frontend

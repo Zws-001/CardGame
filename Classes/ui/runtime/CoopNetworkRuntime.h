@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "common/BattleContracts.h"
+#include "common/CommandResponse.h"
 
 class NetworkBattleGateway;
 class NetworkClient;
@@ -55,6 +56,7 @@ public:
 
     std::string roomId() const;
     std::string serverAddress() const;
+    std::string hostJoinAddresses() const;
     std::uint64_t roomRevision() const;
     std::uint32_t localPlayerId() const;
     std::uint32_t hostPlayerId() const;
@@ -62,6 +64,7 @@ public:
     const nlohmann::json& chapter() const;
     const nlohmann::json& latestBattle() const;
     const BattleSnapshot& latestBattleSnapshot() const;
+    bool hasCurrentChapterBattleSnapshot() const;
 
     std::string selectCharacter(const std::string& characterId);
     std::string setReady(bool ready);
@@ -70,7 +73,9 @@ public:
     std::string chapterAction(
         const std::string& action,
         const std::string& id = {},
-        std::size_t index = 0);
+        std::size_t index = 0,
+        bool trackResult = false);
+    std::optional<CommandResponse> takeChapterActionResult(const std::string& requestId);
     std::string requestChapterSnapshot();
 
     std::shared_ptr<RemoteBattleGateway> battleGateway() const;
@@ -80,6 +85,7 @@ private:
     CoopNetworkRuntime();
     void enqueue(nlohmann::json message);
     void processMessage(const nlohmann::json& message);
+    void readBattleSnapshot(const nlohmann::json& message);
     std::string submitNetwork(
         std::string type,
         nlohmann::json payload);
@@ -88,10 +94,11 @@ private:
     asio::io_context io_;
     asio::executor_work_guard<asio::io_context::executor_type> workGuard_;
     std::thread ioThread_;
-    std::mutex objectMutex_;
+    mutable std::mutex objectMutex_;
     std::mutex inboxMutex_;
     std::shared_ptr<NetworkHost> host_;
     std::shared_ptr<NetworkClient> client_;
+    std::string hostJoinAddresses_;
     std::shared_ptr<NetworkBattleGateway> chapterGateway_;
     std::shared_ptr<RemoteBattleGateway> battleGateway_;
     std::deque<nlohmann::json> inbox_;
@@ -108,9 +115,12 @@ private:
     std::string roomId_;
     std::string serverAddress_;
     std::string localError_;
+    std::string trackedChapterRequestId_;
+    std::optional<CommandResponse> chapterActionResult_;
     std::vector<CoopRoomMember> roomMembers_;
     nlohmann::json chapter_ = nlohmann::json::object();
     nlohmann::json latestBattle_ = nlohmann::json::object();
+    std::string battleSnapshotId_;
     BattleSnapshot latestBattleSnapshot_{};
 };
 

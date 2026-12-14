@@ -123,7 +123,7 @@ HostCommandDispatcher::DispatchResult HostCommandDispatcher::dispatch(
         }
     };
 
-    if (type == "PING" || type == "SYNC_REQ") {
+    if (type == "PING" || type == "SYNC_REQ" || type == "CHAPTER_SYNC_REQ") {
         return execute();
     }
 
@@ -227,11 +227,15 @@ HostCommandDispatcher::DispatchResult HostCommandDispatcher::process(
         if ((type == "START_CHAPTER_REQ" || type == "CHAPTER_SELECT_NODE_REQ") && sessionId)
             return reject("NOT_HOST", "Only the host can advance the chapter");
         if (type == "CHAPTER_SYNC_REQ") {
-            const auto view = battle_->chapterView(*actor);
+            auto view = battle_->chapterView(*actor);
             if (!view.is_object()) return reject("INVALID_PARAMETER", "No active chapter");
+            const bool inBattle = room.phase == RoomPhase::InBattle && view.value("phase", std::string{}) == "BATTLE";
+            if (inBattle) view["battleId"] = battleId_;
             auto body = resultPayload("OK", "");
-            body["chapter"] = view;
-            return {envelope("COMMAND_RES", id, roomId, "", std::move(body)).dump()};
+            body["chapter"] = std::move(view);
+            DispatchResult result{envelope("COMMAND_RES", id, roomId, "", std::move(body)).dump()};
+            if (inBattle) publishBattleTo(result, *actor, sessionId, "BATTLE_START", false);
+            return result;
         }
         if (type == "START_CHAPTER_REQ") {
             const auto eligibility = room_.canStart(id, roomId, unsignedField(payload.at("expectedRoomRevision")));
@@ -242,15 +246,15 @@ HostCommandDispatcher::DispatchResult HostCommandDispatcher::process(
         if (const auto view = battle_->chapterView(*actor); view.is_object()) body["chapterRevision"] = view.at("revision");
         DispatchResult result{envelope("COMMAND_RES", id, roomId, "", std::move(body)).dump()};
         if (reply.errorCode != "OK") return result;
-        publishChapter(result);
         if (!reply.battleId.empty()) {
             battleId_ = reply.battleId;
             encounterId_ = reply.encounterId;
             revision_ = 0;
             room_.beginBattle();
             result.roomChanged = true;
-            publishBattle(result, "BATTLE_START", true);
         }
+        publishChapter(result);
+        if (result.roomChanged) publishBattle(result, "BATTLE_START", true);
         return result;
     }
 
@@ -369,6 +373,8 @@ void HostCommandDispatcher::publishChapter(DispatchResult& result) const
     for (const auto& member : room.members) {
         auto view = battle_->chapterView(member.playerId);
         if (!view.is_object()) continue;
+        if (room.phase == RoomPhase::InBattle && view.value("phase", std::string{}) == "BATTLE")
+            view["battleId"] = battleId_;
         const auto recipient = member.playerId == room.hostId ? std::nullopt : room_.guestSessionId();
         result.publications.push_back({recipient, envelope("CHAPTER_STATE", "", room.roomId, "", std::move(view)).dump()});
     }
@@ -379,17 +385,21 @@ void HostCommandDispatcher::publishBattle(DispatchResult& result, const char* ty
 {
     const auto room = room_.snapshot();
     for (const auto& member : room.members) {
-        const auto view = battle_->view(member.playerId);
-        Json body = {
-            {"revision", revision_}, {"snapshot", view.snapshot},
-            {"events", withEvents ? view.events : Json::array()}, {"lastEventId", view.lastEventId}
-        };
-        if (std::string_view(type) == "BATTLE_START") {
-            body["encounterId"] = encounterId_;
-        }
         const auto recipient = member.playerId == room.hostId ? std::nullopt : room_.guestSessionId();
-        result.publications.push_back({recipient, envelope(type, "", room.roomId, battleId_, std::move(body)).dump()});
+        publishBattleTo(result, member.playerId, recipient, type, withEvents);
     }
+}
+
+void HostCommandDispatcher::publishBattleTo(DispatchResult& result, std::uint32_t player,
+    std::optional<SessionId> recipient, const char* type, bool withEvents) const
+{
+    const auto view = battle_->view(player);
+    Json body = {
+        {"revision", revision_}, {"snapshot", view.snapshot},
+        {"events", withEvents ? view.events : Json::array()}, {"lastEventId", view.lastEventId}
+    };
+    if (std::string_view(type) == "BATTLE_START") body["encounterId"] = encounterId_;
+    result.publications.push_back({recipient, envelope(type, "", room_.snapshot().roomId, battleId_, std::move(body)).dump()});
 }
 
 HostCommandDispatcher::DispatchResult HostCommandDispatcher::abortBattle(const char* reason)

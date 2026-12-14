@@ -243,6 +243,9 @@ set_target_properties(${APP_NAME} PROPERTIES
     CXX_EXTENSIONS OFF
 )
 target_link_libraries(${APP_NAME} PRIVATE cocos2d)
+if(WIN32)
+    target_link_libraries(${APP_NAME} PRIVATE iphlpapi)
+endif()
 if(TARGET GameCore)
     target_link_libraries(${APP_NAME} PRIVATE GameCore)
 endif()

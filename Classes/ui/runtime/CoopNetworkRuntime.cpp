@@ -12,10 +12,66 @@
 #include <chrono>
 #include <utility>
 
+#ifdef _WIN32
+#include <iphlpapi.h>
+#endif
+
 namespace frontend::ui::runtime {
 namespace {
 
 using Json = nlohmann::json;
+
+std::string describeJoinAddresses([[maybe_unused]] asio::io_context& io, std::uint16_t port) {
+    std::vector<asio::ip::address_v4> addresses;
+#ifdef _WIN32
+    ULONG size = 15 * 1024;
+    std::vector<unsigned char> buffer(size);
+    auto* adapters = reinterpret_cast<IP_ADAPTER_ADDRESSES*>(buffer.data());
+    constexpr ULONG flags = GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST |
+                            GAA_FLAG_SKIP_DNS_SERVER;
+    auto result = GetAdaptersAddresses(AF_INET, flags, nullptr, adapters, &size);
+    if (result == ERROR_BUFFER_OVERFLOW) {
+        buffer.resize(size);
+        adapters = reinterpret_cast<IP_ADAPTER_ADDRESSES*>(buffer.data());
+        result = GetAdaptersAddresses(AF_INET, flags, nullptr, adapters, &size);
+    }
+    if (result == NO_ERROR) {
+        for (auto* adapter = adapters; adapter; adapter = adapter->Next) {
+            if (adapter->OperStatus != IfOperStatusUp) continue;
+            for (auto* item = adapter->FirstUnicastAddress; item; item = item->Next) {
+                const auto* address = item->Address.lpSockaddr;
+                if (!address || address->sa_family != AF_INET) continue;
+                const auto* ipv4 = reinterpret_cast<const sockaddr_in*>(address);
+                addresses.emplace_back(ntohl(ipv4->sin_addr.s_addr));
+            }
+        }
+    }
+#else
+    asio::error_code error;
+    const auto name = asio::ip::host_name(error);
+    if (!error) {
+        asio::ip::tcp::resolver resolver(io);
+        for (const auto& entry : resolver.resolve(asio::ip::tcp::v4(), name, "", error)) {
+            addresses.push_back(entry.endpoint().address().to_v4());
+        }
+    }
+#endif
+    addresses.erase(std::remove_if(addresses.begin(), addresses.end(), [](const auto& address) {
+        return address.is_loopback() || address.is_unspecified();
+    }), addresses.end());
+    std::sort(addresses.begin(), addresses.end());
+    addresses.erase(std::unique(addresses.begin(), addresses.end()), addresses.end());
+
+    const auto suffix = ":" + std::to_string(port);
+    if (addresses.empty()) return "127.0.0.1" + suffix + "（仅本机可用）";
+
+    std::string display;
+    for (const auto& address : addresses) {
+        if (!display.empty()) display += "    ";
+        display += address.to_string() + suffix;
+    }
+    return display;
+}
 
 BattlePhase battlePhase(const std::string& name) {
     if (name == "INITIALIZING") return BattlePhase::Initializing;
@@ -212,9 +268,11 @@ bool CoopNetworkRuntime::startHost(
                 backend);
             const auto endpoint = host->listen(
                 {asio::ip::address_v4::any(), port});
+            auto joinAddresses = describeJoinAddresses(self->io_, endpoint.port());
             {
                 std::lock_guard<std::mutex> lock(self->objectMutex_);
                 self->host_ = std::move(host);
+                self->hostJoinAddresses_ = std::move(joinAddresses);
                 self->hostPlayerId_ = 1;
                 self->roomId_ = "room";
                 self->serverAddress_ =
@@ -283,6 +341,7 @@ void CoopNetworkRuntime::leave() {
         client = client_;
         host_.reset();
         client_.reset();
+        hostJoinAddresses_.clear();
     }
     asio::post(io_, [host, client] {
         if (host) {
@@ -323,6 +382,17 @@ void CoopNetworkRuntime::processMessage(const Json& message) {
     const auto type = message.value("type", std::string{});
     const auto payload = message.value(
         "payload", Json::object());
+    if ((type == "COMMAND_RES" || type == "LOCAL_ERROR" || type == "ERROR") &&
+        !trackedChapterRequestId_.empty() &&
+        message.value("requestId", std::string{}) == trackedChapterRequestId_) {
+        chapterActionResult_ = CommandResponse{
+            trackedChapterRequestId_,
+            payload.value("ok", false),
+            payload.value("errorCode", std::string{}),
+            payload.value("message", std::string{}),
+            unsignedValue(payload.value("chapterRevision", Json(0))),
+        };
+    }
     if (type == "ERROR" || type == "LOCAL_ERROR") {
         localError_ = payload.value(
             "message",
@@ -350,14 +420,7 @@ void CoopNetworkRuntime::processMessage(const Json& message) {
     if (type == "SYNC_RES") {
         if (payload.contains("snapshot") &&
             payload["snapshot"].is_object()) {
-            latestBattle_ = payload;
-            try {
-                latestBattleSnapshot_ =
-                    parseBattleSnapshot(payload["snapshot"]);
-            } catch (const std::exception&) {
-                localError_ =
-                    "无法解析后端战斗快照";
-            }
+            readBattleSnapshot(message);
         }
         battleGateway_->receive(message);
         return;
@@ -428,16 +491,24 @@ void CoopNetworkRuntime::processMessage(const Json& message) {
         type == "BATTLE_UPDATE" ||
         type == "BATTLE_END") {
         if (type != "BATTLE_END") {
-            latestBattle_ = payload;
-            try {
-                latestBattleSnapshot_ =
-                    parseBattleSnapshot(payload.at("snapshot"));
-            } catch (const std::exception&) {
-                localError_ =
-                    "无法解析后端战斗快照";
-            }
+            readBattleSnapshot(message);
+        } else if (message.value("battleId", std::string{}) == battleSnapshotId_) {
+            battleSnapshotId_.clear();
         }
         battleGateway_->receive(message);
+    }
+}
+
+void CoopNetworkRuntime::readBattleSnapshot(const Json& message) {
+    try {
+        const auto& payload = message.at("payload");
+        auto snapshot = parseBattleSnapshot(payload.at("snapshot"));
+        auto id = message.at("battleId").get<std::string>();
+        latestBattle_ = payload;
+        latestBattleSnapshot_ = std::move(snapshot);
+        battleSnapshotId_ = std::move(id);
+    } catch (const std::exception&) {
+        localError_ = "无法解析后端战斗快照";
     }
 }
 
@@ -486,6 +557,11 @@ std::string CoopNetworkRuntime::serverAddress() const {
     return serverAddress_;
 }
 
+std::string CoopNetworkRuntime::hostJoinAddresses() const {
+    std::lock_guard<std::mutex> lock(objectMutex_);
+    return hostJoinAddresses_;
+}
+
 std::uint64_t CoopNetworkRuntime::roomRevision() const {
     return roomRevision_;
 }
@@ -514,6 +590,14 @@ const Json& CoopNetworkRuntime::latestBattle() const {
 const BattleSnapshot&
 CoopNetworkRuntime::latestBattleSnapshot() const {
     return latestBattleSnapshot_;
+}
+
+bool CoopNetworkRuntime::hasCurrentChapterBattleSnapshot() const {
+    const auto expected = chapter_.value("battleId", std::string{});
+    const auto phase = latestBattleSnapshot_.phase;
+    return !battleSnapshotId_.empty() && !latestBattleSnapshot_.players.empty() &&
+        (phase == BattlePhase::Initializing || phase == BattlePhase::Player || phase == BattlePhase::Enemy) &&
+        (expected.empty() || expected == battleSnapshotId_);
 }
 
 std::string CoopNetworkRuntime::selectCharacter(
@@ -547,16 +631,28 @@ std::string CoopNetworkRuntime::selectChapterNode(int nodeId) {
 std::string CoopNetworkRuntime::chapterAction(
     const std::string& action,
     const std::string& id,
-    std::size_t index) {
+    std::size_t index,
+    bool trackResult) {
     if (!hasChapter_) {
         return {};
     }
-    return chapterGateway_->chapterAction(
+    auto requestId = chapterGateway_->chapterAction(
         action,
         unsignedValue(chapter_.value(
             "revision", Json(0))),
         id,
         index);
+    if (trackResult) {
+        trackedChapterRequestId_ = requestId;
+        chapterActionResult_.reset();
+    }
+    return requestId;
+}
+
+std::optional<CommandResponse> CoopNetworkRuntime::takeChapterActionResult(const std::string& requestId) {
+    if (!chapterActionResult_ || chapterActionResult_->requestId != requestId) return std::nullopt;
+    trackedChapterRequestId_.clear();
+    return std::exchange(chapterActionResult_, std::nullopt);
 }
 
 std::string CoopNetworkRuntime::requestChapterSnapshot() {
@@ -602,9 +698,12 @@ void CoopNetworkRuntime::resetUiState() {
     hostPlayerId_ = 0;
     roomId_.clear();
     localError_.clear();
+    trackedChapterRequestId_.clear();
+    chapterActionResult_.reset();
     roomMembers_.clear();
     chapter_ = Json::object();
     latestBattle_ = Json::object();
+    battleSnapshotId_.clear();
     latestBattleSnapshot_ = {};
 }
 

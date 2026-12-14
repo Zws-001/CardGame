@@ -550,7 +550,7 @@ void ShopScene::openMap() {
         AdventureMapScene::createScene(
             multiplayer_,
             localPlayerIsHost_,
-            true));
+            "返回商店"));
 }
 
 void ShopScene::openDeck() {

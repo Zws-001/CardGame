@@ -149,10 +149,10 @@ void drawDashedRoute(
 Scene* AdventureMapScene::createScene(
     bool multiplayer,
     bool localPlayerIsHost,
-    bool returnToBattle) {
+    const std::string& returnLabel) {
     auto scene = new (std::nothrow) AdventureMapScene();
     if (scene) {
-        scene->returnToBattle_ = returnToBattle;
+        scene->returnLabel_ = returnLabel;
     }
     if (scene &&
         scene->initWithOptions(multiplayer, localPlayerIsHost)) {
@@ -932,7 +932,7 @@ bool AdventureMapScene::buildSinglePlayerMap() {
 
     auto backMenu = Menu::create(
         ui::makeMenuButton(
-            returnToBattle_ ? "返回战斗" : "返回主菜单",
+            returnLabel_.empty() ? "返回主菜单" : returnLabel_,
             Vec2(origin.x + 100.0f, origin.y + 55.0f),
             [this] { returnToMenu(); },
             20.0f),
@@ -1082,7 +1082,7 @@ bool AdventureMapScene::buildMultiplayerMap() {
                                   : Color4B(102, 74, 48, 190)));
             coreMapCanvas_->addChild(glow, 3);
         }
-        if (nodeAvailable && network.isHost()) {
+        if (nodeAvailable && network.isHost() && returnLabel_.empty()) {
             auto hit = Node::create();
             hit->setPosition(position);
             coreMapCanvas_->addChild(hit, 7);
@@ -1122,7 +1122,9 @@ bool AdventureMapScene::buildMultiplayerMap() {
     }
 
     hint_ = ui::makeLabel(
-        network.isHost()
+        !returnLabel_.empty()
+            ? "地图预览 · 点击「" + returnLabel_ + "」继续。"
+            : network.isHost()
             ? "选择高亮节点，后端将同步全队路线。"
             : "等待房主选择下一节点。",
         16.0f,
@@ -1162,14 +1164,25 @@ bool AdventureMapScene::buildMultiplayerMap() {
     }
     auto* hud = ui::BattleHud::create(
         hudData,
-        [] {},
+        [this] {
+            if (!returnLabel_.empty()) returnToMenu();
+        },
         [this] { showNetworkDeck(); },
         [] {});
     addChild(hud, 100);
 
-    menuBackButton_ = ui::makeRibbonBackButton(
-        Vec2(origin.x + 90.0f, origin.y + 72.0f),
-        [this] { returnToMenu(); });
+    if (!returnLabel_.empty()) {
+        auto* back = ui::makeMenuButton(returnLabel_,
+            Vec2(origin.x + 145.0f, origin.y + 72.0f),
+            [this] { returnToMenu(); }, 22.0f);
+        auto* menu = Menu::create(back, nullptr);
+        menu->setPosition(Vec2::ZERO);
+        menuBackButton_ = menu;
+    } else {
+        menuBackButton_ = ui::makeRibbonBackButton(
+            Vec2(origin.x + 90.0f, origin.y + 72.0f),
+            [this] { returnToMenu(); });
+    }
     addChild(menuBackButton_, 110);
 
     coreMapScrollMax_ =
@@ -1217,8 +1230,6 @@ bool AdventureMapScene::buildMultiplayerMap() {
     };
     _eventDispatcher->addEventListenerWithSceneGraphPriority(
         drag, this);
-    networkPhase_ =
-        chapter.value("phase", std::string("MAP"));
     networkRevision_ = static_cast<std::uint64_t>(
         chapter.value(
             "revision", static_cast<std::uint64_t>(0)));
@@ -1399,12 +1410,17 @@ void AdventureMapScene::selectMultiplayerNode(const std::string& nodeId) {
 }
 
 void AdventureMapScene::update(float delta) {
-    if (!multiplayer_) {
+    // Cocos starts scheduling the incoming scene before its fade completes.
+    // A replacement during that fade can be overwritten by the original transition.
+    if (!multiplayer_ || Director::getInstance()->getRunningScene() != this) {
         return;
     }
     auto& network =
         ui::runtime::CoopNetworkRuntime::instance();
     network.pump();
+    if (!returnLabel_.empty()) {
+        return;
+    }
     if (!network.hasChapter()) {
         if (hint_ && network.active()) {
             hint_->setString(
@@ -1422,14 +1438,37 @@ void AdventureMapScene::update(float delta) {
         chapter.value(
             "revision", static_cast<std::uint64_t>(0)));
     const bool chapterChanged = network.chapterChanged();
+    const bool hasBattleSnapshot = network.hasCurrentChapterBattleSnapshot();
+    const bool waitingForBattleChapter =
+        phase == "MAP" && hasBattleSnapshot;
+    if (waitingForBattleChapter) {
+        networkBattleWaitElapsed_ += delta;
+        if (!networkBattleSnapshotRequested_ || networkBattleWaitElapsed_ >= 2.0f) {
+            network.requestChapterSnapshot();
+            networkBattleSnapshotRequested_ = true;
+            networkBattleWaitElapsed_ = 0.0f;
+        }
+        updateHint("已收到战斗，正在同步房主选择的节点……");
+        return;
+    }
+    if (!network.isHost() && phase == "MAP" && network.connected()) {
+        guestMapSyncElapsed_ += delta;
+        if (guestMapSyncElapsed_ >= 2.0f) {
+            guestMapSyncElapsed_ = 0.0f;
+            network.requestChapterSnapshot();
+        }
+    } else {
+        guestMapSyncElapsed_ = 0.0f;
+    }
     const bool waitingForBattleSnapshot =
         (phase == "BATTLE" || phase == "INITIALIZING") &&
-        network.latestBattleSnapshot().players.empty();
+        !hasBattleSnapshot;
     if (waitingForBattleSnapshot) {
         networkBattleWaitElapsed_ += delta;
         if (networkBattleWaitElapsed_ >= 0.8f &&
             !networkBattleSnapshotRequested_) {
             networkBattleSnapshotRequested_ = true;
+            network.requestChapterSnapshot();
             if (auto gateway = network.battleGateway()) {
                 gateway->requestSnapshot();
             }
@@ -1437,6 +1476,7 @@ void AdventureMapScene::update(float delta) {
         }
         if (networkBattleWaitElapsed_ >= 5.0f) {
             if (networkBattleSnapshotRequested_) {
+                network.requestChapterSnapshot();
                 if (auto gateway = network.battleGateway()) {
                     gateway->requestSnapshot();
                 }
@@ -1550,26 +1590,24 @@ void AdventureMapScene::syncNetworkChapter() {
     if (phase == networkPhase_) {
         return;
     }
-    networkPhase_ = phase;
     if (phase == "BATTLE" ||
         phase == "INITIALIZING") {
-        if (network.latestBattleSnapshot().players.empty()) {
-            updateHint("正在加载真实战斗快照……");
-            networkPhase_.clear();
+        if (!network.hasCurrentChapterBattleSnapshot()) {
             return;
         }
         auto scene = BattleScene::createNetworkScene(
             false, localPlayerIsHost_);
         if (scene) {
+            networkPhase_ = phase;
             ui::SceneNavigator::replace(scene);
         } else {
             updateHint("战斗场景无法读取后端快照。");
-            networkPhase_.clear();
         }
         return;
     }
+    networkPhase_ = phase;
     if (phase == "REWARD" ||
-        phase == "RELIC_REWARD") {
+        phase == "RELIC_REWARD" || phase == "POTION_REWARD") {
         ui::SceneNavigator::replace(
             RewardScene::createScene(true, localPlayerIsHost_));
         return;
@@ -1694,7 +1732,7 @@ void AdventureMapScene::refreshRouteMarkers() {
 }
 
 void AdventureMapScene::returnToMenu() {
-    if (returnToBattle_) {
+    if (!returnLabel_.empty()) {
         ui::SceneNavigator::pop();
         return;
     }

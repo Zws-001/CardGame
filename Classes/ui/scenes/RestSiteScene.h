@@ -39,7 +39,9 @@ private:
     bool buildOriginalRestCore();
     bool buildOriginalRestCoop();
     bool buildNetworkRest();
-    void syncNetworkRest();
+    void syncNetworkRest(float delta);
+    bool submitNetworkRestAction(const char* action, std::size_t index = 0);
+    void setNetworkActionsEnabled(bool enabled);
     void openHudMap();
     void showHudDeck();
 
@@ -60,7 +62,9 @@ private:
     ui::CardGridPanel* forgePanel_ = nullptr;
     int forgePlayerIndex_ = -1;
     bool networkMode_ = false;
-    bool networkActionPending_ = false;
+    std::string networkActionRequestId_;
+    float networkActionElapsed_ = 0.0f;
+    bool networkActionSyncRequested_ = false;
     cocos2d::Label* networkHint_ = nullptr;
 };
 

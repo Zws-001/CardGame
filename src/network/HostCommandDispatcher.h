@@ -53,6 +53,8 @@ private:
     DispatchResult abortBattle(const char* reason);
     void publishChapter(DispatchResult& result) const;
     void publishBattle(DispatchResult& result, const char* type, bool withEvents) const;
+    void publishBattleTo(DispatchResult& result, std::uint32_t player,
+        std::optional<SessionId> recipient, const char* type, bool withEvents) const;
 
     RoomSession& room_;
     BattleBackend* battle_;

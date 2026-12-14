@@ -7,7 +7,7 @@
 #include "ui/scenes/MainMenuScene.h"
 #include "ui/scenes/RoomScene.h"
 
-#include <cstdlib>
+#include <charconv>
 
 USING_NS_CC;
 
@@ -39,21 +39,29 @@ bool MultiplayerScene::init() {
 
     ui::addLabel(
         this,
-        "房主 IP 地址",
+        "房主 IPv4 地址和端口",
         18.0f,
         Vec2(center.x, center.y - 28.0f),
         ui::inkMuted());
+    const Size addressSize(360.0f, 44.0f);
+    const Vec2 addressPosition(center.x, center.y - 72.0f);
+    auto* addressPanel = ui::makePanel(addressSize);
+    addressPanel->setPosition(addressPosition);
+    addChild(addressPanel, 2);
     addressField_ = cocos2d::ui::TextField::create(
-        "127.0.0.1:7777",
+        "例如 192.168.1.20:7777",
         ui::fontPath(),
-        22.0f);
+        22);
     addressField_->setMaxLengthEnabled(true);
     addressField_->setMaxLength(64);
+    addressField_->setPlaceHolderColor(ui::inkMuted());
+    addressField_->setTextColor(ui::ink());
+    addressField_->setCursorEnabled(true);
     addressField_->setTextHorizontalAlignment(
         cocos2d::TextHAlignment::CENTER);
-    addressField_->setContentSize(Size(360.0f, 44.0f));
-    addressField_->setPosition(
-        Vec2(center.x, center.y - 72.0f));
+    addressField_->ignoreContentAdaptWithSize(false);
+    addressField_->setContentSize(addressSize);
+    addressField_->setPosition(addressPosition);
     addChild(addressField_, 3);
 
     auto menu = Menu::create(
@@ -106,15 +114,14 @@ void MultiplayerScene::openRoom(bool host) {
     const auto colon = text.rfind(':');
     if (colon != std::string::npos) {
         address = text.substr(0, colon);
-        try {
-            port = static_cast<std::uint16_t>(
-                std::stoul(text.substr(colon + 1)));
-        } catch (...) {
-            if (hint_) {
-                hint_->setString("端口格式不正确。");
-            }
+        unsigned parsedPort = 0;
+        const char* const end = text.data() + text.size();
+        const auto parsed = std::from_chars(text.data() + colon + 1, end, parsedPort);
+        if (parsed.ec != std::errc{} || parsed.ptr != end || parsedPort == 0 || parsedPort > 65535) {
+            hint_->setString("端口必须是 1 到 65535 之间的整数。");
             return;
         }
+        port = static_cast<std::uint16_t>(parsedPort);
     }
     if (!runtime.joinHost(address, port, "队友")) {
         if (hint_) {

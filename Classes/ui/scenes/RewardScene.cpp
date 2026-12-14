@@ -1076,7 +1076,7 @@ void RewardScene::leaveReward() {
 void RewardScene::openHudMap() {
     ui::SceneNavigator::push(
         AdventureMapScene::createScene(
-            multiplayer_, localPlayerIsHost_, true));
+            multiplayer_, localPlayerIsHost_, "返回奖励"));
 }
 
 void RewardScene::showHudDeck() {

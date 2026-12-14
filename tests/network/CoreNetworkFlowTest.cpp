@@ -194,6 +194,14 @@ void verifyNetwork(Flow flow, bool useCore = false, bool chapter = false, bool f
                 "Host could not open the first battle");
         waitFor(io, [&] { return find(guestMessages, "BATTLE_START"); }, "First chapter battle did not start");
         const auto firstBattle = find(guestMessages, "BATTLE_START")->at("battleId").get<std::string>();
+        require(state(hostMessages)["battleId"] == firstBattle &&
+                state(guestMessages)["battleId"] == firstBattle &&
+                state(guestMessages)["phase"] == "BATTLE",
+                "The chapter update did not identify the guest's active battle");
+        const auto guestRecovery = reply(io, guestMessages, guestGateway.requestChapterSnapshot());
+        require(guestRecovery.at("ok") && guestRecovery.at("chapter").at("battleId") == firstBattle &&
+                guestRecovery.at("chapter").at("selfPlayerId") == 2,
+                "Chapter recovery did not identify the active battle for the guest");
         require(reply(io, guestMessages, guestGateway.usePotion(1, 0, 0))["errorCode"] == "INVALID_POTION_SLOT",
                 "Guest potion request did not reach the Core");
         require(reply(io, hostMessages, hostGateway.usePotion(1, 0, 0, true))["errorCode"] == "INVALID_POTION_SLOT",
@@ -344,8 +352,31 @@ void verifyNetwork(Flow flow, bool useCore = false, bool chapter = false, bool f
                         send("CHOOSE_RELIC", progress["relicRewards"][0]);
                         choseRelic = true;
                     } else if (progress["phase"] == "REST") {
-                        send("REST");
-                        rested = true;
+                        if (actor == 1) {
+                            send("REST");
+                            if (!rested) {
+                                const auto staleRevision = progress["revision"].get<std::uint64_t>();
+                                const auto rejected = reply(io, guestMessages,
+                                    guestGateway.chapterAction("UPGRADE_CARD", staleRevision, {}, 0));
+                                require(rejected.at("errorCode") == "STALE_STATE",
+                                    "Campfire accepted a choice based on the previous revision");
+                            }
+                        } else if (!rested) {
+                            const auto& deck = progress.at("masterDeck");
+                            const auto slot = std::find_if(deck.begin(), deck.end(), [](const Json& card) {
+                                const auto id = card.get<std::string>();
+                                return !id.empty() && id.back() != '+';
+                            });
+                            require(slot != deck.end(), "Campfire fixture has no upgradeable card");
+                            const auto index = static_cast<std::size_t>(slot - deck.begin());
+                            send("UPGRADE_CARD", "", index);
+                            require(state(guestMessages)["masterDeck"][index] == slot->get<std::string>() + "+" &&
+                                    state(guestMessages)["phase"] == "MAP",
+                                "Guest could not retry forge with the new campfire revision");
+                            rested = true;
+                        } else {
+                            send("REST");
+                        }
                     } else if (progress["phase"] == "SHOP") {
                         if (!boughtCard && progress["gold"] >= progress["shop"][0]["price"]) {
                             send("SELECT_SHOP_ITEM",progress.at("shopView").at("shopId").get<std::string>());

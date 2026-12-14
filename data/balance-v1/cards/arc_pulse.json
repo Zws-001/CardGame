@@ -1,0 +1,26 @@
+{
+  "cost": 1,
+  "destination": "Discard",
+  "effects": [
+    {
+      "amount": 6,
+      "hitCount": 1,
+      "type": "Damage"
+    }
+  ],
+  "id": "arc_pulse",
+  "target": "SingleEnemy",
+  "type": "Attack",
+  "name": "电弧脉冲",
+  "upgrade": {
+    "id": "arc_pulse+",
+    "cost": 1,
+    "effects": [
+      {
+        "amount": 8,
+        "hitCount": 1,
+        "type": "Damage"
+      }
+    ]
+  }
+}

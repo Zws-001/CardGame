@@ -1,12 +1,12 @@
 {
-  "version": "trial-5-shop",
+  "version": "balance-1-core-compatible",
   "cards": [
     {
-      "cost": 1,
+      "cost": 2,
       "destination": "Power",
       "effects": [
         {
-          "amount": 2,
+          "amount": 1,
           "hitCount": 1,
           "type": "NoxiousFumes"
         }
@@ -22,14 +22,37 @@
         "Poison"
       ],
       "assetId": "cards/acid_circuit",
-      "description": "每回合开始时对所有敌人施加2层中毒。"
+      "description": "每回合开始向所有敌人施加中毒 1"
+    },
+    {
+      "cost": 2,
+      "destination": "Power",
+      "effects": [
+        {
+          "amount": 1,
+          "hitCount": 1,
+          "type": "NoxiousFumes"
+        }
+      ],
+      "id": "acid_circuit+",
+      "target": "Self",
+      "type": "Power",
+      "name": "酸蚀回路+",
+      "characterId": "pathfinder",
+      "rarity": "RARE",
+      "keywordIds": [
+        "NoxiousFumes",
+        "Poison"
+      ],
+      "assetId": "cards/acid_circuit",
+      "description": "每回合开始向所有敌人施加中毒 1"
     },
     {
       "cost": 1,
       "destination": "Discard",
       "effects": [
         {
-          "amount": 7,
+          "amount": 6,
           "hitCount": 1,
           "type": "Damage"
         }
@@ -44,7 +67,29 @@
         "Damage"
       ],
       "assetId": "cards/arc_pulse",
-      "description": "对一个敌人造成7点伤害。"
+      "description": "造成伤害 6"
+    },
+    {
+      "cost": 1,
+      "destination": "Discard",
+      "effects": [
+        {
+          "amount": 8,
+          "hitCount": 1,
+          "type": "Damage"
+        }
+      ],
+      "id": "arc_pulse+",
+      "target": "SingleEnemy",
+      "type": "Attack",
+      "name": "电弧脉冲+",
+      "characterId": "common",
+      "rarity": "COMMON",
+      "keywordIds": [
+        "Damage"
+      ],
+      "assetId": "cards/arc_pulse",
+      "description": "造成伤害 8"
     },
     {
       "cost": 1,
@@ -66,7 +111,29 @@
         "Block"
       ],
       "assetId": "cards/bulkhead",
-      "description": "获得6点格挡。"
+      "description": "获得格挡 6"
+    },
+    {
+      "cost": 1,
+      "destination": "Discard",
+      "effects": [
+        {
+          "amount": 8,
+          "hitCount": 1,
+          "type": "Block"
+        }
+      ],
+      "id": "bulkhead+",
+      "target": "Self",
+      "type": "Skill",
+      "name": "隔离护板+",
+      "characterId": "common",
+      "rarity": "COMMON",
+      "keywordIds": [
+        "Block"
+      ],
+      "assetId": "cards/bulkhead",
+      "description": "获得格挡 8"
     },
     {
       "cost": 1,
@@ -90,7 +157,31 @@
         "Poison"
       ],
       "assetId": "cards/compound_reagent",
-      "description": "使目标的中毒层数翻倍。消耗。"
+      "description": "中毒层数倍增 2"
+    },
+    {
+      "cost": 1,
+      "destination": "Exhaust",
+      "effects": [
+        {
+          "amount": 2,
+          "hitCount": 1,
+          "type": "MultiplyPoison"
+        }
+      ],
+      "id": "compound_reagent+",
+      "target": "SingleEnemy",
+      "type": "Skill",
+      "name": "复合试剂+",
+      "characterId": "pathfinder",
+      "rarity": "RARE",
+      "keywordIds": [
+        "MultiplyPoison",
+        "Exhaust",
+        "Poison"
+      ],
+      "assetId": "cards/compound_reagent",
+      "description": "中毒层数倍增 2"
     },
     {
       "cost": 1,
@@ -113,14 +204,37 @@
         "Exhaust"
       ],
       "assetId": "cards/corrode",
-      "description": "对目标施加4层中毒。消耗。"
+      "description": "施加中毒 4"
+    },
+    {
+      "cost": 1,
+      "destination": "Exhaust",
+      "effects": [
+        {
+          "amount": 5,
+          "hitCount": 1,
+          "type": "Poison"
+        }
+      ],
+      "id": "corrode+",
+      "target": "SingleEnemy",
+      "type": "Skill",
+      "name": "腐蚀剂+",
+      "characterId": "pathfinder",
+      "rarity": "COMMON",
+      "keywordIds": [
+        "Poison",
+        "Exhaust"
+      ],
+      "assetId": "cards/corrode",
+      "description": "施加中毒 5"
     },
     {
       "cost": 1,
       "destination": "Discard",
       "effects": [
         {
-          "amount": 4,
+          "amount": 3,
           "hitCount": 2,
           "type": "Damage"
         }
@@ -135,7 +249,29 @@
         "Damage"
       ],
       "assetId": "cards/crossfire",
-      "description": "对所有敌人各造成两次4点伤害。"
+      "description": "造成伤害 3"
+    },
+    {
+      "cost": 1,
+      "destination": "Discard",
+      "effects": [
+        {
+          "amount": 5,
+          "hitCount": 2,
+          "type": "Damage"
+        }
+      ],
+      "id": "crossfire+",
+      "target": "AllEnemies",
+      "type": "Attack",
+      "name": "交叉火力+",
+      "characterId": "common",
+      "rarity": "COMMON",
+      "keywordIds": [
+        "Damage"
+      ],
+      "assetId": "cards/crossfire",
+      "description": "造成伤害 5"
     },
     {
       "cost": 1,
@@ -158,7 +294,30 @@
         "Block"
       ],
       "assetId": "cards/iron_shell",
-      "description": "每次结束回合时获得2点格挡。"
+      "description": "获得回合末格挡 2"
+    },
+    {
+      "cost": 1,
+      "destination": "Power",
+      "effects": [
+        {
+          "amount": 2,
+          "hitCount": 1,
+          "type": "Metallicize"
+        }
+      ],
+      "id": "iron_shell+",
+      "target": "Self",
+      "type": "Power",
+      "name": "铁壳+",
+      "characterId": "engineer",
+      "rarity": "RARE",
+      "keywordIds": [
+        "Metallicize",
+        "Block"
+      ],
+      "assetId": "cards/iron_shell",
+      "description": "获得回合末格挡 2"
     },
     {
       "cost": 1,
@@ -180,7 +339,29 @@
         "Strength"
       ],
       "assetId": "cards/overcharge",
-      "description": "本场战斗获得2点力量。"
+      "description": "获得力量 2"
+    },
+    {
+      "cost": 1,
+      "destination": "Power",
+      "effects": [
+        {
+          "amount": 3,
+          "hitCount": 1,
+          "type": "Strength"
+        }
+      ],
+      "id": "overcharge+",
+      "target": "Self",
+      "type": "Power",
+      "name": "过载+",
+      "characterId": "engineer",
+      "rarity": "COMMON",
+      "keywordIds": [
+        "Strength"
+      ],
+      "assetId": "cards/overcharge",
+      "description": "获得力量 3"
     },
     {
       "cost": 1,
@@ -203,7 +384,30 @@
         "Block"
       ],
       "assetId": "cards/pressure_ram",
-      "description": "对目标造成等同于当前格挡值的伤害。"
+      "description": "格挡转伤害 0"
+    },
+    {
+      "cost": 1,
+      "destination": "Discard",
+      "effects": [
+        {
+          "amount": 0,
+          "hitCount": 1,
+          "type": "BlockDamage"
+        }
+      ],
+      "id": "pressure_ram+",
+      "target": "SingleEnemy",
+      "type": "Attack",
+      "name": "压力冲锤+",
+      "characterId": "engineer",
+      "rarity": "COMMON",
+      "keywordIds": [
+        "BlockDamage",
+        "Block"
+      ],
+      "assetId": "cards/pressure_ram",
+      "description": "格挡转伤害 0"
     },
     {
       "cost": 0,
@@ -231,7 +435,35 @@
         "Draw"
       ],
       "assetId": "cards/recycle",
-      "description": "选择1张手牌弃掉，然后抽2张牌。"
+      "description": "弃牌 1；抽牌 2"
+    },
+    {
+      "cost": 0,
+      "destination": "Discard",
+      "effects": [
+        {
+          "amount": 1,
+          "hitCount": 1,
+          "type": "Discard"
+        },
+        {
+          "amount": 3,
+          "hitCount": 1,
+          "type": "Draw"
+        }
+      ],
+      "id": "recycle+",
+      "target": "Self",
+      "type": "Skill",
+      "name": "回收+",
+      "characterId": "common",
+      "rarity": "COMMON",
+      "keywordIds": [
+        "Discard",
+        "Draw"
+      ],
+      "assetId": "cards/recycle",
+      "description": "弃牌 1；抽牌 3"
     },
     {
       "cost": 2,
@@ -254,14 +486,37 @@
         "Block"
       ],
       "assetId": "cards/seal_bulkhead",
-      "description": "本场战斗在回合开始时保留格挡。"
+      "description": "保留格挡 1"
+    },
+    {
+      "cost": 2,
+      "destination": "Power",
+      "effects": [
+        {
+          "amount": 1,
+          "hitCount": 1,
+          "type": "Barricade"
+        }
+      ],
+      "id": "seal_bulkhead+",
+      "target": "Self",
+      "type": "Power",
+      "name": "封闭舱门+",
+      "characterId": "engineer",
+      "rarity": "RARE",
+      "keywordIds": [
+        "Barricade",
+        "Block"
+      ],
+      "assetId": "cards/seal_bulkhead",
+      "description": "保留格挡 1"
     },
     {
       "cost": 0,
       "destination": "Discard",
       "effects": [
         {
-          "amount": 2,
+          "amount": 1,
           "hitCount": 1,
           "type": "Draw"
         }
@@ -276,7 +531,29 @@
         "Draw"
       ],
       "assetId": "cards/signal_boost",
-      "description": "抽2张牌。"
+      "description": "抽牌 1"
+    },
+    {
+      "cost": 0,
+      "destination": "Discard",
+      "effects": [
+        {
+          "amount": 2,
+          "hitCount": 1,
+          "type": "Draw"
+        }
+      ],
+      "id": "signal_boost+",
+      "target": "Self",
+      "type": "Skill",
+      "name": "信号增强+",
+      "characterId": "common",
+      "rarity": "RARE",
+      "keywordIds": [
+        "Draw"
+      ],
+      "assetId": "cards/signal_boost",
+      "description": "抽牌 2"
     },
     {
       "target": "AllEnemies",
@@ -298,7 +575,29 @@
         "Damage"
       ],
       "assetId": "cards/static_shower",
-      "description": "对所有敌人各造成两次3点伤害。"
+      "description": "造成伤害 3"
+    },
+    {
+      "target": "AllEnemies",
+      "id": "static_shower+",
+      "name": "静电暴雨+",
+      "effects": [
+        {
+          "hitCount": 2,
+          "type": "Damage",
+          "amount": 5
+        }
+      ],
+      "destination": "Discard",
+      "type": "Attack",
+      "cost": 1,
+      "characterId": "common",
+      "rarity": "RARE",
+      "keywordIds": [
+        "Damage"
+      ],
+      "assetId": "cards/static_shower",
+      "description": "造成伤害 5"
     },
     {
       "target": "SingleEnemy",
@@ -308,7 +607,7 @@
         {
           "hitCount": 1,
           "type": "Damage",
-          "amount": 5
+          "amount": 4
         },
         {
           "hitCount": 1,
@@ -326,7 +625,35 @@
         "Vulnerable"
       ],
       "assetId": "cards/fault_line",
-      "description": "对目标造成5点伤害并施加2层易伤。"
+      "description": "造成伤害 4；施加易伤 2"
+    },
+    {
+      "target": "SingleEnemy",
+      "id": "fault_line+",
+      "name": "断层冲击+",
+      "effects": [
+        {
+          "hitCount": 1,
+          "type": "Damage",
+          "amount": 6
+        },
+        {
+          "hitCount": 1,
+          "type": "Vulnerable",
+          "amount": 2
+        }
+      ],
+      "destination": "Discard",
+      "type": "Attack",
+      "cost": 1,
+      "characterId": "common",
+      "rarity": "RARE",
+      "keywordIds": [
+        "Damage",
+        "Vulnerable"
+      ],
+      "assetId": "cards/fault_line",
+      "description": "造成伤害 6；施加易伤 2"
     },
     {
       "target": "SingleEnemy",
@@ -348,7 +675,29 @@
         "Weak"
       ],
       "assetId": "cards/dampener",
-      "description": "对目标施加1层虚弱。"
+      "description": "施加虚弱 1"
+    },
+    {
+      "target": "SingleEnemy",
+      "id": "dampener+",
+      "name": "消能脉冲+",
+      "effects": [
+        {
+          "hitCount": 1,
+          "type": "Weak",
+          "amount": 1
+        }
+      ],
+      "destination": "Discard",
+      "type": "Skill",
+      "cost": 0,
+      "characterId": "common",
+      "rarity": "COMMON",
+      "keywordIds": [
+        "Weak"
+      ],
+      "assetId": "cards/dampener",
+      "description": "施加虚弱 1"
     },
     {
       "target": "Self",
@@ -376,7 +725,35 @@
         "DoubleBlock"
       ],
       "assetId": "cards/counterplate",
-      "description": "获得4点格挡，再使格挡翻倍。"
+      "description": "获得格挡 4；格挡翻倍 0"
+    },
+    {
+      "target": "Self",
+      "id": "counterplate+",
+      "name": "反冲护板+",
+      "effects": [
+        {
+          "hitCount": 1,
+          "type": "Block",
+          "amount": 6
+        },
+        {
+          "hitCount": 1,
+          "type": "DoubleBlock",
+          "amount": 0
+        }
+      ],
+      "destination": "Discard",
+      "type": "Skill",
+      "cost": 1,
+      "characterId": "engineer",
+      "rarity": "COMMON",
+      "keywordIds": [
+        "Block",
+        "DoubleBlock"
+      ],
+      "assetId": "cards/counterplate",
+      "description": "获得格挡 6；格挡翻倍 0"
     },
     {
       "target": "SingleEnemy",
@@ -391,7 +768,7 @@
         {
           "hitCount": 1,
           "type": "ConditionalDamage",
-          "amount": 6
+          "amount": 4
         }
       ],
       "destination": "Discard",
@@ -405,7 +782,36 @@
         "Poison"
       ],
       "assetId": "cards/acid_spark",
-      "description": "对目标造成4点伤害。若目标已中毒，追加6点伤害。"
+      "description": "造成伤害 4；条件附加伤害 4"
+    },
+    {
+      "target": "SingleEnemy",
+      "id": "acid_spark+",
+      "name": "酸蚀火花+",
+      "effects": [
+        {
+          "hitCount": 1,
+          "type": "Damage",
+          "amount": 6
+        },
+        {
+          "hitCount": 1,
+          "type": "ConditionalDamage",
+          "amount": 4
+        }
+      ],
+      "destination": "Discard",
+      "type": "Attack",
+      "cost": 1,
+      "characterId": "pathfinder",
+      "rarity": "COMMON",
+      "keywordIds": [
+        "Damage",
+        "ConditionalDamage",
+        "Poison"
+      ],
+      "assetId": "cards/acid_spark",
+      "description": "造成伤害 6；条件附加伤害 4"
     },
     {
       "target": "Self",
@@ -427,61 +833,29 @@
         "Dexterity"
       ],
       "assetId": "cards/focus_lens",
-      "description": "本场战斗获得1点敏捷。"
+      "description": "获得敏捷 1"
     },
     {
-      "id": "anchored_frame",
-      "name": "锚定机架",
-      "type": "Power",
       "target": "Self",
+      "id": "focus_lens+",
+      "name": "聚焦镜+",
+      "effects": [
+        {
+          "hitCount": 1,
+          "type": "Dexterity",
+          "amount": 1
+        }
+      ],
       "destination": "Power",
+      "type": "Power",
       "cost": 1,
-      "starterOnly": true,
-      "effects": [
-        {
-          "type": "Barricade",
-          "amount": 1,
-          "hitCount": 1
-        }
-      ],
-      "characterId": "engineer",
-      "rarity": "COMMON",
-      "keywordIds": [
-        "Barricade",
-        "Block"
-      ],
-      "assetId": "cards/anchored_frame",
-      "description": "本场战斗在回合开始时保留格挡。"
-    },
-    {
-      "id": "toxin_amplifier",
-      "name": "毒剂增幅",
-      "type": "Skill",
-      "target": "SingleEnemy",
-      "destination": "Exhaust",
-      "cost": 1,
-      "starterOnly": true,
-      "effects": [
-        {
-          "type": "Poison",
-          "amount": 2,
-          "hitCount": 1
-        },
-        {
-          "type": "MultiplyPoison",
-          "amount": 2,
-          "hitCount": 1
-        }
-      ],
       "characterId": "pathfinder",
       "rarity": "COMMON",
       "keywordIds": [
-        "Poison",
-        "MultiplyPoison",
-        "Exhaust"
+        "Dexterity"
       ],
-      "assetId": "cards/toxin_amplifier",
-      "description": "对目标施加2层中毒，再使其中毒层数翻倍。消耗。"
+      "assetId": "cards/focus_lens",
+      "description": "获得敏捷 1"
     }
   ],
   "players": [
@@ -490,37 +864,39 @@
       "deck": [
         "arc_pulse",
         "arc_pulse",
+        "crossfire",
         "bulkhead",
-        "anchored_frame",
-        "arc_pulse"
+        "bulkhead",
+        "signal_boost",
+        "pressure_ram",
+        "iron_shell"
       ],
       "draw": 4,
       "energy": 3,
-      "hp": 40,
-      "maxHp": 40,
+      "hp": 42,
+      "maxHp": 42,
       "playerId": 1,
-      "relics": [
-        "field_kit"
-      ],
+      "relics": [],
       "nickname": "工程师"
     },
     {
       "characterId": "pathfinder",
       "deck": [
         "arc_pulse",
-        "crossfire",
         "bulkhead",
-        "toxin_amplifier",
-        "corrode"
+        "bulkhead",
+        "corrode",
+        "corrode",
+        "recycle",
+        "dampener",
+        "acid_spark"
       ],
       "draw": 4,
       "energy": 3,
-      "hp": 36,
-      "maxHp": 36,
+      "hp": 38,
+      "maxHp": 38,
       "playerId": 2,
-      "relics": [
-        "spare_pouch"
-      ],
+      "relics": [],
       "nickname": "探路者"
     }
   ],
@@ -530,13 +906,14 @@
         "phaseBlock": 0,
         "phaseAttacks": [],
         "id": 101,
-        "hp": 30,
+        "hp": 28,
         "name": "中继守卫",
         "attacks": [
           5,
           8
         ],
-        "phaseThreshold": 0
+        "phaseThreshold": 0,
+        "defendAt": 1
       }
     ],
     "drone-yard": [
@@ -544,25 +921,27 @@
         "phaseBlock": 0,
         "phaseAttacks": [],
         "id": 101,
-        "hp": 13,
+        "hp": 14,
         "name": "巡逻无人机",
         "attacks": [
           3,
           5
         ],
-        "phaseThreshold": 0
+        "phaseThreshold": 0,
+        "doubleHitAt": 1
       },
       {
         "phaseBlock": 0,
         "phaseAttacks": [],
         "id": 102,
-        "hp": 11,
+        "hp": 12,
         "name": "扰频无人机",
         "attacks": [
           4,
           2
         ],
-        "phaseThreshold": 0
+        "phaseThreshold": 0,
+        "weakenAt": 0
       }
     ],
     "scrap-crossing": [
@@ -570,29 +949,37 @@
         "phaseBlock": 0,
         "phaseAttacks": [],
         "id": 101,
-        "hp": 19,
+        "hp": 22,
         "name": "拾荒机械",
         "attacks": [
           4,
-          5,
-          6
+          6,
+          5
         ],
-        "phaseThreshold": 0
+        "phaseThreshold": 0,
+        "doubleHitAt": 2,
+        "strengthenAt": 1
       }
     ],
     "furnace-sentinel": [
       {
-        "phaseBlock": 0,
-        "phaseAttacks": [],
+        "phaseBlock": 4,
+        "phaseAttacks": [
+          9,
+          12,
+          6
+        ],
         "id": 101,
-        "hp": 38,
+        "hp": 40,
         "name": "熔炉哨兵",
         "attacks": [
-          4,
+          5,
           8,
-          13
+          12
         ],
-        "phaseThreshold": 0
+        "phaseThreshold": 18,
+        "defendAt": 1,
+        "strengthenAt": 0
       }
     ],
     "vault-warden": [
@@ -600,45 +987,50 @@
         "phaseBlock": 0,
         "phaseAttacks": [],
         "id": 101,
-        "hp": 32,
+        "hp": 34,
         "name": "金库守卫",
         "attacks": [
           6,
-          11,
+          10,
           7
         ],
-        "phaseThreshold": 0
+        "phaseThreshold": 0,
+        "defendAt": 0
       },
       {
         "phaseBlock": 0,
         "phaseAttacks": [],
         "id": 102,
-        "hp": 12,
+        "hp": 14,
         "name": "警报无人机",
         "attacks": [
           3,
-          4
+          5
         ],
-        "phaseThreshold": 0
+        "phaseThreshold": 0,
+        "doubleHitAt": 1
       }
     ],
     "signal-tower": [
       {
-        "phaseBlock": 6,
+        "phaseBlock": 7,
         "phaseAttacks": [
           10,
-          7,
-          13
+          8,
+          14
         ],
         "id": 101,
-        "hp": 43,
+        "hp": 50,
         "name": "信号塔",
         "attacks": [
           5,
           9,
           12
         ],
-        "phaseThreshold": 21
+        "phaseThreshold": 24,
+        "defendAt": 1,
+        "doubleHitAt": 2,
+        "weakenAt": 0
       }
     ]
   },

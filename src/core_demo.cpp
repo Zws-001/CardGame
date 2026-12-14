@@ -14,7 +14,7 @@ void require(bool condition, const char* message) {
     if (!condition) throw std::runtime_error(message);
 }
 
-BattleSummary runBattle(const BattleConfig& config) {
+BattleSummary runBattle(const BattleConfig& config, bool allowDefeat = false) {
     BattleEngine engine;
     engine.initialize(config);
     const auto digest = [](const BattleEngine& game) { return game.stateDigest(); };
@@ -47,11 +47,12 @@ BattleSummary runBattle(const BattleConfig& config) {
             replay.record(command, result, digest(engine));
         }
     }
-    require(engine.getPhase() == BattlePhase::Victory, "Demo should finish with a victory");
+    require(engine.getPhase() == BattlePhase::Victory || (allowDefeat && engine.getPhase()==BattlePhase::Defeat),
+            "Battle did not reach the expected outcome");
     BattleEngine fresh;
     const auto verified = replay.verify(fresh, rules, "demo-content-1", digest);
     require(verified.failure == cardgame::replay::Failure::None, "Battle replay diverged");
-    std::cout << config.battleId << " victory in " << engine.summary().totalRounds
+    std::cout << config.battleId << " finished in " << engine.summary().totalRounds
               << " rounds; replay verified " << verified.verifiedSteps << " actions\n";
     return engine.summary();
 }
@@ -285,8 +286,11 @@ void runAdventure(unsigned seed, bool takeRightmost) {
             auto cardPath = adventure;
             require(cardPath.upgradeCard(0) && !cardPath.rest(), "Card upgrade must consume the rest room");
             auto relicPath = adventure;
-            const auto relic = relicPath.getSnapshot().relicIds.front();
-            require(relicPath.upgradeRelic(relic) && !relicPath.rest(), "Relic upgrade must consume the rest room");
+            const auto relics = relicPath.getSnapshot().relicIds;
+            if (!relics.empty())
+                require(relicPath.upgradeRelic(relics.front()) && !relicPath.rest(), "Relic upgrade must consume the rest room");
+            else
+                require(!relicPath.upgradeRelic("field_kit") && relicPath.rest(), "Missing relic must not consume the rest room");
             require(adventure.rest() && !adventure.rest(), "Resolve one rest action");
             continue;
         }
@@ -451,8 +455,42 @@ void testAdventureHistory(const std::filesystem::path& root) {
     std::cout << "PASS: separate same-seed records, labels, rename and step-by-step playback.\n";
 }
 
+void checkSeededRuns() {
+    int wins=0, losses=0, battles=0;
+    for (unsigned seed=1; seed<=16; ++seed) {
+        for (const auto character : {"engineer","pathfinder"}) {
+            AdventureController game(seed);
+            require(game.startAdventure(character),"Could not start seeded run");
+            for (int floor=0; floor<AdventureController::FinalFloor && !game.isFinished(); ++floor) {
+                const auto exits=game.getSnapshot().availableNodeIds;
+                require(!exits.empty() && game.selectMapNode(exits[(seed+floor)%exits.size()]),"Blocked map route");
+                auto phase=game.getSnapshot().phase;
+                if (phase=="BATTLE") {
+                    ++battles;
+                    require(game.completeBattle(runBattle(game.createBattleConfig(),true)),"Settlement failed");
+                    phase=game.getSnapshot().phase;
+                }
+                if (phase=="REWARD") require(game.chooseCardReward(game.getReward().choices.at(0)),"Reward failed");
+                if (phase=="RELIC_REWARD") require(game.skipReward(),"Relic skip failed");
+                if (phase=="SHOP") require(game.leaveShop(),"Shop exit failed");
+                if (phase=="REST") require(game.rest(),"Rest failed");
+                if (phase=="TREASURE") require(game.claimTreasure(),"Treasure failed");
+                if (game.getPotionReward().present) require(game.skipPotionReward(),"Potion skip failed");
+            }
+            auto outcome=game.getSnapshot().phase;
+            require(outcome=="VICTORY" || outcome=="DEFEAT","Chapter did not reach settlement");
+            if (outcome=="VICTORY") ++wins; else ++losses;
+        }
+    }
+    std::cout<<"Seeded runs: "<<wins<<" victories, "<<losses<<" defeats, "<<battles<<" battles verified\n";
+}
+
 int main(int argc, char** argv) {
     try {
+        if (argc == 2 && std::string(argv[1]) == "--playtest") {
+            checkSeededRuns();
+            return 0;
+        }
         if (argc == 3 && std::string(argv[1]) == "--history-test") {
             testAdventureHistory(argv[2]);
             return 0;

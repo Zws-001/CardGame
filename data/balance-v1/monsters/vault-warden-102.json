@@ -1,0 +1,15 @@
+{
+  "phaseBlock": 0,
+  "phaseAttacks": [],
+  "id": 102,
+  "hp": 14,
+  "name": "警报无人机",
+  "attacks": [
+    3,
+    5
+  ],
+  "phaseThreshold": 0,
+  "definitionId": "vault-warden-102",
+  "encounterId": "vault-warden",
+  "encounterTier": "Elite"
+}

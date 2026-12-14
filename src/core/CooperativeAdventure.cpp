@@ -1,4 +1,5 @@
 #include "core/CooperativeAdventure.h"
+#include "core/TransactionProbe.h"
 
 #include <algorithm>
 #include "core/ShopSystem.h"
@@ -39,7 +40,7 @@ std::optional<CooperativeAdventureView> CooperativeAdventure::view(PlayerId play
         return result;
     }
     result.waitingForPartner = result.player.phase == "MAP" &&
-                              players_[1 - *index].getSnapshot().phase != "MAP";
+                              players_[1 - *index].state_.phase != "MAP";
     if (result.waitingForPartner) result.player.availableNodeIds.clear();
     result.cardRewards = own.getReward().choices;
     result.relicRewards = own.getRelicReward();
@@ -59,6 +60,7 @@ bool CooperativeAdventure::selectNode(PlayerId player, int nodeId, Revision expe
     // Both players must accept the same move before either leaves the room.
     auto next = players_;
     if (!next[0].selectMapNode(nodeId) || !next[1].selectMapNode(nodeId)) return false;
+    transaction_probe::checkpoint();
     if (next[0].state_.phase=="SHOP") {
         auto inventory=ShopSystem::generate(next[0].seed(),nodeId,next[0].state_,&next[1].state_);
         std::array<ShopSelectionView,2> choices{{{members_[0].id},{members_[1].id}}};
@@ -82,9 +84,11 @@ std::string CooperativeAdventure::tryAct(PlayerId player, const CooperativeRoomA
     using Action=CooperativeRoomAction::Kind;
     if (action.kind==Action::BuyItem || action.kind==Action::LeaveShop ||
         action.kind==Action::SkipPurchase || action.kind==Action::ClearSelection) {
+        transaction_probe::checkpoint();
         auto staged=*this;
         auto code=staged.shopAction(*index,action);
         if (code=="OK") {
+            transaction_probe::checkpoint();
             ++staged.revision_;
             *this=std::move(staged);
         }
@@ -101,8 +105,10 @@ std::string CooperativeAdventure::tryAct(PlayerId player, const CooperativeRoomA
     case Kind::UpgradeCard: accepted = next.upgradeCard(action.index); break;
     case Kind::UpgradeRelic: accepted = next.upgradeRelic(action.id); break;
     case Kind::RemoveCard: accepted = next.removeCard(action.index); break;
-    case Kind::ClaimPotion: {
-        auto code=next.claimPotionReward();
+    case Kind::ClaimPotion:
+    case Kind::ReplacePotion: {
+        auto code = action.kind == Kind::ClaimPotion ? next.claimPotionReward()
+                                                    : next.replacePotionReward(action.index);
         if (code!="OK") return code;
         accepted=true;
         break;
@@ -163,6 +169,7 @@ std::string CooperativeAdventure::shopAction(std::size_t i, const CooperativeRoo
                 resolution_="SHOP_TRANSACTION_REJECTED";
                 break;
             }
+            transaction_probe::checkpoint();
             resolution_="PURCHASED";
         }
         if (resolution_=="PURCHASED") {
@@ -175,15 +182,13 @@ std::string CooperativeAdventure::shopAction(std::size_t i, const CooperativeRoo
 }
 
 std::optional<BattleConfig> CooperativeAdventure::battleConfig() const {
-    const auto host = players_[0].getSnapshot();
-    const auto guest = players_[1].getSnapshot();
+    const auto& host = players_[0].state_;
+    const auto& guest = players_[1].state_;
     if (aborted_ || host.phase != "BATTLE" || guest.phase != "BATTLE" ||
         host.currentNodeId != guest.currentNodeId) return std::nullopt;
     auto config = players_[0].createBattleConfig();
-    auto partner = players_[1].createBattleConfig();
     config.battleId = battleId(host.currentNodeId);
-    config.cards.merge(partner.cards);
-    config.players.push_back(std::move(partner.players.front()));
+    players_[1].appendBattlePlayer(config);
     for (std::size_t i = 0; i < members_.size(); ++i) {
         config.players[i].id = members_[i].id;
         config.players[i].nickname = members_[i].nickname;
@@ -192,8 +197,8 @@ std::optional<BattleConfig> CooperativeAdventure::battleConfig() const {
 }
 
 bool CooperativeAdventure::completeBattle(const BattleSummary& summary) {
-    const auto host = players_[0].getSnapshot();
-    const auto guest = players_[1].getSnapshot();
+    const auto& host = players_[0].state_;
+    const auto& guest = players_[1].state_;
     if (aborted_ || host.phase != "BATTLE" || guest.phase != "BATTLE" ||
         summary.battleId != battleId(host.currentNodeId) || summary.players.size() != members_.size())
         return false;
@@ -208,12 +213,13 @@ bool CooperativeAdventure::completeBattle(const BattleSummary& summary) {
             [&](const auto& player) { return player.id == members_[i].id; });
         if (row == summary.players.end() || row->finalHp < 0) return false;
         BattleSummary individual = summary;
-        individual.battleId = next[i].createBattleConfig().battleId;
+        individual.battleId = next[i].battleId();
         individual.players = {*row};
         individual.players.front().id = 1;
         if (summary.result == BattlePhase::Victory && !individual.players.front().finalHp)
             individual.players.front().finalHp = 1;
         if (!next[i].completeBattle(individual)) return false;
+        transaction_probe::checkpoint();
     }
     players_ = std::move(next);
     ++revision_;

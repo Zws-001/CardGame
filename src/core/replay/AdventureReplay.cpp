@@ -45,6 +45,7 @@ bool AdventureReplay::apply(AdventureController& adventure, std::optional<Battle
                             const Action& action, std::vector<BattleEvent>& events) {
     switch (action.kind) {
     case Kind::ClaimPotion: return adventure.claimPotionReward()=="OK";
+    case Kind::ReplacePotion: return adventure.replacePotionReward(action.index)=="OK";
     case Kind::SkipPotion: return adventure.skipPotionReward();
     case Kind::DiscardPotion:
         if (adventure.getSnapshot().phase!="BATTLE") return adventure.discardPotion(action.index);
@@ -102,10 +103,11 @@ std::uint64_t AdventureReplay::checkpoint(const AdventureController& adventure,
           << view.currentNodeId << ' ' << view.hp << ' ' << view.maxHp << ' ' << view.gold;
     state << " potion " << std::quoted(view.potionReward) << ' ' << view.potionCapacity;
     for (int id : view.availableNodeIds) state << ' ' << id;
-    for (const auto& list : {view.masterDeck, view.relicIds, view.potionIds, adventure.getReward().choices,
-                             adventure.getRelicReward()}) {
-        state << " | " << list.size();
-        for (const auto& value : list) state << ' ' << std::quoted(value);
+    const auto cardRewards = adventure.getReward().choices;
+    const auto relicRewards = adventure.getRelicReward();
+    for (const auto* list : {&view.masterDeck, &view.relicIds, &view.potionIds, &cardRewards, &relicRewards}) {
+        state << " | " << list->size();
+        for (const auto& value : *list) state << ' ' << std::quoted(value);
     }
     for (const auto& item : adventure.getShop())
         state << ' ' << std::quoted(item.id) << ' ' << item.type << ' ' << item.price << ' ' << item.sold;
@@ -165,7 +167,7 @@ AdventureReplay AdventureReplay::loadAndVerify(const std::filesystem::path& file
         std::size_t size;
         std::uint64_t expected;
         if (!(in >> kind >> action.index >> std::quoted(action.id) >> size) ||
-            kind < 0 || kind > static_cast<int>(Kind::DiscardPotion) || size > 1) throw failure();
+            kind < 0 || kind > static_cast<int>(Kind::ReplacePotion) || size > 1) throw failure();
         action.kind = static_cast<Kind>(kind);
         action.targets.resize(size);
         for (auto& target : action.targets) if (!(in >> target)) throw failure();

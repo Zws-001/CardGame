@@ -1,0 +1,17 @@
+{
+  "id": "momentum_coil",
+  "name": "动能线圈",
+  "trigger": "everyThirdAttackInRound",
+  "effect": {
+    "type": "Strength",
+    "amount": 1
+  },
+  "logicSource": "GameCore",
+  "everyAttacks": 3,
+  "counterResetsEachRound": true,
+  "upgradeId": "momentum_coil+",
+  "rewardSources": [
+    "elite",
+    "shop"
+  ]
+}

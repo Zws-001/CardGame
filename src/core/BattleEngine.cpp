@@ -1,4 +1,5 @@
 #include "core/BattleEngine.h"
+#include "core/TransactionProbe.h"
 
 #include <algorithm>
 #include "core/GameplayData.h"
@@ -8,6 +9,18 @@
 #include <sstream>
 #include <stdexcept>
 #include <type_traits>
+#include <string_view>
+#include <tuple>
+
+namespace {
+std::optional<EffectType> attackRelicEffect(std::string_view id) {
+    if (!id.empty() && id.back() == '+') id.remove_suffix(1);
+    if (id == "precision_badge") return EffectType::Dexterity;
+    if (id == "reinforced_brace") return EffectType::Block;
+    if (id == "momentum_coil") return EffectType::Strength;
+    return std::nullopt;
+}
+}
 
 void BattleEngine::initialize(const BattleConfig& config) {
     if (config.players.empty() || config.players.size() > 2 ||
@@ -145,8 +158,11 @@ template<class Command, class Apply>
 CommandResult BattleEngine::transact(const Command& command, Apply apply) {
     static_assert(std::is_nothrow_move_assignable_v<BattleEngine>);
     try {
+        transaction_probe::checkpoint();
         BattleEngine next = *this;
+        transaction_probe::checkpoint();
         auto result = (next.*apply)(command);
+        transaction_probe::checkpoint();
         if (result.success) *this = std::move(next);
         return result;
     } catch (const std::exception&) {
@@ -198,9 +214,11 @@ CommandResult BattleEngine::applyPlayCard(const PlayCardCommand& command) {
     events_.clear();
     const CardInstance played = *hand;
     player->hand.erase(hand);
+    transaction_probe::checkpoint();
     const int oldEnergy = player->energy;
     player->energy -= definition.cost;
     ++player->cardsPlayed;
+    transaction_probe::checkpoint();
     addEvent("CARD_PLAYED", command.playerId, 0, 0, 0, {played.instanceId});
     events_.back().definitionId = played.definitionId;
     addEvent("ENERGY_CHANGED", command.playerId, 0, player->energy);
@@ -364,8 +382,19 @@ void BattleEngine::enemyPhase() {
         const auto* target = enemyTarget(enemy);
         if (!target) break;
         auto* player = findPlayer(target->config.id);
-        player->damageTaken += damage(player->unit, enemy.unit, attacks(enemy)[enemy.action],
-                                      enemy.config.id, player->config.id);
+        const auto action = intentFor(enemy).value();
+        if (action.type == "BLOCK") {
+            gainBlock(enemy.unit, enemy.config.id, action.block);
+        } else if (action.type == "BUFF" || action.type == "DEBUFF") {
+            const auto& effect = action.effects.front();
+            applyStatus(action.type == "BUFF" ? enemy.unit : player->unit, enemy.config.id,
+                        action.targetIds.front(), effect.type, effect.amount);
+        } else {
+            const auto base = attacks(enemy)[enemy.action];
+            for (int hit=0; hit<action.hitCount && player->unit.hp; ++hit)
+                player->damageTaken += damage(player->unit, enemy.unit,
+                    action.hitCount == 2 ? (base+1)/2 : base, enemy.config.id, player->config.id);
+        }
         if (!player->unit.hp && hasLivingPlayer()) {
             const auto downedSlot = static_cast<std::size_t>(player - players_.data());
             for (std::size_t following = index + 1; following < enemies_.size(); ++following) {
@@ -459,15 +488,14 @@ void BattleEngine::changeStatus(Unit& unit, EntityId id, EffectType effect, int 
 void BattleEngine::triggerAttackRelics(Player& player) {
     if (++player.attacksPlayed % 3 != 0) return;
     for (const auto& id : player.config.relics) {
-        const bool precision = id == "precision_badge" || id == "precision_badge+";
-        const bool brace = id == "reinforced_brace" || id == "reinforced_brace+";
-        if (!precision && !brace && id != "momentum_coil" && id != "momentum_coil+") continue;
+        const auto effect = attackRelicEffect(id);
+        if (!effect) continue;
         addEvent("RELIC_TRIGGERED", player.config.id, 0, player.attacksPlayed);
         events_.back().relicId = id;
         const bool upgraded = id.back() == '+';
-        if (brace) gainBlock(player.unit, player.config.id, upgraded ? 6 : 4);
+        if (*effect == EffectType::Block) gainBlock(player.unit, player.config.id, upgraded ? 6 : 4);
         else applyStatus(player.unit, player.config.id, player.config.id,
-                         precision ? EffectType::Dexterity : EffectType::Strength, upgraded ? 2 : 1);
+                         *effect, upgraded ? 2 : 1);
     }
 }
 
@@ -610,8 +638,17 @@ CardInstance BattleEngine::visibleCard(const Player& player, CardInstance card) 
 std::optional<IntentView> BattleEngine::intentFor(const Enemy& enemy) const {
     const auto* target = enemyTarget(enemy);
     if (!target || !enemy.unit.hp || isFinished()) return std::nullopt;
-    const int damage = attackAmount(enemy.unit, target->unit, attacks(enemy)[enemy.action]);
-    return IntentView{"ATTACK", damage, 1, {target->config.id}, 0, {},
+    const int base = attacks(enemy)[enemy.action];
+    const int slot = static_cast<int>(enemy.action);
+    if (slot == enemy.config.strengthenAt)
+        return IntentView{"BUFF",0,0,{enemy.config.id},0,{{EffectType::Strength,2}},"Gain 2 Strength"};
+    if (slot == enemy.config.weakenAt)
+        return IntentView{"DEBUFF",0,0,{target->config.id},0,{{EffectType::Weak,1}},"Apply 1 Weak"};
+    if (slot == enemy.config.defendAt)
+        return IntentView{"BLOCK", 0, 0, {enemy.config.id}, base, {}, "Gain block"};
+    const int hits = slot == enemy.config.doubleHitAt ? 2 : 1;
+    const int damage = attackAmount(enemy.unit, target->unit, hits == 2 ? (base+1)/2 : base);
+    return IntentView{"ATTACK", damage, hits, {target->config.id}, 0, {},
                       "Attack for " + std::to_string(damage)};
 }
 
@@ -622,14 +659,28 @@ BattleSnapshot BattleEngine::snapshotFor(PlayerId viewer) const {
             p.ended, p.hand.size(), p.draw.size(), p.discard.size(), p.exhaust.size(), p.power.size(),
             p.unit.statuses, p.config.characterId, p.config.nickname, p.config.energy, p.unit.hp > 0});
         for (const auto& id : p.config.relics) {
-            const int counter = id == "precision_badge" || id == "reinforced_brace" || id == "momentum_coil" ||
-                id == "precision_badge+" || id == "reinforced_brace+" || id == "momentum_coil+"
-                ? p.attacksPlayed % 3 : 0;
+            const int counter = attackRelicEffect(id) ? p.attacksPlayed % 3 : 0;
             snapshot.players.back().relics.push_back({id, counter, true});
         }
         if (viewer == p.config.id) snapshot.selfPotions=p.config.potionIds;
-        if (viewer == p.config.id)
+        if (viewer == p.config.id) {
             for (const auto& card : p.hand) snapshot.selfHand.push_back(visibleCard(p, card));
+            const auto publishPile = [&](const auto& source, auto& destination) {
+                for (const auto& card : source) {
+                    auto view = visibleCard(p, card);
+                    view.playable = false;
+                    view.unplayableReason = "CARD_NOT_IN_HAND";
+                    destination.push_back(std::move(view));
+                }
+            };
+            publishPile(p.draw, snapshot.selfDrawPile);
+            publishPile(p.discard, snapshot.selfDiscardPile);
+            // Browsing reveals composition without disclosing the next draw.
+            std::sort(snapshot.selfDrawPile.begin(), snapshot.selfDrawPile.end(),
+                [](const CardInstance& a, const CardInstance& b) {
+                    return std::tie(a.definitionId, a.instanceId) < std::tie(b.definitionId, b.instanceId);
+                });
+        }
     }
     for (const auto& e : enemies_) {
         auto intent = intentFor(e);

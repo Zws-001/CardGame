@@ -9,6 +9,10 @@
 #include <new>
 #include <stdexcept>
 
+#include "core/TransactionProbe.h"
+#if defined(CARDGAME_TEST_FAULTS) && defined(_MSC_VER) && _ITERATOR_DEBUG_LEVEL != 0
+using transaction_probe::allocationCountdown;
+#else
 namespace { int allocationCountdown = -1; }
 
 void* operator new(std::size_t size) {
@@ -22,6 +26,7 @@ void* operator new(std::size_t size) {
 }
 void operator delete(void* memory) noexcept { std::free(memory); }
 void operator delete(void* memory, std::size_t) noexcept { std::free(memory); }
+#endif
 
 namespace {
 void require(bool pass, const char* message) {
@@ -162,7 +167,11 @@ void invalidConfigAndRollback() {
         require(result.errorCode == "INTERNAL_ERROR" && result.events.empty() &&
                 engine.stateDigest() == baseline, "Allocation failure partially committed a command");
     }
+    #if defined(CARDGAME_TEST_FAULTS) && defined(_MSC_VER) && _ITERATOR_DEBUG_LEVEL != 0
+    require(completed && failures >= 4 && engine.getRevision() == 1, "Transaction probe sweep incomplete");
+#else
     require(completed && failures > 10 && engine.getRevision() == 1, "Injected fault sweep incomplete");
+#endif
 }
 
 void dedupAndPrivacy() {
@@ -381,8 +390,9 @@ void checkPlayableCharacterRules() {
     auto engineer = data.players.front();
     require(engineer.draw == 4, "Engineer must draw four cards in the standard game");
     engineer.draw = 5; // Expose all starter cards in this relic and block fixture.
-    require(engineer.relics == std::vector<std::string>{"field_kit"}, "Unexpected starter relics");
-    engineer.relics.insert(engineer.relics.end(), {"precision_badge", "reserve_plating"});
+    for (const auto& player : data.players)
+        require(player.relics.empty(), "Characters must start without relics");
+    engineer.relics = {"field_kit", "precision_badge", "reserve_plating"};
     BattleConfig config{"characters", "training", 55, {engineer},
         {{101, 100, {2}}}, data.cards};
     BattleEngine engine;

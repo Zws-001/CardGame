@@ -1,0 +1,15 @@
+{
+  "phaseBlock": 0,
+  "phaseAttacks": [],
+  "id": 102,
+  "hp": 12,
+  "name": "扰频无人机",
+  "attacks": [
+    4,
+    2
+  ],
+  "phaseThreshold": 0,
+  "definitionId": "drone-yard-102",
+  "encounterId": "drone-yard",
+  "encounterTier": "Normal"
+}

@@ -1,0 +1,36 @@
+{
+  "target": "SingleEnemy",
+  "id": "acid_spark",
+  "name": "酸蚀火花",
+  "effects": [
+    {
+      "hitCount": 1,
+      "type": "Damage",
+      "amount": 4
+    },
+    {
+      "hitCount": 1,
+      "type": "ConditionalDamage",
+      "amount": 4
+    }
+  ],
+  "destination": "Discard",
+  "type": "Attack",
+  "cost": 1,
+  "upgrade": {
+    "id": "acid_spark+",
+    "cost": 1,
+    "effects": [
+      {
+        "hitCount": 1,
+        "type": "Damage",
+        "amount": 6
+      },
+      {
+        "hitCount": 1,
+        "type": "ConditionalDamage",
+        "amount": 4
+      }
+    ]
+  }
+}

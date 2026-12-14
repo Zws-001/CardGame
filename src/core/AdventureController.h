@@ -82,12 +82,14 @@ public:
     std::string tryBuyShopItem(std::size_t);
     PotionRewardView getPotionReward() const { return {!state_.potionReward.empty(), state_.potionReward}; }
     std::string claimPotionReward();
+    std::string replacePotionReward(std::size_t index);
     bool skipPotionReward();
     bool discardPotion(std::size_t);
     bool claimTreasure();
     bool isFinished() const;
 
 private:
+    void appendBattlePlayer(BattleConfig& config) const;
     std::string battleId() const;
     static MapDTO generateMap(std::uint32_t seed);
     const MapNode& currentNode() const;

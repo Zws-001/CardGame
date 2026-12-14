@@ -33,6 +33,13 @@ std::string NetworkBattleGateway::endTurn(std::uint32_t round, std::uint64_t exp
     return submit_("END_TURN_REQ", {{"round", round}, {"expectedRevision", expectedRevision}});
 }
 
+std::string NetworkBattleGateway::usePotion(int round, std::size_t index, std::uint64_t expectedRevision, bool discard)
+{
+    if (round < 1) throw std::invalid_argument("Invalid turn number");
+    return submit_(discard ? "DISCARD_POTION_REQ" : "USE_POTION_REQ",
+        {{"round", round}, {"index", index}, {"expectedRevision", expectedRevision}});
+}
+
 std::string NetworkBattleGateway::requestSnapshot(std::uint64_t lastRevision,
                                                   std::uint64_t lastEventId)
 {

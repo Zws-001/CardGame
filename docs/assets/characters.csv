@@ -1,0 +1,6 @@
+﻿id,name,imageUrl,animationUrl,format,observedDimensions,license,usageScope
+DEFECT,故障机器人,https://cdn.spire-codex.com/characters/char_select_defect.webp,,WebP/WebP animation,Portraits vary; combat/rest assets are 512x512,Mega Crit game artwork,COURSE_PROJECT
+IRONCLAD,铁甲战士,https://cdn.spire-codex.com/characters/char_select_ironclad.webp,,WebP/WebP animation,Portraits vary; combat/rest assets are 512x512,Mega Crit game artwork,COURSE_PROJECT
+NECROBINDER,亡灵契约师,https://cdn.spire-codex.com/characters/char_select_necrobinder.webp,,WebP/WebP animation,Portraits vary; combat/rest assets are 512x512,Mega Crit game artwork,COURSE_PROJECT
+REGENT,储君,https://cdn.spire-codex.com/characters/char_select_regent.webp,,WebP/WebP animation,Portraits vary; combat/rest assets are 512x512,Mega Crit game artwork,COURSE_PROJECT
+SILENT,静默猎手,https://cdn.spire-codex.com/characters/char_select_silent.webp,,WebP/WebP animation,Portraits vary; combat/rest assets are 512x512,Mega Crit game artwork,COURSE_PROJECT

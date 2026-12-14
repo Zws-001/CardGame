@@ -1,0 +1,26 @@
+{
+  "cost": 1,
+  "destination": "Discard",
+  "effects": [
+    {
+      "amount": 0,
+      "hitCount": 1,
+      "type": "BlockDamage"
+    }
+  ],
+  "id": "pressure_ram",
+  "target": "SingleEnemy",
+  "type": "Attack",
+  "name": "压力冲锤",
+  "upgrade": {
+    "id": "pressure_ram+",
+    "cost": 1,
+    "effects": [
+      {
+        "amount": 0,
+        "hitCount": 1,
+        "type": "BlockDamage"
+      }
+    ]
+  }
+}

@@ -39,17 +39,26 @@ void potionRoundTrip(NetworkBattleBackend& game, const std::string& battleId, bo
             {"snapshot",view.snapshot},{"events",view.events},{"lastEventId",view.lastEventId},{"revision",revision}}}});
         remote.pumpCallbacks();
     };
+    const Json noise={{"type","COMMAND_RES"},{"requestId","unrelated"},{"payload",Json::object()}};
+    for (int i=0; i<513; ++i) remote.receive(noise);
     publish("BATTLE_START",0);
     const auto count=latest.selfPotions.size();
     require(count && updates==1,"Initial remote potion snapshot missing");
     gateway.requestSnapshot();
     const auto id=gateway.usePotion({999,1,0,0,discard});
-    require(id=="2" && request==(discard?"DISCARD_POTION_REQ":"USE_POTION_REQ") &&
+    require(id=="3" && request==(discard?"DISCARD_POTION_REQ":"USE_POTION_REQ") &&
             payload==Json{{"round",1},{"index",0},{"expectedRevision",0}},"Invalid remote potion request");
     const auto result=game.applyPotion(1,battleId,payload.at("round"),payload.at("expectedRevision"),
                                        payload.at("index"),request=="DISCARD_POTION_REQ");
     const Json reply={{"type","COMMAND_RES"},{"battleId",battleId},{"requestId",id},{"payload",{
         {"ok",result.errorCode=="OK"},{"errorCode",result.errorCode},{"message",""},{"revision",result.revision}}}};
+    auto malformed=reply;
+    malformed["payload"].erase("ok");
+    remote.receive(malformed);
+    remote.pumpCallbacks();
+    require(response.requestId==id && response.errorCode=="INVALID_MESSAGE","Malformed receipt lost its request ID");
+    replies=0;
+    for (int i=0; i<513; ++i) remote.receive(noise);
     remote.receive(reply);
     remote.receive(reply);
     require(!replies,"Potion callback dispatched on receive");
@@ -57,6 +66,14 @@ void potionRoundTrip(NetworkBattleBackend& game, const std::string& battleId, bo
     require(replies==1 && response.success && response.requestId==id && updates==2 &&
             latest.selfPotions.size()+1==count && effect==(discard?"POTION_DISCARDED":"POTION_USED"),
             "Remote potion response/update mismatch");
+    int finishes=0;
+    gateway.setFinishHandler([&](const auto&) { ++finishes; });
+    remote.receive({{"type","BATTLE_END"},{"battleId",battleId},{"payload",{
+        {"revision",result.revision},{"reason","PLAYER_LEFT"},{"result","ABORTED"},
+        {"totalRounds",1},{"durationMs",0},{"players",Json::array()}}}});
+    for (int i=0; i<513; ++i) remote.receive(noise);
+    remote.pumpCallbacks();
+    require(finishes==1,"Overflow lost battle summary");
 }
 
 void winBattle(NetworkBattleBackend& game, std::uint64_t revision=0) {
@@ -152,7 +169,15 @@ int main() {
                 const auto own = game.chapterView(actor);
                 const auto phase = own.at("phase").get<std::string>();
                 Json payload{{"expectedRevision", own.at("revision")}};
-                if (phase == "REST") payload["action"] = "REST";
+                if (phase == "REST") {
+                    for (const char* action : {"UPGRADE_CARD", "REMOVE_CARD"}) {
+                        payload["action"] = action;
+                        require(game.chapterCommand("CHAPTER_ACTION_REQ",runId,actor,payload,members).errorCode
+                                == "INVALID_PARAMETER" && game.chapterView(actor)==own,
+                                "Rest action without a selected card changed the chapter");
+                    }
+                    payload["action"] = "REST";
+                }
                 else if (phase == "SHOP") payload["action"] = "LEAVE_SHOP";
                 else if (actor == 2 && floor == 1 && phase == "REWARD") {
                     payload["action"] = "CHOOSE_CARD";

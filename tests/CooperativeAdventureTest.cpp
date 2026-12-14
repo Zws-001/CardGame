@@ -6,6 +6,10 @@
 #include <new>
 #include <stdexcept>
 
+#include "core/TransactionProbe.h"
+#if defined(CARDGAME_TEST_FAULTS) && defined(_MSC_VER) && _ITERATOR_DEBUG_LEVEL != 0
+using transaction_probe::allocationCountdown;
+#else
 namespace { int allocationCountdown = -1; }
 
 void* operator new(std::size_t bytes) {
@@ -19,6 +23,7 @@ void* operator new(std::size_t bytes) {
 }
 void operator delete(void* p) noexcept { std::free(p); }
 void operator delete(void* p, std::size_t) noexcept { std::free(p); }
+#endif
 
 namespace {
 void require(bool condition, const char* message) {
@@ -66,6 +71,29 @@ void verifyRollback(CooperativeAdventure& run, Command command) {
 int main() {
     try {
         using Kind = CooperativeRoomAction::Kind;
+        for (const auto& character : {"engineer", "pathfinder"}) {
+            int differentRewards=0;
+            for (unsigned seed=1; seed<=32; ++seed) {
+                CooperativeAdventure same("personal-rewards", seed,
+                    {11,character,"Host"}, {22,character,"Guest"});
+                require(same.selectNode(11,same.view(11)->player.availableNodeIds.front(),0), "Same-role room");
+                const auto config=same.battleConfig().value();
+                auto replay=same;
+                BattleSummary win{config.battleId,"",BattlePhase::Victory,1,
+                    {{11,20,0,0,0},{22,20,0,0,0}}};
+                require(same.completeBattle(win) && replay.completeBattle(win), "Same-role victory");
+                const auto host=same.view(11).value();
+                const auto guest=same.view(22).value();
+                require(!host.cardRewards.empty() && !guest.cardRewards.empty() &&
+                        host.cardRewards==replay.view(11)->cardRewards &&
+                        guest.cardRewards==replay.view(22)->cardRewards, "Personal reward replay mismatch");
+                differentRewards += host.cardRewards!=guest.cardRewards;
+                require(same.act(11,{Kind::ChooseCard,0,host.cardRewards.front()},host.revision), "Personal choice");
+                require(same.view(22)->cardRewards==guest.cardRewards &&
+                        same.view(22)->player.masterDeck==guest.player.masterDeck, "Partner reward changed");
+            }
+            require(differentRewards>0, "Same-role rewards still share one random stream");
+        }
         CooperativeAdventure run("coop-test", 55, {11, "engineer", "Host"}, {22, "pathfinder", "Guest"});
         const auto id = run.view(11)->player.availableNodeIds.front();
         require(!run.view(99) && !run.selectNode(22, id, 0) && !run.selectNode(11, id, 1),

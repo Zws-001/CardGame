@@ -30,3 +30,6 @@ struct GameplayData {
 };
 
 const GameplayData& gameplayData();
+
+const std::map<CardDefinitionId, CardDefinition>& cardCatalog();
+bool hasCardUpgrade(const CardDefinitionId& id);

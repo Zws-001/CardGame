@@ -1,0 +1,20 @@
+{
+  "phaseBlock": 4,
+  "phaseAttacks": [
+    9,
+    12,
+    6
+  ],
+  "id": 101,
+  "hp": 40,
+  "name": "熔炉哨兵",
+  "attacks": [
+    5,
+    8,
+    12
+  ],
+  "phaseThreshold": 18,
+  "definitionId": "furnace-sentinel-101",
+  "encounterId": "furnace-sentinel",
+  "encounterTier": "Elite"
+}

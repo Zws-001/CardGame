@@ -24,7 +24,6 @@ public:
 private:
     void deliver(const nlohmann::json&);
     // Both routes share one sender, including its request ID sequence.
-    NetworkBattleGateway::Submit submit_;
     NetworkBattleGateway transport_;
     std::mutex mutex_;
     std::deque<nlohmann::json> inbox_;

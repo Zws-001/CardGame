@@ -1,0 +1,26 @@
+{
+  "cost": 1,
+  "destination": "Exhaust",
+  "effects": [
+    {
+      "amount": 2,
+      "hitCount": 1,
+      "type": "MultiplyPoison"
+    }
+  ],
+  "id": "compound_reagent",
+  "target": "SingleEnemy",
+  "type": "Skill",
+  "name": "复合试剂",
+  "upgrade": {
+    "id": "compound_reagent+",
+    "cost": 1,
+    "effects": [
+      {
+        "amount": 2,
+        "hitCount": 1,
+        "type": "MultiplyPoison"
+      }
+    ]
+  }
+}

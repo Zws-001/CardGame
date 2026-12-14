@@ -28,20 +28,7 @@ void sampleChoices(std::vector<std::string>& options, std::size_t maximum, std::
     options.resize(count);
 }
 
-CardDefinition upgradeDefinition(CardDefinition card) {
-    card.id += "+";
-    for (auto& effect : card.effects) {
-        switch (effect.type) {
-        case EffectType::Damage: effect.amount += 2; break;
-        case EffectType::Block: effect.amount += 2; break;
-        case EffectType::Draw:
-        case EffectType::Poison:
-        case EffectType::Strength: ++effect.amount; break;
-        default: break;
-        }
-    }
-    return card;
-}
+
 }
 
 BattleConfig demoBattle(std::uint32_t seed, bool cooperative) {
@@ -56,8 +43,7 @@ bool AdventureController::startAdventure(const std::string& characterId) {
     auto nextSeed = fixedSeed_ ? *fixedSeed_ : newGameplaySeed();
     if (!fixedSeed_)
         while (nextSeed == seed_) nextSeed = newGameplaySeed();
-    const auto setup = demoBattle(nextSeed, true);
-    const auto& player = setup.players[characterId == "engineer" ? 0 : 1];
+    const auto& player = gameplayData().players[characterId == "engineer" ? 0 : 1];
     auto map = generateMap(nextSeed);
     state_ = {characterId, "MAP", map.startNodeId, player.hp, player.maxHp, player.deck,
               player.relics, map.nodes.front().next};
@@ -286,11 +272,18 @@ const MapNode& AdventureController::currentNode() const {
 
 BattleConfig AdventureController::createBattleConfig() const {
     if (state_.phase != "BATTLE") throw std::logic_error("No current adventure battle");
-    auto config = demoBattle(seed_ + static_cast<std::uint32_t>(state_.currentNodeId), false);
-    config.battleId = battleId();
-    config.encounterId = currentNode().encounterId;
-    auto& player = config.players.front();
-    player = gameplayData().players[state_.characterId == "engineer" ? 0 : 1];
+    const auto& data = gameplayData();
+    const auto& encounterId = currentNode().encounterId;
+    BattleConfig config{battleId(), encounterId,
+        seed_ + static_cast<std::uint32_t>(state_.currentNodeId),
+        {},
+        data.encounters.at(encounterId), data.cards};
+    appendBattlePlayer(config);
+    return config;
+}
+
+void AdventureController::appendBattlePlayer(BattleConfig& config) const {
+    auto player = gameplayData().players[state_.characterId == "engineer" ? 0 : 1];
     player.id = 1;
     player.hp = state_.hp;
     player.maxHp = state_.maxHp;
@@ -299,12 +292,10 @@ BattleConfig AdventureController::createBattleConfig() const {
     player.potionIds = state_.potionIds;
     for (const auto& id : player.deck) {
         if (!id.empty() && id.back() == '+') {
-            const auto base = id.substr(0, id.size() - 1);
-            config.cards.try_emplace(id, upgradeDefinition(config.cards.at(base)));
+            config.cards.try_emplace(id, cardCatalog().at(id));
         }
     }
-    config.enemies = gameplayData().encounters.at(config.encounterId);
-    return config;
+    config.players.push_back(std::move(player));
 }
 
 bool AdventureController::completeBattle(const BattleSummary& summary) {
@@ -367,12 +358,18 @@ RewardDTO AdventureController::getReward() const {
     RewardDTO reward;
     for (const auto& [id, definition] : definitions) {
         if (!id.empty() && id.back() != '+' && definition.type != CardType::Status &&
-            definition.type != CardType::Curse && !gameplayData().starterOnlyCards.count(id))
+            definition.type != CardType::Curse && !gameplayData().starterOnlyCards.count(id) &&
+            (definition.characterId == state_.characterId || definition.characterId == "common"))
             reward.choices.push_back(id);
     }
     // A reward roll has a separate random stream from combat and shops.
     std::seed_seq domain{seed_, static_cast<std::uint32_t>(state_.currentNodeId), 0x43415244U};
     std::mt19937 random(domain);
+    if (cooperative_) {
+        std::seed_seq personalDomain{seed_, static_cast<std::uint32_t>(state_.currentNodeId),
+                                    0x43415244U, rewardOwner_};
+        random.seed(personalDomain);
+    }
     sampleChoices(reward.choices, 3, random);
     return reward;
 }
@@ -415,7 +412,7 @@ bool AdventureController::chooseRelicReward(const std::string& id) {
 bool AdventureController::upgradeCard(std::size_t deckIndex) {
     if (state_.phase != "REST" || deckIndex >= state_.masterDeck.size()) return false;
     auto& id = state_.masterDeck[deckIndex];
-    if (id.empty() || id.back() == '+') return false;
+    if (!hasCardUpgrade(id)) return false;
     id += '+';
     advance();
     return true;
@@ -440,12 +437,9 @@ ShopView AdventureController::getShopView() const {
 }
 
 std::string AdventureController::tryBuyShopItem(std::size_t index) {
-    auto state = state_;
-    auto stock = shop_;
-    auto error=ShopSystem::buy(state,stock,index);
+    // buy validates first and appends the item before committing gold and stock.
+    auto error = ShopSystem::buy(state_, shop_, index);
     if (!error.empty()) return error;
-    state_=std::move(state);
-    shop_=std::move(stock);
     ++shopRevision_;
     return "OK";
 }
@@ -456,11 +450,21 @@ bool AdventureController::buyShopItem(std::size_t index) {
 
 std::string AdventureController::claimPotionReward() {
     if (state_.potionReward.empty()) return "NO_POTION_REWARD";
-    if (state_.potionIds.size()>=std::size_t(state_.potionCapacity)) return "POTION_SLOTS_FULL";
+    if (state_.potionCapacity <= 0 || state_.potionIds.size() >= std::size_t(state_.potionCapacity)) return "POTION_SLOTS_FULL";
     auto next=*this;
     next.state_.potionIds.push_back(state_.potionReward);
     next.skipPotionReward();
     *this=std::move(next);
+    return "OK";
+}
+
+std::string AdventureController::replacePotionReward(std::size_t index) {
+    if (state_.potionReward.empty()) return "NO_POTION_REWARD";
+    if (index >= state_.potionIds.size()) return "INVALID_POTION_SLOT";
+    auto next = *this;
+    next.state_.potionIds[index] = next.state_.potionReward;
+    next.skipPotionReward();
+    *this = std::move(next);
     return "OK";
 }
 

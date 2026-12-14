@@ -65,7 +65,7 @@ std::string check(const AdventureSnapshot& p, const Inventory& stock, std::size_
     if (item.price<=0 || (item.type!="RELIC" && item.type!="CARD" && item.type!="POTION"))
         return "INVALID_SHOP_SLOT";
     if (item.type=="RELIC" && owns(p,item.id)) return "RELIC_ALREADY_OWNED";
-    if (item.type=="POTION" && p.potionIds.size()>=std::size_t(p.potionCapacity)) return "POTION_SLOTS_FULL";
+    if (item.type=="POTION" && (p.potionCapacity <= 0 || p.potionIds.size() >= std::size_t(p.potionCapacity))) return "POTION_SLOTS_FULL";
     if (item.type=="CARD" && p.masterDeck.size()>=1024) return "DECK_FULL";
     if (item.price>p.gold) return "NOT_ENOUGH_GOLD";
     return {};

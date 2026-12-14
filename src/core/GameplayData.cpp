@@ -1,6 +1,7 @@
 #include "core/GameplayData.h"
 
 #include <fstream>
+#include <algorithm>
 #include <nlohmann/json.hpp>
 #include <stdexcept>
 
@@ -17,9 +18,38 @@ Enum readEnum(const Json& value, std::initializer_list<const char*> names) {
     throw std::invalid_argument("Unknown gameplay value: " + name);
 }
 
+CardDefinition upgradeDefinition(CardDefinition card) {
+    card.id += "+";
+    card.name += "+";
+    for (auto& effect : card.effects) {
+        switch (effect.type) {
+        case EffectType::Damage: effect.amount += 2; break;
+        case EffectType::Block: effect.amount += 2; break;
+        case EffectType::Draw:
+        case EffectType::Poison:
+        case EffectType::Strength: ++effect.amount; break;
+        default: break;
+        }
+    }
+    return card;
+}
+
 GameplayData load() {
-    std::ifstream input("data/cardgame.json");
-    if (!input) throw std::runtime_error("Could not open data/cardgame.json");
+    const char* candidates[] = {
+        "data/cardgame.json",
+        "Resources/data/cardgame.json",
+        "../data/cardgame.json",
+    };
+    std::ifstream input;
+    for (const char* path : candidates) {
+        input.open(path);
+        if (input) break;
+        input.clear();
+    }
+    if (!input) {
+        throw std::runtime_error(
+            "Could not open data/cardgame.json from the working directory");
+    }
     const auto root = Json::parse(input);
     GameplayData result;
     result.version = root.at("version").get<std::string>();
@@ -108,7 +138,9 @@ GameplayData load() {
             encounter.push_back({entity, entry.at("hp").get<int>(), entry.at("attacks").get<std::vector<int>>(),
                 id + "-" + std::to_string(entity), entry.at("name").get<std::string>(),
                 entry.at("phaseThreshold").get<int>(), entry.at("phaseBlock").get<int>(),
-                entry.at("phaseAttacks").get<std::vector<int>>()});
+                entry.at("phaseAttacks").get<std::vector<int>>(),
+                entry.value("defendAt", -1), entry.value("doubleHitAt", -1),
+                entry.value("strengthenAt", -1), entry.value("weakenAt", -1)});
         }
     }
     if (result.players.size() != 2 || result.players[0].characterId != "engineer" ||
@@ -136,4 +168,29 @@ GameplayData load() {
 const GameplayData& gameplayData() {
     static const GameplayData data = load();
     return data;
+}
+
+const std::map<CardDefinitionId, CardDefinition>& cardCatalog() {
+    static const auto catalog = [] {
+        auto cards = gameplayData().cards;
+        for (const auto& [id, base] : gameplayData().cards) {
+            if (id.back() != '+') cards.try_emplace(id + "+", upgradeDefinition(base));
+        }
+        return cards;
+    }();
+    return catalog;
+}
+
+bool hasCardUpgrade(const CardDefinitionId& id) {
+    const auto& cards = cardCatalog();
+    const auto base = cards.find(id);
+    const auto next = cards.find(id + "+");
+    if (base == cards.end() || next == cards.end() || id.back() == '+') return false;
+    const auto& a = base->second;
+    const auto& b = next->second;
+    return a.cost != b.cost || a.type != b.type || a.target != b.target ||
+        a.destination != b.destination || !std::equal(a.effects.begin(), a.effects.end(),
+            b.effects.begin(), b.effects.end(), [](const Effect& x, const Effect& y) {
+                return x.type == y.type && x.amount == y.amount && x.hitCount == y.hitCount;
+            });
 }

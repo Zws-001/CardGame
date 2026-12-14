@@ -82,6 +82,67 @@ const Json* find(const std::vector<Json>& messages, const std::string& type,
     return nullptr;
 }
 
+bool publishedToBoth(const std::vector<Json>& host, const std::vector<Json>& guest,
+                     const std::string& battleId, std::uint64_t revision) {
+    bool terminal=false;
+    for (const auto* log : {&host,&guest}) {
+        const auto* packet=find(*log, revision?"BATTLE_UPDATE":"BATTLE_START");
+        if (!packet || packet->at("battleId")!=battleId ||
+            packet->at("payload").at("revision")<revision) return false;
+        const auto& phase=packet->at("payload").at("snapshot").at("phase");
+        if (phase=="VICTORY" || phase=="DEFEAT" || phase=="ABORTED") terminal=true;
+    }
+    if (!terminal) return true;
+    const auto* end=find(guest,"BATTLE_END");
+    return end && end->at("battleId")==battleId;
+}
+
+void verifyDelayedTurn() {
+    RoomSession room("room","Test","Host","content");
+    NetworkBattleBackend core(55);
+    HostCommandDispatcher dispatcher(room,&core);
+    int serial=0;
+    auto send=[&](bool guest, const char* type, Json payload) {
+        Json cmd={{"type",type},{"v",1},{"requestId",std::to_string(++serial)},{"roomId","room"},
+                  {"battleId",dispatcher.activeBattleId()},{"payload",payload}};
+        return guest ? dispatcher.dispatch(1,cmd.dump()) : dispatcher.dispatchLocal(cmd.dump());
+    };
+    require(send(true,"JOIN_REQ",{{"nickname","Guest"},{"contentVersion","content"}}).roomChanged,"join");
+    Json replayJoin = {{"type","JOIN_REQ"},{"v",ProtocolVersion+1},{"requestId","1"},
+        {"roomId","room"},{"battleId",dispatcher.activeBattleId()},
+        {"payload",{{"nickname","Guest"},{"contentVersion","content"}}}};
+    auto incompatible = dispatcher.dispatch(1,replayJoin.dump());
+    require(Json::parse(incompatible.response).at("payload").at("errorCode")=="VERSION_MISMATCH" &&
+            !incompatible.roomChanged,"Cached join bypassed protocol version check");
+    for (bool guest:{false,true}) {
+        require(send(guest,"SELECT_CHARACTER_REQ",{{"characterId","ironclad"}}).roomChanged,"select");
+        require(send(guest,"READY_REQ",{{"ready",true}}).roomChanged,"ready");
+    }
+    send(false,"START_CHAPTER_REQ",{{"expectedRoomRevision",room.snapshot().roomRevision}});
+    const auto node=core.chapterView(1).at("availableNodeIds").front();
+    auto start=send(false,"CHAPTER_SELECT_NODE_REQ",{{"expectedRevision",0},{"nodeId",node}});
+    const auto battle=dispatcher.activeBattleId();
+    std::vector<Json> host,guest;
+    for(const auto& p:start.publications) (p.recipient?guest:host).push_back(Json::parse(p.message));
+    require(publishedToBoth(host,guest,battle,0),"start missing");
+    for (const char* command : {"USE_POTION_REQ", "DISCARD_POTION_REQ"}) {
+        auto denied = send(true, command, {{"round",1},{"expectedRevision",0},{"index",999}});
+        require(Json::parse(denied.response)["payload"]["errorCode"]=="INVALID_POTION_SLOT" &&
+                denied.publications.empty(),"Potion routing or rejection changed battle");
+    }
+    auto turn=send(false,"END_TURN_REQ",{{"round",1},{"expectedRevision",0}});
+    for(const auto& p:turn.publications) if(!p.recipient) host.push_back(Json::parse(p.message));
+    require(!publishedToBoth(host,guest,battle,1),"Accepted stale peer view");
+    auto early=send(true,"END_TURN_REQ",{{"round",1},{"expectedRevision",0}});
+    require(Json::parse(early.response)["payload"]["errorCode"]=="STALE_STATE","Expected stale turn");
+    for(const auto& p:turn.publications) if(p.recipient) guest.push_back(Json::parse(p.message));
+    require(publishedToBoth(host,guest,battle,1),"Missing updated guest view");
+    auto retry=send(true,"END_TURN_REQ",{{"round",1},{"expectedRevision",1}});
+    require(Json::parse(retry.response)["payload"]["ok"]==true && core.view(1).snapshot.at("round")==2,
+            "Synchronized turn did not advance");
+    std::cout<<"PASS: delayed update, stale rejection, synchronized end turn without TCP\\n";
+}
+
 template<class Predicate>
 void waitFor(asio::io_context& io, Predicate complete, const char* description,
              std::chrono::seconds duration = 3s)
@@ -186,20 +247,40 @@ void verifyNetwork(Flow flow, bool useCore = false, bool chapter = false, bool f
         const auto initial = state(guestMessages);
         require(initial["map"] == state(hostMessages)["map"] && initial["selfPlayerId"] == 2,
                 "Guest did not receive its own chapter view");
-        const auto first = initial["availableNodeIds"][0].get<int>();
+        // The rightmost route at seed 55 gives the host a first-battle potion drop.
+        const auto first = initial["availableNodeIds"].back().get<int>();
         require(reply(io, guestMessages, guestGateway.selectChapterNode(first, 0))["errorCode"] == "NOT_HOST",
                 "Guest could choose the route");
         require(reply(io, hostMessages, hostGateway.selectChapterNode(first, 0)).at("ok"),
                 "Host could not open the first battle");
         waitFor(io, [&] { return find(guestMessages, "BATTLE_START"); }, "First chapter battle did not start");
         const auto firstBattle = find(guestMessages, "BATTLE_START")->at("battleId").get<std::string>();
+        require(state(hostMessages)["battleId"] == firstBattle &&
+                state(guestMessages)["battleId"] == firstBattle &&
+                state(guestMessages)["phase"] == "BATTLE",
+                "The chapter update did not identify the guest's active battle");
+        const auto guestRecovery = reply(io, guestMessages, guestGateway.requestChapterSnapshot());
+        require(guestRecovery.at("ok") && guestRecovery.at("chapter").at("battleId") == firstBattle &&
+                guestRecovery.at("chapter").at("selfPlayerId") == 2,
+                "Chapter recovery did not identify the active battle for the guest");
+        require(reply(io, guestMessages, guestGateway.usePotion(1, 0, 0))["errorCode"] == "INVALID_POTION_SLOT",
+                "Guest potion request did not reach the Core");
+        require(reply(io, hostMessages, hostGateway.usePotion(1, 0, 0, true))["errorCode"] == "INVALID_POTION_SLOT",
+                "Host discard request did not reach the Core");
         std::vector<double> actionMs;
         const auto winBattle = [&](const std::string& battleId) {
             const auto ended = [&] {
                 const auto* message = find(guestMessages, "BATTLE_END");
-                return message && message->at("battleId") == battleId;
+                const auto* hostEnd = find(hostMessages, "BATTLE_END");
+                return (message && message->at("battleId") == battleId) ||
+                       (hostEnd && hostEnd->at("battleId") == battleId);
             };
-            for (int round = 1; round <= 5 && !ended(); ++round) {
+            // A receipt can arrive before the peer sees its next private snapshot.
+            const auto synchronized = [&](std::uint64_t revision) {
+                return publishedToBoth(hostMessages,guestMessages,battleId,revision);
+            };
+            waitFor(io,[&]{return synchronized(0);},"Missing peer battle start");
+            for (int round = 1; round <= 15 && !ended(); ++round) {
                 for (int actor = 1; actor <= 2 && !ended(); ++actor) {
                     const auto& messages = actor == 1 ? hostMessages : guestMessages;
                     auto& gateway = actor == 1 ? hostGateway : guestGateway;
@@ -227,31 +308,37 @@ void verifyNetwork(Flow flow, bool useCore = false, bool chapter = false, bool f
                             {target->at("entityId").get<std::uint32_t>()}, {}};
                         const auto sentAt = std::chrono::steady_clock::now();
                         require(reply(io, messages, gateway.playCard(action)).at("ok"), "Chapter attack failed");
-                        waitFor(io, [&] { return current().at("revision") > action.expectedRevision; },
+                        waitFor(io, [&] { return synchronized(action.expectedRevision+1); },
                                 "Chapter battle update not received");
                         actionMs.push_back(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - sentAt).count());
                     }
                     if (!ended() && current()["snapshot"]["players"][actor - 1]["alive"] == true) {
                         const auto version = current()["revision"].get<std::uint64_t>();
-                        require(reply(io, messages, gateway.endTurn(round, version)).at("ok"), "Chapter end turn failed");
-                        waitFor(io, [&] { return current()["revision"] > version; }, "Chapter turn update not received");
+                        const auto response=reply(io, messages, gateway.endTurn(round, version));
+                        if (!response.at("ok").get<bool>())
+                            throw std::runtime_error("Chapter end turn failed: actor="+std::to_string(actor)+
+                                " round="+std::to_string(round)+" revision="+std::to_string(version)+" "+response.dump());
+                        waitFor(io, [&] { return synchronized(version+1); }, "Chapter turn update not received");
                     }
                 }
             }
-            waitFor(io, ended, "Chapter battle did not finish");
+            waitFor(io, [&] {
+                const auto* last=find(guestMessages,"BATTLE_END");
+                return last && last->at("battleId")==battleId;
+            }, "Chapter battle did not finish");
             require(find(guestMessages, "BATTLE_END")->at("payload")["result"] == "VICTORY",
                     "Chapter battle did not end in victory");
         };
         winBattle(firstBattle);
         waitFor(io, [&] { return state(guestMessages)["phase"] == "REWARD"; }, "Victory did not open chapter rewards");
-        // Resolve each private drop before making the main reward choice.
+        // Carry each private drop to the next battle through the real TCP path.
         for (int actor=1; actor<=2; ++actor) {
             auto& gateway=actor==1 ? hostGateway : guestGateway;
             const auto& messages=actor==1 ? hostMessages : guestMessages;
             const auto current=state(messages);
             if (current.at("potionReward").at("present").get<bool>()) {
                 const auto rev=current.at("revision").get<std::uint64_t>();
-                require(reply(io,messages,gateway.chapterAction("SKIP_POTION_REWARD",rev)).at("ok"),"Skip potion");
+                require(reply(io,messages,gateway.chapterAction("CLAIM_POTION_REWARD",rev)).at("ok"),"Claim potion");
                 waitFor(io,[&]{return state(guestMessages)["revision"]>rev && state(hostMessages)["revision"]>rev;},
                         "Potion decision not published");
             }
@@ -278,6 +365,32 @@ void verifyNetwork(Flow flow, bool useCore = false, bool chapter = false, bool f
         require(player["hp"] == guestProgress["hp"] &&
                 player["handCount"].get<int>() + player["drawCount"].get<int>() == guestProgress["masterDeck"].size(),
                 "Second battle lost the guest's persistent state");
+        require(second["potionIds"] == guestProgress["potionIds"], "Guest potion inventory was not carried into battle");
+        std::uint64_t potionRevision = 0;
+        for (int actor = 1; actor <= 2; ++actor) {
+            const auto& bag = (actor == 1 ? next : guestProgress).at("potionIds");
+            if (bag.empty()) continue;
+            auto& gateway = actor == 1 ? hostGateway : guestGateway;
+            const auto& messages = actor == 1 ? hostMessages : guestMessages;
+            const auto id = gateway.usePotion(1, 0, potionRevision);
+            require(reply(io, messages, id).at("ok"), "A carried potion could not be used");
+            ++potionRevision;
+            waitFor(io, [&] {
+                const auto* host = find(hostMessages, "BATTLE_UPDATE");
+                const auto* guest = find(guestMessages, "BATTLE_UPDATE");
+                return host && guest && host->at("payload")["revision"] == potionRevision &&
+                    guest->at("payload")["revision"] == potionRevision;
+            }, "Potion update was not broadcast");
+            const auto& otherMessages = actor == 1 ? guestMessages : hostMessages;
+            const auto& otherBag = (actor == 1 ? guestProgress : next).at("potionIds");
+            const auto otherSize = actor == 2 && !next["potionIds"].empty() ? otherBag.size() - 1 : otherBag.size();
+            require(find(messages, "BATTLE_UPDATE")->at("payload")["snapshot"]["potionIds"].size() == bag.size() - 1 &&
+                    find(otherMessages, "BATTLE_UPDATE")->at("payload")["snapshot"]["potionIds"].size() == otherSize,
+                    "Potion consumption was not isolated to its owner");
+            require(reply(io, messages, gateway.usePotion(1, 0, potionRevision - 1))["errorCode"] == "STALE_STATE",
+                    "A stale potion request was accepted");
+        }
+        require(potionRevision > 0, "The chapter fixture did not supply a potion drop");
         if (finishChapter) {
             auto battleId = find(guestMessages, "BATTLE_START")->at("battleId").get<std::string>();
             int wins = 1;
@@ -313,8 +426,31 @@ void verifyNetwork(Flow flow, bool useCore = false, bool chapter = false, bool f
                         send("CHOOSE_RELIC", progress["relicRewards"][0]);
                         choseRelic = true;
                     } else if (progress["phase"] == "REST") {
-                        send("REST");
-                        rested = true;
+                        if (actor == 1) {
+                            send("REST");
+                            if (!rested) {
+                                const auto staleRevision = progress["revision"].get<std::uint64_t>();
+                                const auto rejected = reply(io, guestMessages,
+                                    guestGateway.chapterAction("UPGRADE_CARD", staleRevision, {}, 0));
+                                require(rejected.at("errorCode") == "STALE_STATE",
+                                    "Campfire accepted a choice based on the previous revision");
+                            }
+                        } else if (!rested) {
+                            const auto& deck = progress.at("masterDeck");
+                            const auto slot = std::find_if(deck.begin(), deck.end(), [](const Json& card) {
+                                const auto id = card.get<std::string>();
+                                return !id.empty() && id.back() != '+';
+                            });
+                            require(slot != deck.end(), "Campfire fixture has no upgradeable card");
+                            const auto index = static_cast<std::size_t>(slot - deck.begin());
+                            send("UPGRADE_CARD", "", index);
+                            require(state(guestMessages)["masterDeck"][index] == slot->get<std::string>() + "+" &&
+                                    state(guestMessages)["phase"] == "MAP",
+                                "Guest could not retry forge with the new campfire revision");
+                            rested = true;
+                        } else {
+                            send("REST");
+                        }
                     } else if (progress["phase"] == "SHOP") {
                         if (!boughtCard && progress["gold"] >= progress["shop"][0]["price"]) {
                             send("SELECT_SHOP_ITEM",progress.at("shopView").at("shopId").get<std::string>());
@@ -579,9 +715,13 @@ void verifyHeartbeatAndIdleTimeout()
 }
 }
 
-int main()
+int main(int argc, char** argv)
 {
     try {
+        if (argc==2 && std::string(argv[1])=="--offline-turn") {
+            verifyDelayedTurn();
+            return 0;
+        }
         const std::vector<RoomMemberSnapshot> players{
             {1, "Host", "ironclad", true, true}, {2, "Guest", "silent", true, true}
         };

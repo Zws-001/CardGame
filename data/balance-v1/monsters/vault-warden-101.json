@@ -1,0 +1,16 @@
+{
+  "phaseBlock": 0,
+  "phaseAttacks": [],
+  "id": 101,
+  "hp": 34,
+  "name": "金库守卫",
+  "attacks": [
+    6,
+    10,
+    7
+  ],
+  "phaseThreshold": 0,
+  "definitionId": "vault-warden-101",
+  "encounterId": "vault-warden",
+  "encounterTier": "Elite"
+}

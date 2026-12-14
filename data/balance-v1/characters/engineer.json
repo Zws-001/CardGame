@@ -1,0 +1,24 @@
+{
+  "characterId": "engineer",
+  "deck": [
+    "arc_pulse",
+    "arc_pulse",
+    "crossfire",
+    "bulkhead",
+    "bulkhead",
+    "signal_boost",
+    "pressure_ram",
+    "iron_shell"
+  ],
+  "draw": 4,
+  "energy": 3,
+  "hp": 42,
+  "maxHp": 42,
+  "playerId": 1,
+  "relics": [
+    "field_kit"
+  ],
+  "nickname": "工程师",
+  "roomCharacterId": "ironclad",
+  "archetype": "Guard setup and repeated attacks"
+}

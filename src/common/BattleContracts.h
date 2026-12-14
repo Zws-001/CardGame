@@ -45,6 +45,7 @@ struct EnemyConfig {
     std::string definitionId, name;
     int phaseThreshold = 0, phaseBlock = 0;
     std::vector<int> phaseAttacks;
+    int defendAt = -1, doubleHitAt = -1, strengthenAt = -1, weakenAt = -1;
 };
 struct BattleConfig {
     std::string battleId, encounterId;
@@ -135,6 +136,8 @@ struct BattleSnapshot {
     std::vector<EnemyView> enemies;
     std::vector<CardInstance> selfHand;
     std::vector<std::string> selfPotions;
+    std::vector<CardInstance> selfDrawPile;
+    std::vector<CardInstance> selfDiscardPile;
 };
 struct PlayerSummary {
     PlayerId id; int finalHp, damageDealt, damageTaken, cardsPlayed;

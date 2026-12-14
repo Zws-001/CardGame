@@ -1,0 +1,26 @@
+{
+  "cost": 0,
+  "destination": "Discard",
+  "effects": [
+    {
+      "amount": 1,
+      "hitCount": 1,
+      "type": "Draw"
+    }
+  ],
+  "id": "signal_boost",
+  "target": "Self",
+  "type": "Skill",
+  "name": "信号增强",
+  "upgrade": {
+    "id": "signal_boost+",
+    "cost": 0,
+    "effects": [
+      {
+        "amount": 2,
+        "hitCount": 1,
+        "type": "Draw"
+      }
+    ]
+  }
+}

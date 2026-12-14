@@ -7,7 +7,7 @@
 struct CooperativeRoomAction {
     enum class Kind { ChooseCard, ChooseRelic, SkipReward, Rest, UpgradeCard,
                       UpgradeRelic, RemoveCard, BuyItem, LeaveShop, ClearSelection, SkipPurchase,
-                      ClaimPotion, SkipPotion, DiscardPotion };
+                      ClaimPotion, SkipPotion, DiscardPotion, ReplacePotion };
     Kind kind;
     std::size_t index = 0;
     std::string id;

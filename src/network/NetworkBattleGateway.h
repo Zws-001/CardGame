@@ -20,6 +20,7 @@ public:
     std::string startBattle(std::string encounterId, std::uint64_t expectedRoomRevision);
     std::string playCard(const BattleAction& action);
     std::string endTurn(std::uint32_t round, std::uint64_t expectedRevision);
+    std::string usePotion(int round, std::size_t index, std::uint64_t expectedRevision, bool discard = false);
     std::string requestSnapshot(std::uint64_t lastRevision, std::uint64_t lastEventId);
 
 private:

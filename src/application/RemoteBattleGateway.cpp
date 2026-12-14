@@ -58,6 +58,14 @@ BattleSnapshot snapshot(const Json& j) {
             statuses(e.at("statuses")), e.at("definitionId"), e.at("name"), e.at("alive"), std::move(next)});
     }
     result.selfPotions=j.value("potionIds",std::vector<std::string>{});
+    for (const auto* key : {"selfDrawPile", "selfDiscardPile"}) {
+        auto& pile = std::string(key) == "selfDrawPile" ? result.selfDrawPile : result.selfDiscardPile;
+        if (j.contains(key)) for (const auto& item : j.at(key)) {
+            auto own = card(item);
+            if (own.ownerId != result.selfPlayerId) throw std::invalid_argument("Unexpected private pile owner");
+            pile.push_back(std::move(own));
+        }
+    }
     for (const auto& item : j.at("selfHand")) {
         auto own = card(item);
         if (own.ownerId != result.selfPlayerId) throw std::invalid_argument("Unexpected private hand owner");
@@ -112,9 +120,7 @@ BattleEvent event(const Json& j, PlayerId viewer) {
 }
 
 RemoteBattleGateway::RemoteBattleGateway(NetworkBattleGateway::Submit submit)
-    : submit_(std::move(submit)), transport_(std::ref(submit_)) {
-    if (!submit_) throw std::invalid_argument("Missing battle request sender");
-}
+    : transport_(std::move(submit)) {}
 
 std::string RemoteBattleGateway::playCard(const PlayCardCommand& command) {
     if (command.round < 1) throw std::invalid_argument("Invalid turn number");
@@ -132,9 +138,7 @@ std::string RemoteBattleGateway::endTurn(const EndTurnCommand& command) {
 }
 
 std::string RemoteBattleGateway::usePotion(const PotionCommand& command) {
-    if (command.round < 1) throw std::invalid_argument("Invalid turn number");
-    const auto id = submit_(command.discard ? "DISCARD_POTION_REQ" : "USE_POTION_REQ",
-        {{"round", command.round}, {"index", command.index}, {"expectedRevision", command.expectedRevision}});
+    const auto id = transport_.usePotion(command.round, command.index, command.expectedRevision, command.discard);
     pending_.insert(id);
     return id;
 }
@@ -155,15 +159,51 @@ void RemoteBattleGateway::clearHandlers() {
 }
 
 void RemoteBattleGateway::receive(Json message) {
+    if (!message.is_object() || !message.contains("type") || !message["type"].is_string()) return;
     const auto type = message.value("type", std::string{});
     if (type != "COMMAND_RES" && type != "LOCAL_ERROR" && type != "BATTLE_START" &&
         type != "BATTLE_UPDATE" && type != "SYNC_RES" && type != "BATTLE_END") return;
     std::scoped_lock lock(mutex_);
-    if (inbox_.size() >= 512) {
-        inbox_.clear();
-        overflow_ = true;
+    if (!overflow_ && inbox_.size() < 512) {
+        inbox_.push_back(std::move(message));
+        return;
     }
-    if (!overflow_) inbox_.push_back(std::move(message));
+    // The transport is ordered. Keep the newest battle's start and end so
+    // snapshot recovery can identify it and the UI still receives its summary.
+    auto retain = [&](Json packet) {
+        const auto& kind = packet.at("type");
+        const auto receipt = [](const Json& item) {
+            return item.at("type") == "COMMAND_RES" || item.at("type") == "LOCAL_ERROR";
+        };
+        if (receipt(packet)) {
+            if (inbox_.size() >= 509) {
+                auto oldest = std::find_if(inbox_.begin(), inbox_.end(), receipt);
+                if (oldest != inbox_.end()) inbox_.erase(oldest);
+            }
+            inbox_.push_back(std::move(packet));
+            return;
+        }
+        if (!packet.contains("battleId") || !packet["battleId"].is_string()) return;
+        if (kind == "BATTLE_START") {
+            inbox_.erase(std::remove_if(inbox_.begin(), inbox_.end(),
+                [&](const Json& item) { return !receipt(item); }), inbox_.end());
+        }
+        else if (kind == "BATTLE_END" || kind == "BATTLE_UPDATE") {
+            const auto start = std::find_if(inbox_.begin(), inbox_.end(),
+                [](const Json& item) { return item.at("type") == "BATTLE_START"; });
+            if (start != inbox_.end() && start->at("battleId") != packet.at("battleId")) return;
+            inbox_.erase(std::remove_if(inbox_.begin(), inbox_.end(),
+                [&](const Json& old) { return old.at("type") == kind; }), inbox_.end());
+        } else return;
+        inbox_.push_back(std::move(packet));
+    };
+    if (!overflow_) {
+        std::deque<Json> backlog;
+        backlog.swap(inbox_);
+        overflow_ = true;
+        for (auto& packet : backlog) retain(std::move(packet));
+    }
+    retain(std::move(message));
 }
 
 void RemoteBattleGateway::pumpCallbacks() {
@@ -178,24 +218,28 @@ void RemoteBattleGateway::pumpCallbacks() {
         overflow = std::exchange(overflow_, false);
     }
     const auto generation = generation_;
-    if (overflow) {
-        pending_.clear();
-        if (auto handler = result_) handler({{}, false, "INTERNAL_ERROR", "Battle message queue overflow", revision_});
-        if (generation == generation_) requestSnapshot();
-        return;
-    }
+    const auto awaiting = overflow ? pending_ : std::unordered_set<std::string>{};
     for (const auto& message : batch) {
         if (generation != generation_) break;
         try {
             deliver(message);
         } catch (const Json::exception&) {
-            if (auto handler = result_) handler({{}, false, "INVALID_MESSAGE", "Invalid battle message", revision_});
+            const auto id = message.find("requestId");
+            const auto request = id != message.end() && id->is_string() ? id->get<std::string>() : std::string{};
+            if (auto handler = result_) handler({request, false, "INVALID_MESSAGE", "Invalid battle message", revision_});
         } catch (const std::invalid_argument&) {
             if (auto handler = result_) handler({{}, false, "INVALID_MESSAGE", "Invalid battle data", revision_});
         } catch (const std::out_of_range&) {
             if (auto handler = result_) handler({{}, false, "INVALID_MESSAGE", "Unknown battle value", revision_});
         }
     }
+    for (const auto& id : awaiting) {
+        if (generation != generation_) break;
+        if (pending_.erase(id)) {
+            if (auto handler = result_) handler({id, false, "INTERNAL_ERROR", "Receipt unavailable after queue overflow", revision_});
+        }
+    }
+    if (overflow && generation == generation_ && !finished_) requestSnapshot();
 }
 
 void RemoteBattleGateway::deliver(const Json& message) {
@@ -204,10 +248,12 @@ void RemoteBattleGateway::deliver(const Json& message) {
     const auto battle = message.value("battleId", std::string{});
     if (type == "COMMAND_RES" || type == "LOCAL_ERROR") {
         const auto id = message.value("requestId", std::string{});
-        if (!id.empty() && pending_.erase(id) == 0) return;
+        if (!id.empty() && !pending_.count(id)) return;
         if (id.empty() && type != "LOCAL_ERROR") return;
-        if (auto handler = result_) handler({id, body.at("ok"), body.at("errorCode"),
-                                            body.at("message"), body.value("revision", revision_)});
+        CommandResponse reply{id, body.at("ok"), body.at("errorCode"),
+                              body.at("message"), body.value("revision", revision_)};
+        pending_.erase(id);
+        if (auto handler = result_) handler(reply);
         return;
     }
     const bool start = type == "BATTLE_START";

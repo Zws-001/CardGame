@@ -1,0 +1,15 @@
+{
+  "id": "reserve_cell",
+  "name": "备用电池",
+  "trigger": "firstRound",
+  "effect": {
+    "type": "Energy",
+    "amount": 1
+  },
+  "logicSource": "GameCore",
+  "upgradeId": "reserve_cell+",
+  "rewardSources": [
+    "elite",
+    "shop"
+  ]
+}

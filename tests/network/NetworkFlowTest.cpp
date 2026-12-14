@@ -1,7 +1,11 @@
 #include "network/NetworkBattleGateway.h"
 #include "network/NetworkClient.h"
 #include "network/NetworkHost.h"
+#ifdef CARDGAME_NETWORK_WITH_CORE
+#include "core/GameplayData.h"
+#endif
 
+#include <algorithm>
 #include <chrono>
 #include <iostream>
 #include <stdexcept>
@@ -230,6 +234,84 @@ void verifyNetwork(Flow flow)
     require(find(hostMessages, "ROOM_CLOSED") != nullptr, "Host did not receive room closure");
 }
 
+#ifdef CARDGAME_NETWORK_WITH_CORE
+void verifyRealCore()
+{
+    asio::io_context io;
+    std::vector<Json> hostMessages;
+    std::vector<Json> guestMessages;
+    auto host = NetworkHost::createWithCore(io, "real", "Real battle", "Host",
+        [&](std::string text) { hostMessages.push_back(Json::parse(text)); });
+    auto guest = std::make_shared<NetworkClient>(
+        io, [&](Json message) { guestMessages.push_back(std::move(message)); });
+    const auto endpoint = host->listen({asio::ip::address_v4::loopback(), 0});
+
+    const auto joinId = guest->join(endpoint, "Guest", gameplayData().version);
+    require(reply(io, guestMessages, joinId, "JOIN_RES").at("ok"), "Could not join real room");
+    require(reply(io, guestMessages, guest->selectCharacter("silent")).at("ok"), "Guest select failed");
+    require(reply(io, guestMessages, guest->ready(true)).at("ok"), "Guest ready failed");
+    require(reply(io, hostMessages, host->request("SELECT_CHARACTER_REQ", {{"characterId", "ironclad"}})).at("ok"),
+        "Host select failed");
+    const auto ready = reply(io, hostMessages, host->request("READY_REQ", {{"ready", true}}));
+    const auto roomRevision = ready.at("roomRevision");
+
+    const auto startId = host->request("START_BATTLE_REQ",
+        {{"encounterId", "relay-yard"}, {"expectedRoomRevision", roomRevision}});
+    require(reply(io, hostMessages, startId).at("ok"), "Real Core failed to initialize");
+    waitFor(io, [&] { return find(guestMessages, "BATTLE_START") != nullptr; }, "Real battle did not start");
+    const auto& start = find(guestMessages, "BATTLE_START")->at("payload");
+    const auto& before = start.at("snapshot");
+    require(before.at("selfPlayerId") == 2 && before.at("players").at(1).at("characterId") == "silent",
+        "Guest's wire character does not match the selected character");
+    require(start.at("lastEventId").get<std::uint64_t>() > 0, "Initial events were not published");
+    bool foundPrivateDraw = false;
+    for (const auto& event : start.at("events")) {
+        if (event.at("type") == "CARD_DRAWN" && event.at("data").at("playerId") == 1) {
+            foundPrivateDraw = true;
+            require(!event.at("data").contains("cards"), "Host draws leaked to the guest");
+        }
+    }
+    require(foundPrivateDraw, "Initial draw event missing");
+
+    const auto& hand = before.at("selfHand");
+    const auto blockCard = std::find_if(hand.begin(), hand.end(), [](const Json& card) {
+        return card.at("definitionId") == "bulkhead";
+    });
+    require(blockCard != hand.end(), "Real guest deck has no Bulkhead");
+    const auto actor = before.at("players").at(1);
+    const auto energy = actor.at("energy").get<int>();
+    const auto block = actor.at("block").get<int>();
+    const auto expectedBlock = gameplayData().cards.at("bulkhead").effects.front().amount;
+    const auto playId = guest->submit("PLAY_CARD_REQ", {{"round", before.at("round")},
+        {"expectedRevision", start.at("revision")}, {"cardInstanceId", blockCard->at("instanceId")},
+        {"targetIds", Json::array()}, {"discardChoices", Json::array()}});
+    require(reply(io, guestMessages, playId).at("revision") == 1, "Real play did not advance the revision");
+    waitFor(io, [&] { return find(guestMessages, "BATTLE_UPDATE") != nullptr; }, "Real update did not arrive");
+    const auto& update = find(guestMessages, "BATTLE_UPDATE")->at("payload");
+    const auto& guestView = update.at("snapshot").at("players").at(1);
+    require(guestView.at("energy") == energy - gameplayData().cards.at("bulkhead").cost &&
+        guestView.at("block") == block + expectedBlock, "Core did not apply the card cost and effect");
+    const auto& hostHand = find(hostMessages, "BATTLE_UPDATE")->at("payload").at("snapshot").at("selfHand");
+    for (const auto& card : hostHand) {
+        require(card.at("ownerId") == 1, "Guest hand leaked to the host view");
+    }
+
+    const auto syncId = guest->submit("SYNC_REQ", {{"lastRevision", 0}, {"lastEventId", 0}});
+    require(reply(io, guestMessages, syncId, "SYNC_RES").at("revision") == 1, "Real sync returned a stale revision");
+    const auto endId = guest->submit("END_TURN_REQ", {{"round", 1}, {"expectedRevision", 1}});
+    require(reply(io, guestMessages, endId).at("revision") == 2, "Real Core did not end the guest turn");
+
+    guest->disconnect();
+    waitFor(io, [&] { return find(hostMessages, "BATTLE_END") != nullptr; }, "Real disconnect did not abort battle");
+    const auto& end = find(hostMessages, "BATTLE_END")->at("payload");
+    require(end.at("result") == "ABORTED" && end.at("reason") == "PLAYER_DISCONNECTED" &&
+        end.at("players").size() == 2, "Real end summary missing");
+    host->stop();
+    io.restart();
+    io.run();
+}
+#endif
+
 void verifyHeartbeatAndIdleTimeout()
 {
     asio::io_context io;
@@ -271,6 +353,10 @@ int main()
         verifyNetwork(Flow::Finish);
         verifyNetwork(Flow::GuestDisconnect);
         verifyNetwork(Flow::HostClose);
+#ifdef CARDGAME_NETWORK_WITH_CORE
+        verifyRealCore();
+        std::cout << "PASS: real Core over TCP\n";
+#endif
         verifyHeartbeatAndIdleTimeout();
         std::cout << "PASS: lobby, replay, battle, sync, privacy, shutdown, heartbeat, and idle timeout\n";
     } catch (const std::exception& error) {

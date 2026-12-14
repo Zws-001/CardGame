@@ -8,7 +8,7 @@ class AdventurePlayback;
 class AdventureReplay {
 public:
     enum class Kind { Enter, CardReward, RelicReward, Skip, Rest, UpgradeCard, UpgradeRelic,
-                      RemoveCard, Buy, LeaveShop, Play, EndTurn, Abort, ClaimPotion, SkipPotion, UsePotion, DiscardPotion };
+                      RemoveCard, Buy, LeaveShop, Play, EndTurn, Abort, ClaimPotion, SkipPotion, UsePotion, DiscardPotion, ReplacePotion };
     struct Action {
         Kind kind;
         int index = 0; // Node ID, deck slot or shop slot.

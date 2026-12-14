@@ -215,9 +215,14 @@ BattleView NetworkBattleBackend::view(std::uint32_t player) const {
         enemies.push_back({{"entityId", e.id}, {"definitionId", e.definitionId}, {"name", e.name}, {"hp", e.hp},
             {"maxHp", e.maxHp}, {"block", e.block}, {"alive", e.alive}, {"statuses", statuses(e.statuses)}, {"intent", intent(e.intent)}});
     for (const auto& c : snapshot.selfHand) hand.push_back(card(c));
+    Json drawPile = Json::array(), discardPile = Json::array();
+    for (const auto& c : snapshot.selfDrawPile) drawPile.push_back(card(c));
+    for (const auto& c : snapshot.selfDiscardPile) discardPile.push_back(card(c));
     for (const auto& e : BattleEngine::eventsFor(events_, player)) events.push_back(event(e));
     return {{{"round", snapshot.round}, {"phase", phase(snapshot.phase)}, {"selfPlayerId", player},
-             {"players", std::move(players)}, {"enemies", std::move(enemies)}, {"selfHand", std::move(hand)}, {"potionIds",snapshot.selfPotions}},
+             {"players", std::move(players)}, {"enemies", std::move(enemies)}, {"selfHand", std::move(hand)},
+             {"selfDrawPile", std::move(drawPile)}, {"selfDiscardPile", std::move(discardPile)},
+             {"potionIds",snapshot.selfPotions}},
             std::move(events), lastEventId_};
 }
 
@@ -308,11 +313,15 @@ ChapterCommandResult NetworkBattleBackend::chapterCommand(const std::string& typ
         {"SELECT_SHOP_ITEM", Kind::BuyItem}, {"CLEAR_SHOP_SELECTION",Kind::ClearSelection},
         {"SKIP_SHOP_PURCHASE",Kind::SkipPurchase}, {"CLAIM_POTION_REWARD",Kind::ClaimPotion},
         {"SKIP_POTION_REWARD",Kind::SkipPotion}, {"DISCARD_POTION",Kind::DiscardPotion},
+        {"REPLACE_POTION_REWARD",Kind::ReplacePotion},
         {"BUY_ITEM", Kind::BuyItem}, {"LEAVE_SHOP", Kind::LeaveShop}
     };
     const auto kind = kinds.find(payload.at("action").get<std::string>());
     if (kind == kinds.end()) return {"INVALID_PARAMETER"};
-    if (!payload.contains("index") && (kind->second==Kind::BuyItem || kind->second==Kind::DiscardPotion))
+    if (!payload.contains("index") &&
+        (kind->second == Kind::UpgradeCard || kind->second == Kind::RemoveCard))
+        return {"INVALID_PARAMETER"};
+    if (!payload.contains("index") && (kind->second==Kind::BuyItem || kind->second==Kind::DiscardPotion || kind->second==Kind::ReplacePotion))
         return {kind->second==Kind::BuyItem ? "INVALID_SHOP_SLOT":"INVALID_POTION_SLOT"};
     const auto index = payload.contains("index") ? readCounter(payload.at("index")) : 0;
     if (index > std::numeric_limits<std::size_t>::max()) return {"INVALID_PARAMETER"};

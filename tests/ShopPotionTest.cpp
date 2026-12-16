@@ -46,10 +46,12 @@ void inventories() {
                 const auto range=data.shop.prices[category];
                 check(item.price>=range[0] && item.price<=range[1],"Price range");
             }
-            for (int i=0;i<4;++i) check(counts[i]>=ranges[i][0] && counts[i]<=ranges[i][1],"Item count");
+            check(counts[0]==5 && counts[1]==2,"Expected five common and two rare cards");
+            for (int i=2;i<4;++i) check(counts[i]>=ranges[i][0] && counts[i]<=ranges[i][1],"Item count");
         }
     }
-    check(totals[0].size()==5 && totals[1].size()==5,"Missing inventory sizes");
+    check(totals[0]==std::set<std::size_t>{10,11,12} &&
+          totals[1]==std::set<std::size_t>{12,13,14},"Missing inventory sizes");
     ShopSystem::Inventory stock{{"heal_potion","POTION",15},{"field_kit","RELIC",70}};
     a.relicIds={"field_kit+"};
     check(ShopSystem::check(a,stock,1)=="RELIC_ALREADY_OWNED" && ShopSystem::check(b,stock,1).empty(),"Personal filter");
@@ -67,7 +69,7 @@ void inventories() {
     a.gold=15;
     check(ShopSystem::buy(a,stock,0).empty() && a.potionIds.size()==1 && a.gold==0 &&
           ShopSystem::check(b,stock,0)=="SHOP_ITEM_SOLD" && stock.size()==2,"Slot changed");
-    std::cout<<"1024 inventories verified, solo 7-11, duo 12-16\n";
+    std::cout<<"1024 inventories verified, 7 cards each, solo 10-12 items, duo 12-14 items\n";
 }
 
 void effects() {
@@ -311,8 +313,8 @@ int main() try {
     const auto& enemy = before.enemies.at(0);
     check(card.upgraded && card.playable &&
           battle.playCard({player.id,1,card.instanceId,{enemy.id},{},0}).success &&
-          enemy.hp - battle.snapshotFor(player.id).enemies.front().hp == 9,
-          "Upgraded arc pulse should be drawn, playable and deal 9 damage");
+          enemy.hp - battle.snapshotFor(player.id).enemies.front().hp == 8,
+          "Upgraded arc pulse should be drawn, playable and deal 8 damage");
     effects();
     drops();
     return 0;

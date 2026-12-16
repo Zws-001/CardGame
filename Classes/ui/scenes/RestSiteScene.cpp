@@ -6,6 +6,7 @@
 
 #include "ui/SceneNavigator.h"
 #include "ui/RestOptions.h"
+#include "ui/CardPresentation.h"
 #include "ui/UiFactory.h"
 #include "ui/UiTheme.h"
 #include "ui/assets/AssetLibrary.h"
@@ -14,6 +15,7 @@
 #include "ui/runtime/AdventureRuntime.h"
 #include "ui/runtime/CoopNetworkRuntime.h"
 #include "ui/scenes/AdventureMapScene.h"
+#include "ui/scenes/MainMenuScene.h"
 #include "ui/scenes/ResultScene.h"
 #include "ui/widgets/CardGridPanel.h"
 #include "ui/widgets/BattleHud.h"
@@ -24,6 +26,17 @@ USING_NS_CC;
 
 namespace frontend {
 namespace {
+
+const nlohmann::json& previewChapter() {
+    const auto& host = gameplayData().players.front();
+    static const nlohmann::json chapter = {
+        {"phase", "REST"}, {"characterId", host.characterId},
+        {"hp", host.maxHp}, {"maxHp", host.maxHp}, {"masterDeck", host.deck},
+        {"relicIds", nlohmann::json::array()}, {"currentNodeId", 3},
+        {"map", {{"nodes", nlohmann::json::array({{{"id", 3}, {"floor", 2}}})}}}
+    };
+    return chapter;
+}
 
 struct ForgeCardInfo {
     int cost = 1;
@@ -71,97 +84,23 @@ std::string coreCardTypeName(CardType type) {
     return "技能";
 }
 
-std::string coreEffectText(
-    const CardDefinition& card,
-    bool upgraded) {
-    std::string result;
-    for (const auto& effect : card.effects) {
-        int amount = effect.amount;
-        if (upgraded) {
-            switch (effect.type) {
-                case EffectType::Damage:
-                case EffectType::Block:
-                    amount += 2;
-                    break;
-                case EffectType::Draw:
-                case EffectType::Poison:
-                case EffectType::Strength:
-                    ++amount;
-                    break;
-                default:
-                    break;
-            }
-        }
-        std::string text;
-        switch (effect.type) {
-            case EffectType::Damage:
-                text = "造成 " + std::to_string(amount) + " 点伤害";
-                if (effect.hitCount > 1) {
-                    text += " " + std::to_string(effect.hitCount) + " 次";
-                }
-                break;
-            case EffectType::Block:
-                text = "获得 " + std::to_string(amount) + " 点格挡";
-                break;
-            case EffectType::Draw:
-                text = "抽 " + std::to_string(amount) + " 张牌";
-                break;
-            case EffectType::Discard:
-                text = "弃 " + std::to_string(amount) + " 张牌";
-                break;
-            case EffectType::Poison:
-                text = "施加 " + std::to_string(amount) + " 层中毒";
-                break;
-            case EffectType::Weak:
-                text = "施加 " + std::to_string(amount) + " 层虚弱";
-                break;
-            case EffectType::Vulnerable:
-                text = "施加 " + std::to_string(amount) + " 层易伤";
-                break;
-            case EffectType::Strength:
-                text = "获得 " + std::to_string(amount) + " 点力量";
-                break;
-            case EffectType::Dexterity:
-                text = "获得 " + std::to_string(amount) + " 点敏捷";
-                break;
-            case EffectType::MultiplyPoison:
-                text = "使中毒层数变为 " +
-                       std::to_string(amount) + " 倍";
-                break;
-            case EffectType::Metallicize:
-                text = "获得 " + std::to_string(amount) +
-                       " 层金属化：每回合结束获得格挡";
-                break;
-            case EffectType::Barricade:
-                text = "格挡在回合开始时不再消失";
-                break;
-            case EffectType::NoxiousFumes:
-                text = "每回合开始给予所有敌人 " +
-                       std::to_string(amount) + " 层中毒";
-                break;
-            case EffectType::DoubleBlock:
-                text = "将当前格挡翻倍";
-                break;
-            case EffectType::BlockDamage:
-                text = "造成等同于当前格挡的伤害";
-                break;
-            case EffectType::ConditionalDamage:
-                text = "若目标中毒，额外造成 " +
-                       std::to_string(amount) + " 点伤害";
-                break;
-            default:
-                text = "效果由 Core 结算";
-                break;
-        }
-        if (!result.empty()) {
-            result += "；";
-        }
-        result += text;
-    }
-    return result.empty() ? "无额外效果" : result;
+std::string coreEffectText(const CardDefinition& card, bool upgraded) {
+    return ui::cardDescription(card, upgraded);
 }
 
 }  // namespace
+
+Scene* RestSiteScene::createCampfirePreview() {
+    auto* scene = new (std::nothrow) RestSiteScene();
+    if (!scene) return nullptr;
+    scene->previewCampfire_ = true;
+    if (scene->initWithOptions(true, true)) {
+        scene->autorelease();
+        return scene;
+    }
+    delete scene;
+    return nullptr;
+}
 
 Scene* RestSiteScene::createScene(
     bool multiplayer,
@@ -199,7 +138,7 @@ bool RestSiteScene::initWithOptions(
     } else {
         auto& network =
             ui::runtime::CoopNetworkRuntime::instance();
-        if (network.active() && network.hasChapter()) {
+        if (previewCampfire_ || (network.active() && network.hasChapter())) {
             networkMode_ = true;
             return buildNetworkRest();
         }
@@ -373,10 +312,10 @@ bool RestSiteScene::initWithOptions(
 bool RestSiteScene::buildNetworkRest() {
     auto& network =
         ui::runtime::CoopNetworkRuntime::instance();
-    if (!network.hasChapter()) {
+    if (!previewCampfire_ && !network.hasChapter()) {
         return false;
     }
-    const auto& chapter = network.chapter();
+    const auto& chapter = previewCampfire_ ? previewChapter() : network.chapter();
     if (chapter.value("phase", std::string{}) != "REST") {
         if (chapter.value("phase", std::string{}) == "MAP") {
             scheduleUpdate();
@@ -445,16 +384,36 @@ bool RestSiteScene::buildNetworkRest() {
         addChild(flame, 4);
     }
 
-    const bool silent =
-        chapter.value("characterId", std::string{}) ==
-        "pathfinder";
-    auto character = ui::AssetLibrary::createSprite(
-        ui::AssetLibrary::characterRest(
-            silent ? "silent" : "ironclad"),
-        Size(235.0f, 235.0f));
-    if (character) {
-        character->setPosition(
-            Vec2(center.x - 245.0f, center.y - 150.0f));
+    const auto isSilent = [](const std::string& id) {
+        return id == "pathfinder" || id == "silent";
+    };
+    const auto localCharacter = chapter.value("characterId", std::string{});
+    const bool silent = isSilent(localCharacter);
+    // Seat by room role, independent of which client is viewing the campfire.
+    for (bool hostSeat : {true, false}) {
+        std::string id;
+        if (previewCampfire_) id = gameplayData().players.at(hostSeat ? 0 : 1).characterId;
+        for (const auto& member : network.roomMembers()) {
+            if ((member.playerId == network.hostPlayerId()) == hostSeat && member.characterId) {
+                id = *member.characterId;
+                break;
+            }
+        }
+        if (id.empty() && hostSeat == network.isHost()) id = localCharacter;
+        if (id.empty()) {
+            for (const auto& player : network.latestBattleSnapshot().players)
+                if ((player.id == network.hostPlayerId()) == hostSeat) id = player.characterId;
+        }
+        if (id.empty()) continue;
+        const bool seatedSilent = isSilent(id);
+        auto* character = ui::AssetLibrary::createSprite(
+            ui::AssetLibrary::characterRest(seatedSilent ? "silent" : "ironclad"),
+            Size(245.0f, 245.0f));
+        if (!character) continue;
+        // The two seated sprites face opposite directions in the source art.
+        character->setFlippedX(hostSeat == seatedSilent);
+        character->setPosition(Vec2(center.x + (hostSeat ? -195.0f : 195.0f),
+                                    center.y - (seatedSilent ? 121.0f : 132.0f)));
         addChild(character, 1);
     }
 
@@ -466,9 +425,9 @@ bool RestSiteScene::buildNetworkRest() {
         Color4B(246, 236, 208, 255));
     prompt->enableOutline(
         Color4B(8, 14, 10, 230), 3.0f);
-    prompt->setPosition(
-        Vec2(center.x,
-             origin.y + visible.height - 205.0f));
+    const float promptY = origin.y + visible.height -
+        std::clamp(visible.height * 0.5f - 300.0f, 125.0f, 205.0f);
+    prompt->setPosition(Vec2(center.x, promptY));
     addChild(prompt, 5);
 
     ui::BattleHudData hudData;
@@ -499,7 +458,9 @@ bool RestSiteScene::buildNetworkRest() {
                 relic.get<std::string>());
         }
     }
-    hudData.potionCapacity = 3;
+    hudData.round = 0;
+    hudData.potionIds = chapter.value("potionIds", std::vector<std::string>{});
+    hudData.potionCapacity = chapter.value("potionCapacity", 3);
     auto* hud = ui::BattleHud::create(
         hudData,
         [this] { openHudMap(); },
@@ -507,22 +468,29 @@ bool RestSiteScene::buildNetworkRest() {
         [] {});
     addChild(hud, 100);
 
+    // Reserve space for MenuItemLabel's 1.2x press animation above the seated players.
+    const float optionTop = promptY - 36.0f;
+    const float optionBottom = center.y + 12.0f;
+    const float optionScale = std::clamp(std::min(
+        (optionTop - optionBottom) / (208.0f * 1.2f),
+        (visible.width - 32.0f) / (350.0f + 260.0f * 1.2f)), 0.01f, 1.0f);
     const auto makeRestOption = [&](const char* name, const char* artwork, float offset, RestAction action) {
-        auto* label = ui::makeLabel(name, 19.0f, Color4B(246, 236, 208, 255));
+        auto* label = ui::makeLabel(name, 26.0f, Color4B(246, 236, 208, 255));
         auto* button = MenuItemLabel::create(label, [this, action](Ref*) { chooseAction(0, action); });
-        button->setContentSize(Size(150.0f, 104.0f));
-        button->setPosition(Vec2(center.x + offset, origin.y + visible.height - 378.0f));
+        button->setContentSize(Size(260.0f, 208.0f));
+        button->setScale(optionScale);
+        button->setPosition(Vec2(center.x + offset * optionScale, (optionTop + optionBottom) * 0.5f));
         label->setAnchorPoint(Vec2::ANCHOR_MIDDLE);
-        label->setPosition(Vec2(75.0f, 25.0f));
+        label->setPosition(Vec2(130.0f, 21.0f));
         if (auto* icon = ui::AssetLibrary::createSprite(
-                ui::AssetLibrary::restOptionArtwork(artwork), Size(82.0f, 56.0f))) {
-            icon->setPosition(Vec2(75.0f, 75.0f));
+                ui::AssetLibrary::restOptionArtwork(artwork), Size(225.0f, 153.0f))) {
+            icon->setPosition(Vec2(130.0f, 127.0f));
             button->addChild(icon);
         }
         return button;
     };
-    auto* rest = makeRestOption("休息", "heal", -95.0f, RestAction::Rest);
-    auto* forge = makeRestOption("锻造", "smith", 95.0f, RestAction::Forge);
+    auto* rest = makeRestOption("休息", "heal", -175.0f, RestAction::Rest);
+    auto* forge = makeRestOption("锻造", "smith", 175.0f, RestAction::Forge);
     actionButtons_[0] = {rest, forge, nullptr};
     auto menu = Menu::create(rest, forge, nullptr);
     menu->setPosition(Vec2::ZERO);
@@ -547,13 +515,17 @@ bool RestSiteScene::buildNetworkRest() {
         ui::makeRibbonBackButton(
             Vec2(origin.x + 90.0f, origin.y + 72.0f),
             [this] {
+                if (previewCampfire_) {
+                    ui::SceneNavigator::replace(MainMenuScene::createScene());
+                    return;
+                }
                 if (networkHint_) {
                     networkHint_->setString(
                         "请先完成营火选择；双方完成后将返回地图。");
                 }
             }),
         7);
-    scheduleUpdate();
+    if (!previewCampfire_) scheduleUpdate();
     return true;
 }
 
@@ -623,6 +595,11 @@ void RestSiteScene::syncNetworkRest(float delta) {
 }
 
 bool RestSiteScene::submitNetworkRestAction(const char* action, std::size_t index) {
+    if (previewCampfire_) {
+        networkHint_->setString(std::string(action) == "REST" ?
+            "休息预览 · 回复最大生命值的 30%。" : "锻造预览 · 牌组未保存。");
+        return true;
+    }
     if (!networkActionRequestId_.empty()) return false;
     auto& network = ui::runtime::CoopNetworkRuntime::instance();
     networkActionRequestId_ = network.chapterAction(action, {}, index, true);
@@ -935,7 +912,8 @@ bool RestSiteScene::buildCoreRest() {
             Vec2(center.x + 210.0f, center.y - 180.0f),
             [this, &runtime] {
                 std::vector<ui::CardViewData> cards;
-                const auto& deck = runtime.adventure().masterDeck;
+                const auto adventure = runtime.adventure();
+                const auto& deck = adventure.masterDeck;
                 for (std::size_t index = 0;
                      index < deck.size();
                      ++index) {
@@ -966,8 +944,10 @@ bool RestSiteScene::buildCoreRest() {
                     ui::CardGridPanel::Mode::Select);
                 panel->setDetailProvider(
                     [&runtime](std::size_t index) {
+                        const auto adventure =
+                            runtime.adventure();
                         const auto& deck =
-                            runtime.adventure().masterDeck;
+                            adventure.masterDeck;
                         if (index >= deck.size()) {
                             return std::string("卡牌信息不可用");
                         }
@@ -1442,12 +1422,12 @@ void RestSiteScene::openForgeOverlay(int playerIndex) {
     if (networkMode_) {
         auto& network =
             ui::runtime::CoopNetworkRuntime::instance();
-        if (!network.hasChapter() || playerIndex != 0) {
+        if ((!previewCampfire_ && !network.hasChapter()) || playerIndex != 0) {
             return;
         }
+        const auto& chapter = previewCampfire_ ? previewChapter() : network.chapter();
         std::vector<std::string> deck;
-        const auto& rawDeck =
-            network.chapter()["masterDeck"];
+        const auto& rawDeck = chapter["masterDeck"];
         for (const auto& item : rawDeck) {
             deck.push_back(
                 item.is_string()
@@ -1459,7 +1439,7 @@ void RestSiteScene::openForgeOverlay(int playerIndex) {
         std::vector<ui::CardViewData> cards;
         std::vector<std::size_t> deckSlots;
         const bool silent =
-            network.chapter().value(
+            chapter.value(
                 "characterId", std::string{}) ==
             "pathfinder";
         const std::string characterId =
@@ -1468,11 +1448,6 @@ void RestSiteScene::openForgeOverlay(int playerIndex) {
              index < deck.size();
              ++index) {
             std::string id = deck[index];
-            const bool upgraded =
-                !id.empty() && id.back() == '+';
-            if (upgraded) {
-                id.pop_back();
-            }
             const auto definition =
                 cardCatalog().find(id);
             if (definition == cardCatalog().end()) {
@@ -1483,10 +1458,9 @@ void RestSiteScene::openForgeOverlay(int playerIndex) {
             cards.push_back({
                 characterId,
                 std::to_string(index),
-                card.name +
-                    (upgraded ? "+" : ""),
+                card.name,
                 coreCardTypeName(card.type),
-                coreEffectText(card, upgraded),
+                coreEffectText(card, false),
                 card.cost,
                 card.target == TargetType::SingleEnemy,
                 hasCardUpgrade(deck[index]),
@@ -1515,9 +1489,6 @@ void RestSiteScene::openForgeOverlay(int playerIndex) {
                 std::string id = deck[deckSlots[index]];
                 const bool upgraded =
                     !id.empty() && id.back() == '+';
-                if (upgraded) {
-                    id.pop_back();
-                }
                 const auto definition =
                     cardCatalog().find(id);
                 if (definition ==
@@ -1534,7 +1505,7 @@ void RestSiteScene::openForgeOverlay(int playerIndex) {
                        " · " +
                        coreCardTypeName(card.type) +
                        "\n\n当前：" +
-                       coreEffectText(card, upgraded) +
+                       coreEffectText(card, false) +
                        (upgraded
                             ? ""
                             : "\n\n升级后：" +
@@ -1782,6 +1753,10 @@ void RestSiteScene::refreshUI(bool animateHealth) {
 }
 
 void RestSiteScene::openHudMap() {
+    if (previewCampfire_) {
+        networkHint_->setString("营火预览 · 点击左下角返回主菜单。");
+        return;
+    }
     ui::SceneNavigator::push(
         AdventureMapScene::createScene(
             multiplayer_, localPlayerIsHost_, "返回营火"));
@@ -1792,8 +1767,8 @@ void RestSiteScene::showHudDeck() {
     std::vector<std::string> deck;
     auto& network =
         ui::runtime::CoopNetworkRuntime::instance();
-    if (network.active() && network.hasChapter()) {
-        const auto& chapter = network.chapter();
+    if (previewCampfire_ || (network.active() && network.hasChapter())) {
+        const auto& chapter = previewCampfire_ ? previewChapter() : network.chapter();
         characterId =
             chapter.value("characterId", std::string{}) ==
                     "pathfinder"
@@ -1830,9 +1805,6 @@ void RestSiteScene::showHudDeck() {
     std::vector<ui::CardViewData> cards;
     for (std::size_t index = 0; index < deck.size(); ++index) {
         std::string id = deck[index];
-        const bool upgraded =
-            !id.empty() && id.back() == '+';
-        if (upgraded) id.pop_back();
         const auto found = cardCatalog().find(id);
         if (found == cardCatalog().end()) {
             continue;
@@ -1841,9 +1813,9 @@ void RestSiteScene::showHudDeck() {
         cards.push_back({
             characterId,
             "rest-deck-" + std::to_string(index),
-            card.name + (upgraded ? "+" : ""),
+            card.name,
             coreCardTypeName(card.type),
-            coreEffectText(card, upgraded),
+            coreEffectText(card, false),
             card.cost,
             card.target == TargetType::SingleEnemy,
             true,

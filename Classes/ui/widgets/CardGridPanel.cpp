@@ -6,6 +6,7 @@
 
 #include "ui/UiFactory.h"
 #include "ui/UiTheme.h"
+#include "ui/CardPresentation.h"
 #include "ui/assets/AssetLibrary.h"
 
 USING_NS_CC;
@@ -58,11 +59,36 @@ bool CardGridPanel::initWithOptions(
     setPosition(origin);
 
     auto shade = LayerColor::create(
-        Color4B(2, 5, 6, 232),
+        Color4B(2, 5, 6, 150),
         visible.width,
         std::max(0.0f, visible.height - kPersistentHudHeight));
     shade->setPosition(origin);
     addChild(shade, -3);
+    addChild(makeInputBlocker(visible, origin), -2);
+
+    const float centerX =
+        origin.x + visible.width * 0.5f;
+    auto titleLabel = makeLabel(
+        title_,
+        34.0f,
+        Color4B(239, 226, 197, 255),
+        Size(760.0f, 52.0f));
+    titleLabel->setHorizontalAlignment(TextHAlignment::CENTER);
+    titleLabel->enableOutline(Color4B(5, 8, 9, 235), 2.0f);
+    titleLabel->setPosition(
+        Vec2(centerX, origin.y + visible.height - 148.0f));
+    addChild(titleLabel, 8);
+
+    auto subtitleLabel = makeLabel(
+        subtitle_,
+        18.0f,
+        Color4B(211, 203, 183, 238),
+        Size(900.0f, 42.0f));
+    subtitleLabel->setHorizontalAlignment(TextHAlignment::CENTER);
+    subtitleLabel->enableOutline(Color4B(5, 8, 9, 225), 2.0f);
+    subtitleLabel->setPosition(
+        Vec2(centerX, origin.y + visible.height - 195.0f));
+    addChild(subtitleLabel, 8);
 
     addChild(
         makeRibbonBackButton(
@@ -157,6 +183,18 @@ bool CardGridPanel::initWithOptions(
 
     cardLayer_ = Node::create();
     addChild(cardLayer_, 2);
+    emptyLabel_ = makeLabel(
+        "这里暂时没有卡牌。",
+        21.0f,
+        Color4B(220, 211, 191, 235),
+        Size(720.0f, 76.0f));
+    emptyLabel_->setHorizontalAlignment(TextHAlignment::CENTER);
+    emptyLabel_->setVerticalAlignment(TextVAlignment::CENTER);
+    emptyLabel_->enableOutline(Color4B(5, 8, 9, 230), 2.0f);
+    emptyLabel_->setPosition(
+        Vec2(centerX, origin.y + visible.height * 0.47f));
+    emptyLabel_->setVisible(false);
+    addChild(emptyLabel_, 4);
 
     auto scrollMouse = EventListenerMouse::create();
     scrollMouse->onMouseScroll = [this](Event* event) {
@@ -270,7 +308,7 @@ void CardGridPanel::setCards(const std::vector<CardViewData>& cards) {
         origin.x + visible.width * 0.5f - horizontalGap * 2.0f;
     const float startY =
         origin.y + visible.height -
-        320.0f;
+        385.0f;
 
     for (std::size_t index = 0; index < cards_.size(); ++index) {
         auto* cardView = CardView::create(cards_[index]);
@@ -305,6 +343,9 @@ void CardGridPanel::setCards(const std::vector<CardViewData>& cards) {
         origin.y + 125.0f - lastCardY);
     gridOffset_ = std::clamp(gridOffset_, 0.0f, maxGridOffset_);
     updateGridPosition();
+    if (emptyLabel_) {
+        emptyLabel_->setVisible(cards_.empty());
+    }
 
     if (detailLabel_) {
         detailLabel_->removeFromParent();
@@ -508,6 +549,15 @@ void CardGridPanel::rebuildSelectionPreview() {
     }
     if (!upgraded.upgradedDescription.empty()) {
         upgraded.description = upgraded.upgradedDescription;
+    }
+    const auto definition = cardCatalog().find(upgraded.artworkId + "+");
+    if (definition != cardCatalog().end()) {
+        const auto& card = definition->second;
+        upgraded.name = card.name;
+        upgraded.type = cardTypeName(card.type);
+        upgraded.description = cardDescription(card);
+        upgraded.cost = card.cost;
+        upgraded.artworkId = card.id;
     }
     upgraded.instanceId += "-upgrade-preview";
     upgraded.playable = true;

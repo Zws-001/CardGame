@@ -1,10 +1,13 @@
 #include "application/FrontendBattleFixture.h"
 #include "application/LocalBattleGateway.h"
+#include "core/AdventureController.h"
+#include "../Classes/ui/CardPresentation.h"
 
 #include <algorithm>
 #include <iostream>
 #include <stdexcept>
 #include <thread>
+#include <set>
 
 namespace {
 void require(bool value, const char* error) {
@@ -14,6 +17,179 @@ void require(bool value, const char* error) {
 
 int main() {
     try {
+        for (int seed = 1; seed <= 256; ++seed) {
+            for (bool playPoison : {false, true}) {
+                auto config = demoBattle(seed, false);
+                const auto player = std::find_if(gameplayData().players.begin(), gameplayData().players.end(),
+                    [](const auto& p) { return p.characterId == "pathfinder"; });
+                require(player != gameplayData().players.end(), "Missing silent starter configuration");
+                config.players = {*player};
+                config.players.front().id = 1;
+                config.enemies = {{101, 1000, {0}}};
+                LocalBattleGateway local(config, 1);
+                BattleSnapshot view{};
+                Revision revision = 0;
+                CommandResponse response{};
+                int shuffles = 0;
+                local.setUpdateHandler([&](Revision r, const auto& s, const auto& events, auto) {
+                    view = s;
+                    revision = r;
+                    for (const auto& event : events) if (event.type == "DECK_SHUFFLED") ++shuffles;
+                });
+                local.setResultHandler([&](const auto& r) { response = r; });
+                local.requestSnapshot();
+                local.pumpCallbacks();
+                std::set<std::string> firstCycle;
+                bool sawRecycle = false;
+                for (int round = 1; round <= 3; ++round) {
+                    require(view.round == round && view.selfHand.size() == 4, "Unexpected round or opening hand");
+                    const auto& own = view.players.front();
+                    require(view.selfHand.size() + view.selfDrawPile.size() + view.selfDiscardPile.size() +
+                            own.exhaustCount + own.powerCount == 8, "Starter deck conservation failed");
+                    if (seed == 55) {
+                        std::cout << "TRACE poison=" << playPoison << " round=" << round << " hand:";
+                        for (const auto& card : view.selfHand)
+                            std::cout << ' ' << card.definitionId << '(' << card.instanceId << ')';
+                        std::cout << " draw=" << own.drawCount << " discard=" << own.discardCount
+                                  << " exhaust=" << own.exhaustCount << '\n';
+                    }
+                    if (round <= 2) {
+                        require(shuffles == 0, "Discard was shuffled before the original draw pile was exhausted");
+                        for (const auto& card : view.selfHand) {
+                            require(firstCycle.insert(card.instanceId).second, "Card repeated during first eight draws");
+                            sawRecycle = sawRecycle || card.definitionId == "recycle";
+                        }
+                    } else {
+                        require(shuffles == 1 && firstCycle.size() == 8 && sawRecycle,
+                                "First two rounds missed a starter card or recycle");
+                        require(own.exhaustCount == (playPoison ? 2 : 0) && own.discardCount == 0 &&
+                                own.drawCount == (playPoison ? 2 : 4), "Round-three piles disagree with played poison cards");
+                        break;
+                    }
+                    const auto hand = view.selfHand;
+                    if (playPoison) for (const auto& card : hand) {
+                        if (card.definitionId != "corrode") continue;
+                        local.playCard({1, round, card.instanceId, {101}, {}, revision});
+                        local.pumpCallbacks();
+                        require(response.success, "Corrode play failed");
+                    }
+                    local.endTurn({1, round, revision});
+                    local.pumpCallbacks();
+                    require(response.success, "Sequential round transition failed");
+                }
+            }
+        }
+        std::cout << "PASS: 512 three-round silent starter draw sequences\n";
+        for (const auto* discardedDefinition : {"corrode", "iron_shell"}) {
+            auto config = demoBattle(55, false);
+            config.players.resize(1);
+            auto& player = config.players.front();
+            player.id = 1;
+            player.relics.clear();
+            player.draw = 2;
+            player.deck = {"recycle", discardedDefinition};
+            LocalBattleGateway local(config, 1);
+            BattleSnapshot view{};
+            CommandResponse response{};
+            local.setUpdateHandler([&](Revision, const auto& snapshot, const auto&, auto) { view = snapshot; });
+            local.setResultHandler([&](const auto& result) { response = result; });
+            local.requestSnapshot();
+            local.pumpCallbacks();
+            const auto recycle = std::find_if(view.selfHand.begin(), view.selfHand.end(),
+                [](const auto& card) { return card.definitionId == "recycle"; });
+            const auto selected = std::find_if(view.selfHand.begin(), view.selfHand.end(),
+                [&](const auto& card) { return card.definitionId == discardedDefinition; });
+            const auto selectedId = selected->instanceId;
+            local.playCard({1, 1, recycle->instanceId, {}, {selectedId}, 0});
+            local.pumpCallbacks();
+            require(response.success && view.players.front().exhaustCount == 0 &&
+                    view.players.front().powerCount == 0 && view.selfDiscardPile.size() == 1 &&
+                    view.selfHand.size() == 1 && view.selfHand.front().instanceId == selectedId,
+                    "Discarding an exhaust or power card incorrectly used its played destination");
+        }
+        for (int deckSize : {2, 8}) {
+            auto config = demoBattle(55, false);
+            config.players.resize(1);
+            auto& player = config.players.front();
+            player.id = 1;
+            player.relics.clear();
+            player.draw = 2;
+            player.deck.assign(deckSize, "recycle");
+            LocalBattleGateway local(config, 1);
+            BattleSnapshot view{};
+            CommandResponse response{};
+            local.setUpdateHandler([&](Revision, const auto& snapshot, const auto&, auto) { view = snapshot; });
+            local.setResultHandler([&](const auto& result) { response = result; });
+            local.requestSnapshot();
+            local.pumpCallbacks();
+            const auto played = view.selfHand[0].instanceId;
+            const auto discarded = view.selfHand[1].instanceId;
+            local.playCard({1, 1, played, {}, {discarded}, 0});
+            local.pumpCallbacks();
+            require(response.success, "Recycle was rejected");
+            const auto contains = [&](const auto& pile) {
+                return std::any_of(pile.begin(), pile.end(), [&](const auto& card) {
+                    return card.instanceId == discarded;
+                });
+            };
+            require(view.selfHand.size() + view.selfDrawPile.size() + view.selfDiscardPile.size() ==
+                        static_cast<std::size_t>(deckSize) && view.players.front().exhaustCount == 0,
+                    "Recycle removed or exhausted a card");
+            require(deckSize == 2 ? contains(view.selfHand) : contains(view.selfDiscardPile),
+                    "Recycle discard did not enter discard or get redrawn after shuffling");
+        }
+        // UI upgrade previews must use explicit Core definitions, including
+        // cards whose upgrade changes cost rather than adding effect numbers.
+        for (const auto& [id, card] : cardCatalog()) {
+            const auto text = frontend::ui::cardDescription(card);
+            const auto keywords = frontend::ui::cardKeywords(card);
+            const auto body = frontend::ui::cardDescription(card, false, false);
+            require(body.find("消耗") == std::string::npos, "Exhaust duplicated in card body");
+            require(std::count_if(keywords.begin(), keywords.end(), [](const auto& entry) {
+                return entry.name == "消耗";
+            }) == (card.destination == Destination::Exhaust ? 1 : 0), "Missing or duplicated exhaust label");
+            for (const auto& entry : keywords) {
+                require(!entry.name.empty() && !entry.description.empty(), "Empty card tooltip");
+                require(entry.name.find('%') == std::string::npos, "Percentage leaked onto keyword row");
+                if (entry.name == "虚弱" || entry.name == "易伤")
+                    require(entry.description.find(entry.name == "虚弱" ? "25%" : "50%") != std::string::npos,
+                            "Missing damage modifier in tooltip");
+            }
+            if (id == "recycle" || id == "recycle+")
+                require(keywords.size() == 1 && keywords.front().name == "弃牌", "Recycle must explain discard");
+            require((text.find("消耗") != std::string::npos) == (card.destination == Destination::Exhaust),
+                    "Exhaust keyword disagrees with destination");
+            if (card.target == TargetType::AllEnemies)
+                require(text.find("所有敌人") != std::string::npos, "Missing area target");
+            if (id.empty() || id.back() == '+') continue;
+            const auto next = cardCatalog().find(id + "+");
+            if (next == cardCatalog().end()) continue;
+            require(frontend::ui::cardDescription(card, true) ==
+                    frontend::ui::cardDescription(next->second),
+                    "Upgrade preview differs from the backend definition");
+        }
+        for (const auto& definition : gameplayData().players) {
+            for (int bonus = 0; bonus <= 2; ++bonus) {
+                auto config = demoBattle(55, false);
+                auto player = definition;
+                player.id = 1;
+                player.relics = bonus == 0 ? std::vector<std::string>{} :
+                    std::vector<std::string>{bonus == 1 ? "spare_pouch" : "spare_pouch+"};
+                config.players = {player};
+                LocalBattleGateway local(config, 1);
+                BattleSnapshot snapshot{};
+                local.setUpdateHandler([&](Revision, const auto& view, const auto&, auto) { snapshot = view; });
+                local.requestSnapshot();
+                local.pumpCallbacks();
+                require(snapshot.selfHand.size() == static_cast<std::size_t>(definition.draw + bonus),
+                        "Opening hand disagrees with backend draw and relic configuration");
+                local.endTurn({1, 1, 0});
+                local.pumpCallbacks();
+                require(snapshot.round == 2 &&
+                        snapshot.selfHand.size() == static_cast<std::size_t>(definition.draw),
+                        "Opening relic bonus incorrectly persisted into round two");
+            }
+        }
         {
             auto config = makeFrontendBattleConfig();
             config.players.front().potionIds = {"block_potion", "energy_potion"};

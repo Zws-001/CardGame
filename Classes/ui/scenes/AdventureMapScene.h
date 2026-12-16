@@ -38,7 +38,6 @@ private:
     void simulateTeammateSelection();
     void enterSelectedNode();
     void refreshRouteMarkers();
-    void returnToMenu();
     void updateHint(const std::string& text);
 
     bool multiplayer_ = false;
@@ -49,6 +48,7 @@ private:
     std::uint64_t networkRevision_ = 0;
     float networkRequestElapsed_ = 0.0f;
     bool networkSnapshotRequested_ = false;
+    float networkChapterPollElapsed_ = 0.0f;
     float networkBattleWaitElapsed_ = 0.0f;
     bool networkBattleSnapshotRequested_ = false;
     float guestMapSyncElapsed_ = 0.0f;
@@ -56,7 +56,6 @@ private:
     cocos2d::Label* consensusLabel_ = nullptr;
     cocos2d::Node* routeMarkerLayer_ = nullptr;
     cocos2d::Node* coreMapCanvas_ = nullptr;
-    cocos2d::Node* menuBackButton_ = nullptr;
     bool deckPanelOpen_ = false;
     float coreMapScroll_ = 0.0f;
     float coreMapScrollMax_ = 0.0f;

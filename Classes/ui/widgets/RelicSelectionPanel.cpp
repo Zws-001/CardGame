@@ -97,7 +97,7 @@ bool RelicSelectionPanel::initWithOptions(
     setPosition(origin);
 
     auto shade = LayerColor::create(
-        Color4B(3, 6, 7, 226),
+        Color4B(3, 6, 7, 150),
         visible.width,
         std::max(0.0f, visible.height - kPersistentHudHeight));
     shade->setPosition(origin);

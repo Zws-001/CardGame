@@ -35,6 +35,10 @@ cocos2d::Node* makeRectangleButton(
     const cocos2d::Size& size = cocos2d::Size(260.0f, 66.0f),
     float fontSize = 22.0f);
 
+cocos2d::Node* makeInputBlocker(
+    const cocos2d::Size& size,
+    const cocos2d::Vec2& position = cocos2d::Vec2::ZERO);
+
 cocos2d::DrawNode* makePanel(
     const cocos2d::Size& size,
     const cocos2d::Color4B& fill = panel(),

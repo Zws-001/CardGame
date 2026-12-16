@@ -39,7 +39,10 @@ bool HandView::init() {
 
 void HandView::setCards(const std::vector<CardViewData>& data) {
     for (auto* card : cards_) {
-        removeChild(card, true);
+        card->setHovered(false);
+        card->stopAllActions();
+        card->setVisible(false);
+        removeChild(card, false);
     }
     cards_.clear();
     basePositions_.clear();
@@ -94,6 +97,7 @@ void HandView::select(const std::string& instanceId) {
     for (std::size_t index = 0; index < cards_.size(); ++index) {
         const bool selected =
             cards_[index]->instanceId() == instanceId;
+        cards_[index]->setHovered(false);
         cards_[index]->setSelected(selected);
         applyCardTransform(index, true);
     }
@@ -120,13 +124,84 @@ void HandView::removeCard(const std::string& instanceId) {
             baseRotations_.begin() + static_cast<std::ptrdiff_t>(index));
         baseZOrders_.erase(
             baseZOrders_.begin() + static_cast<std::ptrdiff_t>(index));
-        removeChild(card, true);
+        card->setHovered(false);
+        card->stopAllActions();
+        card->setVisible(false);
+        removeChild(card, false);
         if (selectedId_ == instanceId) {
             selectedId_.clear();
         }
         layoutCards(true);
         return;
     }
+}
+
+void HandView::shatterCard(const std::string& instanceId) {
+    const auto found = std::find_if(cards_.begin(), cards_.end(),
+        [&](const auto* card) { return card->instanceId() == instanceId; });
+    if (found == cards_.end()) return;
+    auto* card = *found;
+    // Keep the animation outside the hand so the next snapshot can rebuild it.
+    auto* effect = Node::create();
+    getParent()->addChild(effect, getLocalZOrder() + 1);
+    effect->setPosition(getPosition() + card->getPosition());
+    effect->setRotation(card->getRotation());
+    effect->setScale(card->getScale());
+    const auto size = card->getContentSize();
+    auto* mask = DrawNode::create();
+    auto* clip = ClippingNode::create(mask);
+    effect->addChild(clip);
+    card->retain();
+    removeCard(instanceId);
+    clip->addChild(card);
+    card->release();
+    card->setInteractionEnabled(false);
+    card->setPosition(Vec2::ZERO);
+    card->setRotation(0);
+    card->setScale(1);
+    card->setVisible(true);
+
+    // A jagged edge sweeps up the card. Each fragment starts at that edge.
+    const float bottom = -size.height * 0.5f - 16;
+    const float top = -bottom;
+    constexpr float sweep = 0.52f;
+    constexpr int columns = 12;
+    const float step = size.width / columns;
+    const auto edge = [](int i) { return float((i * 17 + i * i * 3) % 23 - 11); };
+    const auto reveal = [=](float y) {
+        mask->clear();
+        for (int i = 0; i < columns; ++i) {
+            const float x = i * step - size.width * 0.5f;
+            const Vec2 a(x, y + edge(i)), b(x + step, y + edge(i + 1));
+            const Vec2 c(x + step, top + 16), d(x, top + 16);
+            mask->drawTriangle(a, b, c, Color4F::WHITE);
+            mask->drawTriangle(a, c, d, Color4F::WHITE);
+        }
+    };
+    reveal(bottom);
+    constexpr int rows = 14;
+    for (int row = 0; row < rows; ++row) {
+        for (int col = 0; col < columns; ++col) {
+            const int n = row * columns + col;
+            const float x = (col + 0.5f) * step - size.width * 0.5f;
+            const float y = ((row + 0.5f) / rows - 0.5f) * size.height;
+            const float start = sweep * (y - bottom - edge(col)) / (top - bottom);
+            const float drift = float(n * 37 % 71 - 35);
+            auto* shard = DrawNode::create();
+            const Color4F color = n % 4 == 0 ? Color4F(1, 0.77f, 0.32f, 1)
+                : n % 3 == 0 ? Color4F(0.36f, 0.8f, 0.61f, 1) : Color4F(0.13f, 0.23f, 0.21f, 1);
+            shard->drawTriangle(Vec2(-7, -6), Vec2(7, -8), Vec2(drift * 0.18f, 10), color);
+            shard->setPosition(Vec2(x, y));
+            shard->setVisible(false);
+            effect->addChild(shard, 1);
+            shard->runAction(Sequence::create(DelayTime::create(start), Show::create(),
+                Spawn::create(MoveBy::create(0.34f, Vec2(drift, 28 + n * 13 % 45)),
+                    RotateBy::create(0.34f, drift * 5), ScaleTo::create(0.34f, 0),
+                    FadeOut::create(0.34f), nullptr), nullptr));
+        }
+    }
+    effect->runAction(Sequence::create(ActionFloat::create(sweep, bottom, top, reveal),
+        DelayTime::create(0.36f), RemoveSelf::create(), nullptr));
 }
 
 void HandView::setTurnEnded(bool ended) {

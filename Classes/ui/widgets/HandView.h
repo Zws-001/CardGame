@@ -19,6 +19,7 @@ public:
     void select(const std::string& instanceId);
     void clearSelection();
     void removeCard(const std::string& instanceId);
+    void shatterCard(const std::string& instanceId);
     void setTurnEnded(bool ended);
     void setSelectionHandler(
         std::function<void(const std::string&)> handler);

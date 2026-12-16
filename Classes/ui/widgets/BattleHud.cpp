@@ -8,6 +8,10 @@
 #include "ui/UiFactory.h"
 #include "ui/UiTheme.h"
 #include "ui/assets/AssetLibrary.h"
+#include "ui/SceneNavigator.h"
+#include "ui/scenes/MainMenuScene.h"
+#include "ui/runtime/AdventureRuntime.h"
+#include "ui/runtime/CoopNetworkRuntime.h"
 
 USING_NS_CC;
 
@@ -97,13 +101,15 @@ BattleHud* BattleHud::create(
     const BattleHudData& data,
     std::function<void()> mapHandler,
     std::function<void()> deckHandler,
-    std::function<void()> settingsHandler) {
+    std::function<void()> settingsHandler,
+    std::function<void()> mainMenuHandler) {
     auto hud = new (std::nothrow) BattleHud();
     if (hud && hud->initWithData(
                    data,
                    std::move(mapHandler),
                    std::move(deckHandler),
-                   std::move(settingsHandler))) {
+                   std::move(settingsHandler),
+                   std::move(mainMenuHandler))) {
         hud->autorelease();
         return hud;
     }
@@ -115,7 +121,8 @@ bool BattleHud::initWithData(
     const BattleHudData& data,
     std::function<void()> mapHandler,
     std::function<void()> deckHandler,
-    std::function<void()> settingsHandler) {
+    std::function<void()> settingsHandler,
+    std::function<void()> mainMenuHandler) {
     if (!Node::init()) {
         return false;
     }
@@ -141,6 +148,15 @@ bool BattleHud::initWithData(
             : 10.0f + static_cast<float>(relicRows) * relicRowHeight;
     setContentSize(visible);
     setPosition(origin);
+    mainMenuHandler_ = std::move(mainMenuHandler);
+    if (!mainMenuHandler_) {
+        mainMenuHandler_ = [] {
+            auto& network = runtime::CoopNetworkRuntime::instance();
+            if (network.active()) network.leave();
+            runtime::AdventureRuntime::instance().reset();
+            SceneNavigator::replace(MainMenuScene::createScene());
+        };
+    }
 
     auto background = DrawNode::create();
     background->drawSolidRect(
@@ -151,16 +167,6 @@ bool BattleHud::initWithData(
         Vec2(0.0f, visible.height - mainHeight),
         Vec2(visible.width, visible.height - mainHeight + 3.0f),
         toColor4F(Color4B(95, 77, 52, 255)));
-    if (relicRows > 0) {
-        background->drawSolidRect(
-            Vec2(0.0f, visible.height - mainHeight - relicAreaHeight),
-            Vec2(visible.width, visible.height - mainHeight),
-            toColor4F(Color4B(13, 22, 23, 184)));
-        background->drawLine(
-            Vec2(0.0f, visible.height - mainHeight - relicAreaHeight),
-            Vec2(visible.width, visible.height - mainHeight - relicAreaHeight),
-            toColor4F(Color4B(92, 82, 61, 115)));
-    }
     addChild(background, 0);
 
     auto characterIcon = AssetLibrary::createSprite(
@@ -296,7 +302,7 @@ bool BattleHud::initWithData(
     auto* potionListener = EventListenerTouchOneByOne::create();
     potionListener->setSwallowTouches(true);
     potionListener->onTouchBegan = [this](Touch* touch, Event*) {
-        if (!potionHandler_ || !isVisible()) return false;
+        if (!potionHandler_ || !isVisible() || settingsOverlay_) return false;
         const auto local = convertToNodeSpace(touch->getLocation());
         return std::any_of(hoverRegions_.begin(), hoverRegions_.end(),
             [local](const HoverRegion& region) {
@@ -304,7 +310,7 @@ bool BattleHud::initWithData(
             });
     };
     potionListener->onTouchEnded = [this](Touch* touch, Event*) {
-        if (!potionHandler_ || !isVisible()) return;
+        if (!potionHandler_ || !isVisible() || settingsOverlay_) return;
         const auto local = convertToNodeSpace(touch->getLocation());
         for (const auto& region : hoverRegions_) {
             if (region.potionIndex >= 0 && region.area.containsPoint(local)) {
@@ -468,11 +474,13 @@ void BattleHud::openSettings() {
     settingsOverlay_->setContentSize(visible);
     addChild(settingsOverlay_, 50);
 
+    settingsOverlay_->addChild(
+        makeInputBlocker(visible), 0);
     auto shade = LayerColor::create(
-        Color4B(3, 6, 7, 220),
+        Color4B(3, 6, 7, 150),
         visible.width,
         visible.height);
-    settingsOverlay_->addChild(shade, 0);
+    settingsOverlay_->addChild(shade, 1);
     auto blockTouches = EventListenerTouchOneByOne::create();
     blockTouches->setSwallowTouches(true);
     blockTouches->onTouchBegan =
@@ -513,7 +521,7 @@ void BattleHud::openSettings() {
         toColor4F(Color4B(0, 0, 0, 0)),
         2.0f,
         toColor4F(Color4B(232, 207, 151, 180)));
-    settingsOverlay_->addChild(plaque, 1);
+    settingsOverlay_->addChild(plaque, 2);
 
     auto gear = AssetLibrary::createSprite(
         AssetLibrary::uiArtwork("top_bar_settings"),
@@ -550,7 +558,7 @@ void BattleHud::openSettings() {
 
     auto continueButton = makeMenuButton(
         "继续游戏",
-        Vec2(center.x, center.y - 112.0f),
+        Vec2(center.x, center.y - 95.0f),
         [this] { closeSettings(); },
         24.0f);
     if (auto* label =
@@ -558,9 +566,25 @@ void BattleHud::openSettings() {
         label->setTextColor(Color4B(248, 244, 231, 255));
         label->enableOutline(Color4B(15, 11, 8, 190), 1.5f);
     }
+    auto mainMenuButton = makeMenuButton(
+        "返回主界面",
+        Vec2(center.x, center.y - 145.0f),
+        [this] {
+            auto handler = mainMenuHandler_;
+            closeSettings();
+            if (handler) {
+                handler();
+            }
+        },
+        24.0f);
+    if (auto* label =
+            dynamic_cast<Label*>(mainMenuButton->getLabel())) {
+        label->setTextColor(Color4B(241, 232, 211, 255));
+        label->enableOutline(Color4B(15, 11, 8, 190), 1.5f);
+    }
     auto exitButton = makeMenuButton(
         "退出游戏",
-        Vec2(center.x, center.y - 177.0f),
+        Vec2(center.x, center.y - 195.0f),
         [] { Director::getInstance()->end(); },
         24.0f);
     if (auto* label =
@@ -568,7 +592,7 @@ void BattleHud::openSettings() {
         label->setTextColor(Color4B(210, 102, 85, 255));
     }
     auto menu = Menu::create(
-        continueButton, exitButton, nullptr);
+        continueButton, mainMenuButton, exitButton, nullptr);
     menu->setPosition(Vec2::ZERO);
     settingsOverlay_->addChild(menu, 4);
 }

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -55,7 +56,9 @@ public:
 		const std::vector<RoomMemberSnapshot>& players) = 0;
 	virtual BattleBackendResult apply(std::uint32_t playerId, const BattleAction& action) = 0;
     virtual BattleBackendResult applyPotion(std::uint32_t, const std::string&, int,
-        std::uint64_t, std::size_t, bool) { return {"INVALID_PHASE"}; }
+                                            std::uint64_t, std::size_t, bool) {
+        return {"INVALID_PHASE", "Potions require a chapter battle"};
+    }
 	// Return a complete snapshot and the latest events filtered for this viewer.
 	virtual BattleView view(std::uint32_t playerId) const = 0;
 	virtual BattleBackendResult abort(const std::string& reason) = 0;

@@ -21,11 +21,6 @@ std::uint64_t readCounter(const Json& value)
     return value.get<std::uint64_t>();
 }
 
-bool usesBattle(const std::string& type)
-{
-    return type == "PLAY_CARD_REQ" || type == "END_TURN_REQ" || type == "SYNC_REQ" ||
-        type == "USE_POTION_REQ" || type == "DISCARD_POTION_REQ";
-}
 }
 
 NetworkClient::NetworkClient(asio::io_context& io, MessageHandler onMessage)

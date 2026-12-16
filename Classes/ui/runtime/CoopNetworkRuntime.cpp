@@ -224,12 +224,9 @@ CoopNetworkRuntime::CoopNetworkRuntime()
           [this](std::string type, Json payload) {
               return submitNetwork(
                   std::move(type), std::move(payload));
-          })),
-      battleGateway_(std::make_shared<RemoteBattleGateway>(
-          [this](std::string type, Json payload) {
-              return submitNetwork(
-                  std::move(type), std::move(payload));
-          })) {}
+          })) {
+    resetUiState();
+}
 
 CoopNetworkRuntime::~CoopNetworkRuntime() {
     workGuard_.reset();
@@ -508,6 +505,9 @@ void CoopNetworkRuntime::readBattleSnapshot(const Json& message) {
         const auto& payload = message.at("payload");
         auto snapshot = parseBattleSnapshot(payload.at("snapshot"));
         auto id = message.at("battleId").get<std::string>();
+        if (snapshot.selfPlayerId != localPlayerId_) return;
+        if (id == battleSnapshotId_ &&
+            payload.value("revision", Revision{}) < latestBattle_.value("revision", Revision{})) return;
         latestBattle_ = payload;
         latestBattleSnapshot_ = std::move(snapshot);
         battleSnapshotId_ = std::move(id);
@@ -600,6 +600,7 @@ bool CoopNetworkRuntime::hasCurrentChapterBattleSnapshot() const {
     const auto expected = chapter_.value("battleId", std::string{});
     const auto phase = latestBattleSnapshot_.phase;
     return !battleSnapshotId_.empty() && !latestBattleSnapshot_.players.empty() &&
+        latestBattleSnapshot_.selfPlayerId == localPlayerId_ &&
         (phase == BattlePhase::Initializing || phase == BattlePhase::Player || phase == BattlePhase::Enemy) &&
         (expected.empty() || expected == battleSnapshotId_);
 }
@@ -693,6 +694,12 @@ std::string CoopNetworkRuntime::submitNetwork(
 }
 
 void CoopNetworkRuntime::resetUiState() {
+    // A new room can reuse the previous room's battle IDs. Its revision,
+    // event cursor and finished flag must start fresh.
+    battleGateway_ = std::make_shared<RemoteBattleGateway>(
+        [this](std::string type, Json payload) {
+            return submitNetwork(std::move(type), std::move(payload));
+        });
     connected_ = false;
     hasRoom_ = false;
     hasChapter_ = false;

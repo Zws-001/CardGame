@@ -7,6 +7,7 @@
 #include "cocos2d.h"
 #include <nlohmann/json.hpp>
 #include "ui/widgets/BattleHud.h"
+#include "core/ShopSystem.h"
 
 namespace frontend::ui {
 class BattleHud;
@@ -39,6 +40,8 @@ private:
     bool buildCoreShop();
     bool buildNetworkShop();
     bool buildPreviewShop();
+    void previewChoice(int slot);
+    void settlePreview();
     void openInventory();
     void closeInventory();
     void openMap();
@@ -50,6 +53,7 @@ private:
     void leaveShop();
     void refreshHint();
     void syncNetworkShop();
+    void submitShopAction(const std::string& action, std::size_t index = 0);
     std::string currentCharacterId() const;
     ui::BattleHudData makeHudData() const;
     void refreshHud();
@@ -60,12 +64,13 @@ private:
     bool previewMode_ = false;
     bool inventoryOpen_ = false;
     bool networkActionPending_ = false;
+    std::string networkRequestId_;
+    std::string networkError_;
+    float networkRequestElapsed_ = 0.0f;
     std::chrono::steady_clock::time_point inventoryInputLockUntil_{};
-    int previewGold_ = 999;
-    int previewPotionCapacity_ = 3;
-    std::vector<std::string> previewDeck_;
-    std::vector<std::string> previewRelicIds_;
-    std::vector<std::string> previewPotionIds_;
+    AdventureSnapshot previewPlayer_, previewPartner_;
+    ShopSystem::Inventory previewStock_;
+    int previewMine_ = -1, previewTheirs_ = -1;
     std::uint64_t renderedRevision_ =
         static_cast<std::uint64_t>(-1);
     cocos2d::Node* itemLayer_ = nullptr;

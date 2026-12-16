@@ -21,6 +21,10 @@ struct CardViewData {
     std::string upgradedDescription;
 };
 
+cocos2d::Label* addCardText(cocos2d::Node* card, const CardViewData& data,
+                            bool battle, const cocos2d::Color4B& color);
+void showCardKeywords(cocos2d::Node* card, const std::string& id, bool visible);
+
 class CardView : public cocos2d::Node {
 public:
     static CardView* create(const CardViewData& data);

@@ -575,9 +575,10 @@ D:\2026\fans\tower\CardGame\build32-frontend\bin\CardGame\Debug\CardGame.exe
   支持商品槽、空槽、悬停说明、双方选择头像、撤回、跳过和离店。
 - 宝箱和未知事件：当前 Core 的整章地图没有向这两个房间阶段推进；
   前后端补齐房间动作后再接入，不使用演示奖励替代。
-- 联机战斗药水请求：Core 和 `RemoteBattleGateway` 已实现，但
-  `NetworkClient`、`NetworkHost` 与 `HostCommandDispatcher` 尚未注册
-  `USE_POTION_REQ` / `DISCARD_POTION_REQ`，真实 TCP 仍不可用。
+
+2026-12-15 更新：双人整章战斗的顶部药水栏已接入使用和丢弃操作。
+`NetworkClient`、`NetworkHost` 与 `HostCommandDispatcher` 已接入
+`USE_POTION_REQ` / `DISCARD_POTION_REQ`。双端 TCP 实机验收待完成。
 
 本轮 `ctest` 仍记录到两个后端测试失败：
 

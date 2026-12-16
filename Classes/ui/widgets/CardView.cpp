@@ -1,6 +1,9 @@
 #include "ui/widgets/CardView.h"
 
 #include <utility>
+#include <algorithm>
+#include <cmath>
+#include "ui/CardPresentation.h"
 
 #include "ui/UiFactory.h"
 #include "ui/UiTheme.h"
@@ -15,6 +18,89 @@ constexpr float kCardWidth = 156.0f;
 constexpr float kCardHeight = 228.0f;
 
 }  // namespace
+
+Label* addCardText(Node* card, const CardViewData& data, bool battle, const Color4B& color) {
+    const auto found = cardCatalog().find(data.artworkId);
+    std::string line;
+    if (found != cardCatalog().end()) {
+        for (const auto& entry : cardKeywords(found->second)) {
+            if (!line.empty()) line += " · ";
+            line += entry.name;
+        }
+    }
+    const float width = battle ? 150.f : 140.f;
+    const bool special = !line.empty();
+    const auto body = special ? cardDescription(found->second, false, false) : data.description;
+    auto* text = makeLabel(body, special && !battle ? 13.f : 14.f, color,
+        Size(width, special ? (battle ? 40.f : 32.f) : (battle ? 58.f : 54.f)));
+    text->setAlignment(TextHAlignment::CENTER, TextVAlignment::CENTER);
+    text->setOverflow(Label::Overflow::SHRINK);
+    text->setPosition(0, battle ? (special ? -86.f : -96.f) : (special ? -76.f : -84.f));
+    card->addChild(text, 3);
+    if (special) {
+        auto* keywords = makeLabel(line, battle ? 14.f : 13.f, Color4B(255, 201, 91, 255),
+                                   Size(width, 19.f));
+        keywords->setAlignment(TextHAlignment::CENTER, TextVAlignment::CENTER);
+        keywords->setOverflow(Label::Overflow::SHRINK);
+        keywords->setPosition(0, battle ? -118.f : -102.f);
+        card->addChild(keywords, 3, "keyword-row");
+    }
+    return text;
+}
+
+void showCardKeywords(Node* card, const std::string& id, bool visible) {
+    constexpr auto name = "keyword-popup";
+    auto* popup = card->getChildByName(name);
+    if (!visible) {
+        if (popup) popup->removeFromParent();
+        return;
+    }
+    if (popup || !card->getChildByName("keyword-row")) return;
+    for (auto* node = card; node; node = node->getParent())
+        if (!node->isVisible()) return;
+    const auto entries = cardKeywords(cardCatalog().at(id));
+    const float width = 274.f, height = 16.f + 77.f * entries.size();
+    popup = Node::create();
+    card->addChild(popup, 10, name);
+    auto* frame = makePanel(Size(width, height), Color4B(19, 27, 30, 248), Color4B(202, 163, 87, 255));
+    frame->setGlobalZOrder(20);
+    popup->addChild(frame);
+    float y = height / 2 - 20;
+    for (const auto& entry : entries) {
+        auto* title = addLabel(popup, entry.name, 18, Vec2(-width / 2 + 14, y),
+                               Color4B(255, 201, 91, 255));
+        title->setAnchorPoint(Vec2(0, 0.5f));
+        auto* detail = addLabel(popup, entry.description, 16, Vec2(0, y - 36),
+            Color4B(241, 237, 219, 255), Size(width - 28, 44));
+        detail->setOverflow(Label::Overflow::SHRINK);
+        title->setGlobalZOrder(21);
+        detail->setGlobalZOrder(21);
+        y -= 77;
+    }
+    // Keep the panel upright and at reading size as hand cards lift and rotate.
+    auto place = [=](float) {
+        const auto origin = Director::getInstance()->getVisibleOrigin();
+        const auto viewport = Director::getInstance()->getVisibleSize();
+        const auto center = card->convertToWorldSpace(Vec2::ZERO);
+        const auto size = card->getContentSize();
+        const auto corner = card->convertToWorldSpace(Vec2(size.width / 2, size.height / 2));
+        const auto other = card->convertToWorldSpace(Vec2(size.width / 2, -size.height / 2));
+        const float radius = std::max(std::abs(corner.x - center.x), std::abs(other.x - center.x));
+        const float offset = radius + width / 2 + 12;
+        const float right = origin.x + viewport.width - width / 2 - 10;
+        const float x = center.x + offset <= right ? center.x + offset : center.x - offset;
+        const float y = std::max(origin.y + height / 2 + 10,
+            std::min(center.y, origin.y + viewport.height - height / 2 - 10));
+        popup->setPosition(card->convertToNodeSpace(Vec2(std::max(origin.x + width / 2 + 10, x), y)));
+        popup->setRotation(-card->getRotation());
+        popup->setScale(1.f / std::max(0.01f, card->getScaleX()));
+    };
+    place(0);
+    popup->setCascadeOpacityEnabled(true);
+    popup->setOpacity(0);
+    popup->runAction(FadeIn::create(0.12f));
+    popup->schedule(place, "follow-card");
+}
 
 CardView* CardView::create(const CardViewData& data) {
     auto view = new (std::nothrow) CardView();
@@ -95,17 +181,10 @@ bool CardView::initWithData(const CardViewData& data) {
     typeLabel_->setPosition(Vec2(0.0f, -53.0f));
     addChild(typeLabel_, 2);
 
-    descriptionLabel_ = makeLabel(
-        data_.description,
-        14.0f,
+    descriptionLabel_ = addCardText(this, data_, false,
         !data_.name.empty() && data_.name.back() == '+'
             ? Color4B(117, 238, 125, 255)
-            : Color4B(236, 231, 207, 255),
-        Size(132.0f, 54.0f));
-    descriptionLabel_->setHorizontalAlignment(TextHAlignment::CENTER);
-    descriptionLabel_->setVerticalAlignment(TextVAlignment::CENTER);
-    descriptionLabel_->setPosition(Vec2(0.0f, -84.0f));
-    addChild(descriptionLabel_, 2);
+            : Color4B(236, 231, 207, 255));
 
     refreshVisual();
 
@@ -124,13 +203,17 @@ bool CardView::initWithData(const CardViewData& data) {
         }
         const Vec2 local =
             convertToNodeSpace(mouse->getLocationInView());
-        hovered_ = Rect(
+        const bool inside = Rect(
                        -kCardWidth * 0.5f,
                        -kCardHeight * 0.5f,
                        kCardWidth,
                        kCardHeight)
                        .containsPoint(local);
-        refreshVisual();
+        if (inside != hovered_) {
+            hovered_ = inside;
+            if (interactionEnabled_) refreshVisual();
+        }
+        showCardKeywords(this, data_.artworkId, hovered_ && !pressed_);
     };
     _eventDispatcher->addEventListenerWithSceneGraphPriority(
         mouseListener, this);
@@ -207,6 +290,7 @@ bool CardView::onTouchBegan(Touch* touch, Event*) {
         return false;
     }
     pressed_ = true;
+    showCardKeywords(this, data_.artworkId, false);
     dragged_ = false;
     touchStartWorld_ = touch->getLocation();
     setScale(baseScale_ * 1.08f);

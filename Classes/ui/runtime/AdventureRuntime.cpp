@@ -182,10 +182,10 @@ std::string AdventureRuntime::endTurn() {
     });
 }
 
-std::string AdventureRuntime::usePotion(std::size_t index) {
+std::string AdventureRuntime::usePotion(std::size_t index, bool discard) {
     if (!gateway_) return {};
     return gateway_->usePotion({
-        battleSnapshot_.selfPlayerId, battleSnapshot_.round, index, revision_, false,
+        battleSnapshot_.selfPlayerId, battleSnapshot_.round, index, revision_, discard,
     });
 }
 

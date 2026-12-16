@@ -219,6 +219,44 @@ Node* makeRectangleButton(
     return button;
 }
 
+Node* makeInputBlocker(
+    const Size& size,
+    const Vec2& position) {
+    auto blocker = Node::create();
+    blocker->setContentSize(size);
+    blocker->setPosition(position);
+
+    auto touch = EventListenerTouchOneByOne::create();
+    touch->setSwallowTouches(true);
+    touch->onTouchBegan =
+        [](Touch*, Event*) { return true; };
+    Director::getInstance()
+        ->getEventDispatcher()
+        ->addEventListenerWithSceneGraphPriority(
+            touch, blocker);
+
+    auto mouse = EventListenerMouse::create();
+    mouse->onMouseDown =
+        [](Event* event) {
+            if (event) {
+                event->stopPropagation();
+            }
+        };
+    mouse->onMouseUp =
+        mouse->onMouseDown;
+    mouse->onMouseMove =
+        [](Event* event) {
+            if (event) {
+                event->stopPropagation();
+            }
+        };
+    Director::getInstance()
+        ->getEventDispatcher()
+        ->addEventListenerWithSceneGraphPriority(
+            mouse, blocker);
+    return blocker;
+}
+
 DrawNode* makePanel(
     const Size& size,
     const Color4B& fill,

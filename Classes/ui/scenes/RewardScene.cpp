@@ -183,6 +183,13 @@ Node* makeLootRow(
     return row;
 }
 
+float takeRewardRow(float& cursor) {
+    constexpr float rowStep = 78.0f;
+    const float y = cursor;
+    cursor -= rowStep;
+    return y;
+}
+
 }  // namespace
 
 Scene* RewardScene::createScene(
@@ -286,23 +293,31 @@ bool RewardScene::initWithOptions(
     auto lootLayer = Node::create();
     addChild(lootLayer, 3);
     auto updateLootVisibility = std::make_shared<std::function<void()>>();
-    auto goldRow = makeLootRow(
-        lootLayer,
-        Vec2(center.x, center.y + 185.0f),
-        AssetLibrary::uiArtwork("top_bar_gold"),
-        "金币奖励已自动加入",
-        {});
-    goldRow->setVisible(false);
+    const bool relicReward =
+        adventure.phase == "RELIC_REWARD";
+    const bool potionOnly =
+        adventure.phase == "POTION_REWARD";
     const auto potionReward =
         runtime.controller().getPotionReward();
     const std::string pendingPotion =
         potionReward.present ? potionReward.potionId
                              : std::string{};
+    float rowCursor = center.y + 185.0f;
+    Node* goldRow = nullptr;
+    if (!potionOnly) {
+        goldRow = makeLootRow(
+            lootLayer,
+            Vec2(center.x, takeRewardRow(rowCursor)),
+            AssetLibrary::uiArtwork("top_bar_gold"),
+            "金币奖励已自动加入 · 当前 " +
+                std::to_string(adventure.gold),
+            {});
+    }
     Node* potionRow = nullptr;
     if (!pendingPotion.empty()) {
         potionRow = makeLootRow(
             lootLayer,
-            Vec2(center.x, center.y + 102.0f),
+            Vec2(center.x, takeRewardRow(rowCursor)),
             AssetLibrary::potionArtwork(pendingPotion),
             potionName(pendingPotion),
             [this] {
@@ -326,16 +341,11 @@ bool RewardScene::initWithOptions(
                 }
             });
     }
-    const bool relicReward =
-        adventure.phase == "RELIC_REWARD";
-    const bool potionOnly =
-        adventure.phase == "POTION_REWARD";
     Node* cardRow = nullptr;
     if (!potionOnly) {
         cardRow = makeLootRow(
             lootLayer,
-            Vec2(center.x,
-                 center.y + (potionRow ? 19.0f : 102.0f)),
+            Vec2(center.x, takeRewardRow(rowCursor)),
             AssetLibrary::uiArtwork("top_bar_deck"),
             relicReward
                 ? "选择一件遗物"
@@ -381,7 +391,7 @@ bool RewardScene::initWithOptions(
                 auto overlay = Node::create();
                 addChild(overlay, 15);
                 auto dark = LayerColor::create(
-                    Color4B(5, 9, 10, 225),
+                    Color4B(5, 9, 10, 150),
                     Director::getInstance()->getVisibleSize().width,
                     Director::getInstance()->getVisibleSize().height);
                 overlay->addChild(dark);
@@ -466,7 +476,6 @@ bool RewardScene::initWithOptions(
     *updateLootVisibility = [goldRow, potionRow, cardRow, hud] {
         auto& active = ui::runtime::AdventureRuntime::instance();
         hud->refresh(rewardHudData());
-        goldRow->setVisible(false);
         if (!potionRow ||
             !active.controller().getPotionReward().present) {
             if (potionRow) {
@@ -585,6 +594,7 @@ bool RewardScene::buildNetworkReward() {
 
     auto lootLayer = Node::create();
     addChild(lootLayer, 4);
+    float rowCursor = center.y + 180.0f;
 
     const auto cardRewards = chapter["cardRewards"];
     const auto potionReward =
@@ -595,42 +605,41 @@ bool RewardScene::buildNetworkReward() {
         potionPresent
             ? potionReward.value("potionId", std::string{})
             : std::string{};
-    Node* potionRow = nullptr;
+    const float goldY = takeRewardRow(rowCursor);
+    auto goldIcon = AssetLibrary::createSprite(
+        AssetLibrary::uiArtwork("top_bar_gold"),
+        Size(34.0f, 34.0f));
+    if (goldIcon) {
+        goldIcon->setPosition(
+            Vec2(center.x - 176.0f,
+                 goldY));
+        lootLayer->addChild(goldIcon, 5);
+    }
+    auto goldText = ui::makeLabel(
+        "金币奖励已自动加入 · 当前 " +
+            std::to_string(chapter.value("gold", 0)),
+        20.0f,
+        Color4B(241, 211, 120, 255),
+        Size(520.0f, 36.0f));
+    goldText->setHorizontalAlignment(TextHAlignment::CENTER);
+    goldText->enableOutline(Color4B(6, 9, 10, 230), 2.0f);
+    goldText->setPosition(
+        Vec2(center.x, goldY));
+    lootLayer->addChild(goldText, 5);
+    networkPotionPresent_ = potionPresent;
     if (potionPresent) {
-        auto potionRowHolder =
-            std::make_shared<Node*>(nullptr);
-        *potionRowHolder = makeLootRow(
+        makeLootRow(
             lootLayer,
-            Vec2(center.x, center.y + 150.0f),
+            Vec2(center.x, takeRewardRow(rowCursor)),
             AssetLibrary::potionArtwork(potionId),
             potionName(potionId),
-            [this, potionRowHolder] {
-                auto& runtime =
-                    ui::runtime::CoopNetworkRuntime::instance();
-                if (runtime.chapter().value("potionSlotsFree",0) <= 0) {
-                    showPotionChoices();
-                    return;
-                }
-                networkActionPending_ = true;
-                const auto request =
-                    runtime.chapterAction(
-                        "CLAIM_POTION_REWARD");
-                if (request.empty() && networkHint_) {
-                    networkHint_->setString(
-                        runtime.localError().empty()
-                            ? "无法提交药水领取请求。"
-                            : runtime.localError());
-                } else if (*potionRowHolder) {
-                    (*potionRowHolder)->setVisible(false);
-                }
-            });
-        potionRow = *potionRowHolder;
+            [this] { submitNetworkReward("CLAIM_POTION_REWARD"); });
     }
     Node* cardRow = nullptr;
     if (phase != "POTION_REWARD") {
         cardRow = makeLootRow(
             lootLayer,
-            Vec2(center.x, center.y + (potionPresent ? 58.0f : 150.0f)),
+            Vec2(center.x, takeRewardRow(rowCursor)),
             AssetLibrary::uiArtwork("top_bar_deck"),
             cardRewards.empty()
                 ? "本轮没有卡牌奖励"
@@ -638,13 +647,13 @@ bool RewardScene::buildNetworkReward() {
                       std::to_string(cardRewards.size()) +
                       " 个选项",
             [this, cardRewards, center, silent] {
-            if (cardRewards.empty()) {
+            if (networkActionPending_ || cardRewards.empty()) {
                 return;
             }
             auto overlay = Node::create();
             addChild(overlay, 20);
             auto dark = LayerColor::create(
-                Color4B(5, 9, 10, 228),
+                Color4B(5, 9, 10, 150),
                 Director::getInstance()
                     ->getVisibleSize()
                     .width,
@@ -652,6 +661,7 @@ bool RewardScene::buildNetworkReward() {
                     ->getVisibleSize()
                     .height);
             overlay->addChild(dark);
+            overlay->addChild(ui::makeInputBlocker(Director::getInstance()->getVisibleSize()));
             auto selectionLayout = Node::create();
             selectionLayout->setPosition(center);
             overlay->addChild(selectionLayout);
@@ -724,7 +734,6 @@ bool RewardScene::buildNetworkReward() {
                     -35.0f));
                 cardView->setClickHandler(
                     [this, id](const std::string&) {
-                        networkActionPending_ = true;
                         takeReward(id, false);
                     });
                 selectionLayout->addChild(cardView);
@@ -733,7 +742,6 @@ bool RewardScene::buildNetworkReward() {
                 "跳过卡牌",
                 Vec2(0.0f, -330.0f),
                 [this, overlay] {
-                    networkActionPending_ = true;
                     skipReward();
                     overlay->removeFromParent();
                 },
@@ -748,10 +756,11 @@ bool RewardScene::buildNetworkReward() {
     if (!relicRewards.empty()) {
         relicRow = makeLootRow(
             lootLayer,
-            Vec2(center.x, center.y + 58.0f),
+            Vec2(center.x, takeRewardRow(rowCursor)),
             AssetLibrary::uiArtwork("top_bar_relic"),
             "选择一件遗物",
             [this, relicRewards] {
+                if (networkActionPending_) return;
                 std::vector<ui::RelicSelectionData> options;
                 options.reserve(relicRewards.size());
                 for (const auto& item : relicRewards) {
@@ -775,14 +784,12 @@ bool RewardScene::buildNetworkReward() {
                 panel->setRelics(options);
                 panel->setSelectionHandler(
                     [this](const std::string& id) {
-                        networkActionPending_ = true;
                         takeReward(id, true);
                     });
                 panel->setCloseHandler([panel] {
                     panel->removeFromParent();
                 });
                 panel->setSkipHandler([this] {
-                    networkActionPending_ = true;
                     skipReward();
                 });
                 addChild(panel, 20);
@@ -795,7 +802,6 @@ bool RewardScene::buildNetworkReward() {
             origin.x + visible.width - 170.0f,
             origin.y + 105.0f),
         [this] {
-            networkActionPending_ = true;
             skipReward();
         },
         24.0f);
@@ -806,7 +812,7 @@ bool RewardScene::buildNetworkReward() {
     networkHint_ = ui::makeLabel(
         chapter.value("waitingForPartner", false)
             ? "你已处理完奖励，正在等待队友。"
-            : "卡牌、遗物和跳过操作均由后端章节接口处理。",
+            : "选择要领取的奖励。",
         18.0f,
         Color4B(226, 220, 200, 235),
         Size(760.0f, 44.0f));
@@ -822,6 +828,19 @@ bool RewardScene::buildNetworkReward() {
     if (phase == "POTION_REWARD") showPotionChoices();
     syncNetworkReward();
     return true;
+}
+
+void RewardScene::submitNetworkReward(const std::string& action, const std::string& id) {
+    if (networkActionPending_) return;
+    auto& network = ui::runtime::CoopNetworkRuntime::instance();
+    networkRewardError_.clear();
+    if (action == "CLAIM_POTION_REWARD" && network.chapter().value("potionSlotsFree", 1) <= 0) {
+        showPotionChoices();
+        return;
+    }
+    network.clearError();
+    networkActionPending_ = !network.chapterAction(action, id).empty();
+    if (!networkActionPending_) networkRewardError_ = "无法发送奖励选择，请重试。";
 }
 
 void RewardScene::syncNetworkReward() {
@@ -858,30 +877,35 @@ void RewardScene::syncNetworkReward() {
         phase != "POTION_REWARD") {
         return;
     }
-    if (phase != networkPhase_) {
+    const bool hasPotion = chapter.value("potionReward", nlohmann::json::object())
+                               .value("present", false);
+    // Claiming a potion before a card/relic changes the bag but not the phase.
+    if (phase != networkPhase_ || hasPotion != networkPotionPresent_) {
         unscheduleUpdate();
         ui::SceneNavigator::replace(
             RewardScene::createScene(
                 true, localPlayerIsHost_));
         return;
     }
-    if (getChildByName("potion-choices") &&
-        !chapter.at("potionReward").value("present", false)) {
-        unscheduleUpdate();
-        ui::SceneNavigator::replace(RewardScene::createScene(true, localPlayerIsHost_));
-        return;
+    if (networkActionPending_ && !network.localError().empty()) {
+        networkActionPending_ = false;
+        networkRewardError_ = "奖励选择未成功，请重试。";
+        network.clearError();
+        network.requestChapterSnapshot();
     }
     if (networkHint_) {
-        if (chapter.value(
+        if (!networkRewardError_.empty()) {
+            networkHint_->setString(networkRewardError_);
+        } else if (chapter.value(
                 "waitingForPartner", false)) {
             networkHint_->setString(
                 "你已处理完奖励，正在等待队友。");
         } else if (!networkActionPending_) {
             networkHint_->setString(
-                "卡牌、遗物和跳过操作均由后端章节接口处理。");
+                "选择要领取的奖励。");
         } else {
             networkHint_->setString(
-                "已提交选择，等待后端返回新的章节状态。");
+                "已提交选择，正在等待房主确认。");
         }
     }
 }
@@ -1007,18 +1031,7 @@ bool RewardScene::buildDemoReward() {
 
 void RewardScene::takeReward(const std::string& id, bool relic) {
     if (networkMode_) {
-        auto& network =
-            ui::runtime::CoopNetworkRuntime::instance();
-        networkActionPending_ = true;
-        const auto request = network.chapterAction(
-            relic ? "CHOOSE_RELIC" : "CHOOSE_CARD",
-            id);
-        if (request.empty() && networkHint_) {
-            networkHint_->setString(
-                network.localError().empty()
-                    ? "无法提交奖励选择。"
-                    : network.localError());
-        }
+        submitNetworkReward(relic ? "CHOOSE_RELIC" : "CHOOSE_CARD", id);
         return;
     }
     auto& runtime = ui::runtime::AdventureRuntime::instance();
@@ -1103,21 +1116,13 @@ void RewardScene::skipReward() {
     if (networkMode_) {
         auto& network =
             ui::runtime::CoopNetworkRuntime::instance();
-        networkActionPending_ = true;
         const auto action =
             network.chapter().value(
                 "phase", std::string{}) ==
                     "POTION_REWARD"
                 ? "SKIP_POTION_REWARD"
                 : "SKIP_REWARD";
-        const auto request =
-            network.chapterAction(action);
-        if (request.empty() && networkHint_) {
-            networkHint_->setString(
-                network.localError().empty()
-                    ? "无法提交跳过请求。"
-                    : network.localError());
-        }
+        submitNetworkReward(action);
         return;
     }
     auto& runtime = ui::runtime::AdventureRuntime::instance();
@@ -1200,9 +1205,6 @@ void RewardScene::showHudDeck() {
     std::vector<ui::CardViewData> cards;
     for (std::size_t index = 0; index < deck.size(); ++index) {
         std::string id = deck[index];
-        const bool upgraded =
-            !id.empty() && id.back() == '+';
-        if (upgraded) id.pop_back();
         const auto found = cardCatalog().find(id);
         if (found == cardCatalog().end()) {
             continue;
@@ -1211,9 +1213,9 @@ void RewardScene::showHudDeck() {
         cards.push_back({
             characterId,
             "reward-deck-" + std::to_string(index),
-            card.name + (upgraded ? "+" : ""),
+            card.name,
             ui::cardTypeName(card.type),
-            ui::cardDescription(card, upgraded),
+            ui::cardDescription(card),
             card.cost,
             card.target == TargetType::SingleEnemy,
             true,

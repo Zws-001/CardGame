@@ -1,6 +1,7 @@
 #pragma once
 
 #include <string>
+#include <vector>
 
 #include "core/GameplayData.h"
 
@@ -16,33 +17,42 @@ inline std::string cardTypeName(CardType type) {
     return "技能";
 }
 
+inline std::vector<ItemDefinition> cardKeywords(const CardDefinition& card) {
+    std::vector<ItemDefinition> entries;
+    for (const auto& id : card.keywordIds) {
+        if (id == "Damage" || id == "Block" || id == "Draw" || id == "Exhaust") continue;
+        auto entry = gameplayData().keywords.at(id);
+        if (id == "Weak") {
+            entry.description = "造成的攻击伤害降低 25%。";
+        }
+        if (id == "Vulnerable") {
+            entry.description = "受到的攻击伤害增加 50%。";
+        }
+        if (id == "Discard") entry.description = "将手牌移入弃牌堆，洗牌后可以再次抽到。";
+        if (id == "Poison") entry.description = "回合开始时失去等同于中毒层数的生命，然后中毒减少 1 层。";
+        if (id == "ConditionalDamage") entry.description = "目标中毒时，额外造成卡牌上标明的伤害。";
+        entries.push_back(entry);
+    }
+    if (card.destination == Destination::Exhaust)
+        entries.push_back({"消耗", "打出后移入消耗堆，本场战斗不再洗回抽牌堆。", ""});
+    return entries;
+}
+
 inline std::string cardDescription(
     const CardDefinition& card,
-    bool upgraded = false) {
+    bool upgraded = false, bool includeDestination = true) {
     std::string result;
-    for (const auto& effect : card.effects) {
-        int amount = effect.amount;
-        if (upgraded) {
-            switch (effect.type) {
-                case EffectType::Damage:
-                case EffectType::Block:
-                    amount += 2;
-                    break;
-                case EffectType::Draw:
-                case EffectType::Poison:
-                case EffectType::Strength:
-                    ++amount;
-                    break;
-                default:
-                    break;
-            }
-        }
+    const auto next = cardCatalog().find(card.id + "+");
+    const auto& shown = upgraded && next != cardCatalog().end() ? next->second : card;
+    for (const auto& effect : shown.effects) {
+        const int amount = effect.amount;
         std::string text;
         switch (effect.type) {
             case EffectType::Damage:
-                text = "造成 " + std::to_string(amount) + " 点伤害";
+                if (shown.target == TargetType::AllEnemies) text = "对所有敌人";
+                text += "造成 " + std::to_string(amount) + " 点伤害";
                 if (effect.hitCount > 1) {
-                    text += " " + std::to_string(effect.hitCount) + " 次";
+                    text += "，共 " + std::to_string(effect.hitCount) + " 次";
                 }
                 break;
             case EffectType::Block:
@@ -103,6 +113,7 @@ inline std::string cardDescription(
         }
         result += text;
     }
+    if (includeDestination && shown.destination == Destination::Exhaust) result += "。消耗";
     return result.empty() ? "无额外效果" : result;
 }
 

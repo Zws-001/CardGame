@@ -55,6 +55,7 @@ private:
     CardView* previewCard_ = nullptr;
     cocos2d::Sprite* scrollTrack_ = nullptr;
     cocos2d::Sprite* scrollTrain_ = nullptr;
+    cocos2d::Label* emptyLabel_ = nullptr;
     cocos2d::Label* detailLabel_ = nullptr;
     cocos2d::DrawNode* confirmBanner_ = nullptr;
     cocos2d::Node* confirmHit_ = nullptr;

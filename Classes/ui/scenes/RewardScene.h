@@ -24,6 +24,7 @@ private:
     bool buildDemoReward();
     bool buildNetworkReward();
     void syncNetworkReward();
+    void submitNetworkReward(const std::string& action, const std::string& id = {});
     void openHudMap();
     void showHudDeck();
 
@@ -31,6 +32,8 @@ private:
     bool localPlayerIsHost_ = true;
     bool networkMode_ = false;
     bool networkActionPending_ = false;
+    bool networkPotionPresent_ = false;
+    std::string networkRewardError_;
     cocos2d::Label* networkHint_ = nullptr;
     std::string networkPhase_;
 };

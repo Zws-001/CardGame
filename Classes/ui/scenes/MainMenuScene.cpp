@@ -14,11 +14,7 @@ USING_NS_CC;
 namespace frontend {
 namespace {
 
-constexpr const char* kDeveloperNote =
-    "欢迎来到尖塔。\n\n"
-    "该版本仍然只支持单机TAT没改完……\n"
-    "该版本修复了遗物显示和手牌闪退问题\n"
-    "已支持商店";
+constexpr const char* kDeveloperNote = "已支持联机，种子复盘待实现";
 
 }  // namespace
 

@@ -34,3 +34,6 @@ Win32/
 
 # 原始提取、下载工具和缓存；成品素材位于 Resources/asset-library
 .asset-research/
+
+# 本机调试包、WER 日志和崩溃转储
+/backend-artifacts/

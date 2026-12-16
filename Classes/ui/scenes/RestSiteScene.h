@@ -15,6 +15,7 @@ namespace frontend {
 
 class RestSiteScene : public cocos2d::Scene {
 public:
+    static cocos2d::Scene* createCampfirePreview();
     static cocos2d::Scene* createScene(
         bool multiplayer = true,
         bool localPlayerIsHost = true);
@@ -62,6 +63,7 @@ private:
     ui::CardGridPanel* forgePanel_ = nullptr;
     int forgePlayerIndex_ = -1;
     bool networkMode_ = false;
+    bool previewCampfire_ = false;
     std::string networkActionRequestId_;
     float networkActionElapsed_ = 0.0f;
     bool networkActionSyncRequested_ = false;

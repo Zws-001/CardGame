@@ -32,12 +32,14 @@ public:
         const BattleHudData& data,
         std::function<void()> mapHandler,
         std::function<void()> deckHandler,
-        std::function<void()> settingsHandler);
+        std::function<void()> settingsHandler,
+        std::function<void()> mainMenuHandler = {});
     bool initWithData(
         const BattleHudData& data,
         std::function<void()> mapHandler,
         std::function<void()> deckHandler,
-        std::function<void()> settingsHandler);
+        std::function<void()> settingsHandler,
+        std::function<void()> mainMenuHandler = {});
     void refresh(const BattleHudData& data);
     void setPotionHandler(std::function<void(std::size_t)> handler);
 
@@ -69,11 +71,12 @@ private:
     cocos2d::Node* relicLayer_ = nullptr;
     cocos2d::Node* potionLayer_ = nullptr;
     cocos2d::Node* settingsOverlay_ = nullptr;
+    std::function<void()> mainMenuHandler_;
+    std::function<void(std::size_t)> potionHandler_;
     std::vector<std::string> renderedRelicIds_;
     std::vector<std::string> renderedPotionIds_;
     int renderedPotionCapacity_ = 0;
     std::vector<HoverRegion> hoverRegions_;
-    std::function<void(std::size_t)> potionHandler_;
 };
 
 }  // namespace frontend::ui

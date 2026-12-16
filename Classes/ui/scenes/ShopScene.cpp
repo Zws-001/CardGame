@@ -26,9 +26,8 @@ namespace {
 
 constexpr float kSlotWidth = 168.0f;
 constexpr float kSlotHeight = 246.0f;
-constexpr float kSlotGapX = 194.0f;
-constexpr float kSlotGapY = 298.0f;
-constexpr std::size_t kColumns = 6;
+constexpr float kShelfWidth = 1100.f;
+constexpr float kShelfHeight = 660.f;
 constexpr float kMerchantWidth = 300.0f;
 constexpr float kMerchantHeight = 350.0f;
 
@@ -101,20 +100,10 @@ std::string chapterCharacterId(const nlohmann::json& chapter) {
                : "ironclad";
 }
 
-std::vector<Vec2> slotOutline() {
-    const float hw = kSlotWidth * 0.5f;
-    const float hh = kSlotHeight * 0.5f;
-    return {
-        Vec2(-hw + 16.0f, -hh),
-        Vec2(hw - 16.0f, -hh),
-        Vec2(hw, -hh + 16.0f),
-        Vec2(hw, hh - 16.0f),
-        Vec2(hw - 16.0f, hh),
-        Vec2(-hw + 16.0f, hh),
-        Vec2(-hw, hh - 16.0f),
-        Vec2(-hw, -hh + 16.0f),
-    };
-}
+struct ShopPosition {
+    Vec2 center;
+    float priceY;
+};
 
 }  // namespace
 
@@ -138,7 +127,7 @@ Scene* ShopScene::createPreviewScene() {
         scene->previewMode_ = true;
     }
     if (scene &&
-        scene->initWithOptions(false, true)) {
+        scene->initWithOptions(true, true)) {
         scene->autorelease();
         return scene;
     }
@@ -174,15 +163,15 @@ ui::BattleHudData ShopScene::makeHudData() const {
     data.act = 1;
     if (previewMode_) {
         data.characterId = currentCharacterId();
-        data.hp = 64;
-        data.maxHp = 80;
-        data.gold = previewGold_;
+        data.hp = previewPlayer_.hp;
+        data.maxHp = previewPlayer_.maxHp;
+        data.gold = previewPlayer_.gold;
         data.deckCount =
-            static_cast<int>(previewDeck_.size());
+            static_cast<int>(previewPlayer_.masterDeck.size());
         data.floor = 4;
-        data.relicIds = previewRelicIds_;
-        data.potionIds = previewPotionIds_;
-        data.potionCapacity = previewPotionCapacity_;
+        data.relicIds = previewPlayer_.relicIds;
+        data.potionIds = previewPlayer_.potionIds;
+        data.potionCapacity = previewPlayer_.potionCapacity;
         return data;
     }
     if (networkMode_) {
@@ -280,13 +269,20 @@ bool ShopScene::initWithOptions(
     }
 
     const std::string characterId = currentCharacterId();
-    if (previewMode_ && !gameplayData().players.empty()) {
-        const auto& player = gameplayData().players.front();
-        previewDeck_ = player.deck;
-        previewRelicIds_ = player.relics;
-        previewPotionIds_ = player.potionIds;
-        previewPotionCapacity_ =
-            std::max(1, gameplayData().shop.capacity);
+    if (previewMode_) {
+        const auto initBuyer = [](AdventureSnapshot& buyer, const PlayerConfig& player) {
+            buyer.phase = "SHOP";
+            buyer.characterId = player.characterId;
+            buyer.hp = buyer.maxHp = player.maxHp;
+            buyer.gold = 999;
+            buyer.masterDeck = player.deck;
+            buyer.relicIds = player.relics;
+            buyer.potionCapacity = gameplayData().shop.capacity;
+        };
+        initBuyer(previewPlayer_, gameplayData().players.front());
+        initBuyer(previewPartner_, gameplayData().players.back());
+        previewStock_ = ShopSystem::generate(55, 4, previewPlayer_, &previewPartner_);
+        previewTheirs_ = 0;
     }
     auto currentCharacter = ui::AssetLibrary::createSprite(
         ui::AssetLibrary::characterShop(characterId),
@@ -438,12 +434,12 @@ bool ShopScene::initWithOptions(
 
     auto clear = ui::makeMenuButton(
         "撤回本轮选择",
-        Vec2(origin.x + 170.0f, origin.y + 70.0f),
+        Vec2(origin.x + 295.0f, origin.y + 70.0f),
         [this] { clearSelection(); },
         18.0f);
     auto skip = ui::makeMenuButton(
         "跳过本轮",
-        Vec2(origin.x + 355.0f, origin.y + 70.0f),
+        Vec2(origin.x + 465.0f, origin.y + 70.0f),
         [this] { skipPurchase(); },
         18.0f);
     auto leave = ui::makeMenuButton(
@@ -472,7 +468,9 @@ bool ShopScene::initWithOptions(
     addChild(inventoryBack_, 16);
 
     if (previewMode_) {
-        return buildPreviewShop();
+        buildPreviewShop();
+        openInventory();
+        return true;
     }
     if (networkMode_) {
         scheduleUpdate();
@@ -558,7 +556,7 @@ void ShopScene::openDeck() {
         currentCharacterId();
     std::vector<std::string> deck;
     if (previewMode_) {
-        deck = previewDeck_;
+        deck = previewPlayer_.masterDeck;
     } else if (networkMode_) {
         const auto& chapter =
             ui::runtime::CoopNetworkRuntime::instance().chapter();
@@ -580,9 +578,6 @@ void ShopScene::openDeck() {
     std::vector<ui::CardViewData> cards;
     for (std::size_t index = 0; index < deck.size(); ++index) {
         std::string id = deck[index];
-        const bool upgraded =
-            !id.empty() && id.back() == '+';
-        if (upgraded) id.pop_back();
         const auto found = cardCatalog().find(id);
         if (found == cardCatalog().end()) {
             continue;
@@ -591,9 +586,9 @@ void ShopScene::openDeck() {
         cards.push_back({
             characterId,
             "shop-deck-" + std::to_string(index),
-            card.name + (upgraded ? "+" : ""),
+            card.name,
             ui::cardTypeName(card.type),
-            ui::cardDescription(card, upgraded),
+            ui::cardDescription(card),
             card.cost,
             card.target == TargetType::SingleEnemy,
             true,
@@ -615,72 +610,42 @@ void ShopScene::openDeck() {
 
 bool ShopScene::buildPreviewShop() {
     slots_.clear();
-    const auto& data = gameplayData();
-    const auto averagePrice = [&](std::size_t index) {
-        const auto& range = data.shop.prices[index];
-        return (range[0] + range[1]) / 2;
-    };
-
-    std::size_t cardsAdded = 0;
-    for (const auto& [id, card] : data.cards) {
-        if (cardsAdded >= 6 ||
-            data.starterOnlyCards.count(id) != 0) {
-            continue;
-        }
-        const auto price =
-            averagePrice(card.rarity == "RARE" ? 1 : 0);
-        slots_.push_back({
-            slots_.size(),
-            "CARD",
-            id,
-            price,
-            false,
-            price <= previewGold_,
-            price <= previewGold_ ? "" : "NOT_ENOUGH_GOLD",
-        });
-        ++cardsAdded;
-    }
-    std::size_t relicsAdded = 0;
-    for (const auto& id : data.shopRelics) {
-        if (relicsAdded >= 3) break;
-        if (std::find(
-                previewRelicIds_.begin(),
-                previewRelicIds_.end(),
-                id) != previewRelicIds_.end()) {
-            continue;
-        }
-        const auto price = averagePrice(2);
-        slots_.push_back({
-            slots_.size(),
-            "RELIC",
-            id,
-            price,
-            false,
-            price <= previewGold_,
-            price <= previewGold_ ? "" : "NOT_ENOUGH_GOLD",
-        });
-        ++relicsAdded;
-    }
-    std::size_t potionsAdded = 0;
-    for (const auto& [id, potion] : data.potions) {
-        (void)potion;
-        if (potionsAdded >= 3) break;
-        const auto price = averagePrice(3);
-        slots_.push_back({
-            slots_.size(),
-            "POTION",
-            id,
-            price,
-            false,
-            price <= previewGold_,
-            price <= previewGold_ ? "" : "NOT_ENOUGH_GOLD",
-        });
-        ++potionsAdded;
-    }
+    const auto view = ShopSystem::view(previewPlayer_, previewStock_, "preview", 0);
+    for (const auto& s : view.slots)
+        slots_.push_back({s.slotIndex, s.type, s.itemId, s.price, s.sold, s.available, s.disabledReason});
     rebuildItems();
     refreshHud();
     refreshHint();
     return true;
+}
+
+void ShopScene::previewChoice(int slot) {
+    if (networkActionPending_) return;
+    previewMine_ = slot;
+    networkActionPending_ = true;
+    // Let the item's click callback finish before replacing its node.
+    scheduleOnce([this](float) { rebuildItems(); }, 0.f, "preview-mark");
+    hint_->setString("模拟队友将在 2 秒后确认，可撤回本轮选择。");
+    scheduleOnce([this](float) { settlePreview(); }, 2.f, "preview-checkout");
+}
+
+void ShopScene::settlePreview() {
+    networkActionPending_ = false;
+    const bool conflict = previewMine_ >= 0 && previewMine_ == previewTheirs_;
+    if (!conflict) {
+        if (previewMine_ >= 0) ShopSystem::buy(previewPlayer_, previewStock_, previewMine_);
+        if (previewTheirs_ >= 0) ShopSystem::buy(previewPartner_, previewStock_, previewTheirs_);
+    }
+    const int previous = previewTheirs_;
+    previewMine_ = previewTheirs_ = -1;
+    for (std::size_t i = 0; i < previewStock_.size(); ++i) {
+        if (static_cast<int>(i) != previous && ShopSystem::check(previewPartner_, previewStock_, i).empty()) {
+            previewTheirs_ = static_cast<int>(i);
+            break;
+        }
+    }
+    buildPreviewShop();
+    hint_->setString(conflict ? resolutionText("SAME_SHOP_ITEM") : "本轮已结算，可继续选择商品。");
 }
 
 bool ShopScene::buildCoreShop() {
@@ -755,33 +720,58 @@ void ShopScene::rebuildItems() {
         Director::getInstance()->getVisibleSize();
     const Vec2 origin =
         Director::getInstance()->getVisibleOrigin();
-    const float startX =
-        origin.x + visible.width * 0.5f -
-        (static_cast<float>(kColumns) - 1.0f) *
-            kSlotGapX * 0.5f;
-    const float firstRowY = origin.y + 650.0f;
-    const std::string characterId =
-        currentCharacterId();
-
-    for (std::size_t index = 0; index < slots_.size(); ++index) {
-        const auto& slot = slots_[index];
-        const float x =
-            startX + static_cast<float>(index % kColumns) *
-                         kSlotGapX;
-        const float y =
-            firstRowY -
-            static_cast<float>(index / kColumns) * kSlotGapY;
+    // Keep the backend indices (including sold slots) for both purchases and markers.
+    const auto countType = [this](const char* type) {
+        return static_cast<int>(std::count_if(slots_.begin(), slots_.end(),
+            [type](const Slot& slot) { return slot.type == type; }));
+    };
+    const int cards = countType("CARD");
+    const int relics = countType("RELIC");
+    const int potions = countType("POTION");
+    const int top = std::min(cards, (cards + 3) / 2);
+    const int bottom = cards - top;
+    const float scale = std::clamp(std::min((visible.height - 334.f) / kShelfHeight,
+        (visible.width - 220.f) * .8f / kShelfWidth), 0.1f, 1.f);
+    const Vec2 shelfOrigin(origin.x + (visible.width - kShelfWidth * scale) * .5f,
+        origin.y + 196.f + (visible.height - 334.f - kShelfHeight * scale) * .5f);
+    for (auto* layer : {itemLayer_, priceLayer_, avatarLayer_}) {
+        layer->setScale(scale);
+        layer->setPosition(shelfOrigin);
+    }
+    // Align the two rare cards under the first two of five common cards.
+    const float split = kShelfWidth * 2.f / 5.f;
+    int cardIndex = 0, relicIndex = 0, potionIndex = 0;
+    std::vector<ShopPosition> positions;
+    positions.reserve(slots_.size());
+    const std::string characterId = currentCharacterId();
+    for (const auto& slot : slots_) {
+        const bool cardSlot = slot.type == "CARD";
+        const bool relic = slot.type == "RELIC";
+        float x, y;
+        if (cardSlot) {
+            const bool upper = cardIndex < top;
+            const int column = upper ? cardIndex : cardIndex - top;
+            const float width = upper ? kShelfWidth : split;
+            x = width * (column + .5f) / (upper ? top : bottom);
+            y = upper ? 522.f : 188.f;
+            ++cardIndex;
+        } else {
+            const int column = relic ? relicIndex++ : potionIndex++;
+            x = split + (kShelfWidth - split) * (column + .5f) / (relic ? relics : potions);
+            y = relic ? 284.f : 124.f;
+        }
+        const float priceY = y - (cardSlot ? 140.f : 54.f);
+        positions.push_back({Vec2(x, y), priceY});
+        if (slot.sold) continue;
+        const Rect hit = cardSlot
+            ? Rect(-kSlotWidth / 2, -kSlotHeight / 2, kSlotWidth, kSlotHeight)
+            : Rect(-52.f, -69.f, 104.f, 113.f);
         auto root = Node::create();
-        root->setContentSize(Size(kSlotWidth, kSlotHeight));
+        root->setContentSize(hit.size);
         root->setPosition(Vec2(x, y));
         itemLayer_->addChild(root, 2);
 
-        if (slot.sold) {
-            continue;
-        }
-        const bool cardSlot = slot.type == "CARD";
-
-        if (slot.type == "CARD") {
+        if (cardSlot) {
             const auto found =
                 cardCatalog().find(slot.itemId);
             if (found == cardCatalog().end()) {
@@ -812,75 +802,32 @@ void ShopScene::rebuildItems() {
                 root->addChild(cardView, 2);
             }
         } else {
-            auto frame = DrawNode::create();
-            const auto outline = slotOutline();
-            frame->drawPolygon(
-                outline.data(),
-                static_cast<int>(outline.size()),
-                ui::toColor4F(Color4B(37, 29, 24, 235)),
-                3.0f,
-                ui::toColor4F(
-                    slot.available
-                        ? Color4B(200, 159, 83, 220)
-                        : Color4B(106, 99, 88, 180)));
-            root->addChild(frame, 0);
-            std::string iconPath;
-            if (slot.type == "RELIC") {
-                iconPath = ui::AssetLibrary::relicArtwork(
-                    slot.itemId);
-            } else {
-                iconPath = ui::AssetLibrary::potionArtwork(
-                    slot.itemId);
-            }
-            auto icon = ui::AssetLibrary::createSprite(
-                iconPath, Size(112.0f, 112.0f));
+            const auto path = relic ? ui::AssetLibrary::relicArtwork(slot.itemId)
+                                    : ui::AssetLibrary::potionArtwork(slot.itemId);
+            const float side = relic ? 78.f : 66.f;
+            auto* icon = ui::AssetLibrary::createSprite(path, Size(side, side));
             if (icon) {
-                icon->setPosition(Vec2(0.0f, 36.0f));
+                icon->setOpacity(slot.available ? 255 : 135);
                 root->addChild(icon, 2);
+            } else {
+                root->addChild(ui::makeLabel(itemDisplayName(slot.type, slot.itemId),
+                    16.f, Color4B::WHITE), 2);
             }
-            auto name = ui::makeLabel(
-                itemDisplayName(slot.type, slot.itemId),
-                18.0f,
-                Color4B(244, 234, 210, 255),
-                Size(kSlotWidth - 12.0f, 36.0f));
-            name->setHorizontalAlignment(TextHAlignment::CENTER);
-            name->setPosition(Vec2(0.0f, -27.0f));
-            root->addChild(name, 2);
-            auto description = ui::makeLabel(
-                itemDescription(slot.type, slot.itemId),
-                12.0f,
-                Color4B(213, 205, 187, 235),
-                Size(kSlotWidth - 16.0f, 58.0f));
-            description->setHorizontalAlignment(
-                TextHAlignment::CENTER);
-            description->setVerticalAlignment(
-                TextVAlignment::CENTER);
-            description->setPosition(Vec2(0.0f, -76.0f));
-            root->addChild(description, 2);
         }
 
-        auto priceLabel = ui::makeLabel(
-            "价格：" + std::to_string(slot.price),
-            17.0f,
-            Color4B(45, 31, 24, 255));
-        priceLabel->enableOutline(
-            Color4B(244, 239, 224, 255), 2.0f);
-        priceLabel->setPosition(
-            Vec2(x, y - 137.0f));
+        auto* priceLabel = ui::makeLabel(std::to_string(slot.price), 21.f,
+            slot.available ? Color4B(255, 246, 215, 255) : Color4B(244, 139, 116, 255));
+        priceLabel->enableOutline(Color4B(24, 30, 26, 245), 2.f);
+        auto* coin = ui::AssetLibrary::createSprite(
+            ui::AssetLibrary::uiArtwork("top_bar_gold"), Size(23.f, 23.f));
+        if (coin) {
+            coin->setPosition(x - priceLabel->getContentSize().width * .5f - 3.f, priceY);
+            priceLayer_->addChild(coin, 2);
+        }
+        priceLabel->setPosition(x + (coin ? 14.f : 0.f), priceY);
         priceLayer_->addChild(priceLabel, 2);
 
-        auto unavailable = disabledReasonText(
-            slot.disabledReason);
-        if (!unavailable.empty()) {
-            auto banner = ui::makeLabel(
-                unavailable,
-                13.0f,
-                Color4B(226, 126, 103, 255),
-                Size(kSlotWidth - 18.0f, 34.0f));
-            banner->setHorizontalAlignment(TextHAlignment::CENTER);
-            banner->setPosition(Vec2(0.0f, -106.0f));
-            root->addChild(banner, 7);
-        }
+        const auto unavailable = disabledReasonText(slot.disabledReason);
 
         const std::string detail =
             itemDisplayName(slot.type, slot.itemId) +
@@ -891,24 +838,13 @@ void ShopScene::rebuildItems() {
                  : " · " + unavailable);
         auto hover = EventListenerMouse::create();
         hover->onMouseMove =
-            [this, root, detail, cardSlot](Event* event) {
-                auto* mouse =
-                    dynamic_cast<EventMouse*>(event);
-                if (!mouse || !root) {
-                    return;
-                }
-                const Vec2 local =
-                    root->convertToNodeSpace(
-                        mouse->getLocationInView());
-                const bool inside = Rect(
-                    -kSlotWidth * 0.5f,
-                    -kSlotHeight * 0.5f,
-                    kSlotWidth,
-                    kSlotHeight).containsPoint(local);
-                if (!cardSlot) {
-                    root->setScale(inside ? 1.075f : 1.0f);
-                }
-                if (inside && hint_) {
+            [this, root, detail, cardSlot, hit](Event* event) {
+                auto* mouse = dynamic_cast<EventMouse*>(event);
+                if (!mouse || !inventoryOpen_) return;
+                const bool inside = hit.containsPoint(
+                    root->convertToNodeSpace(mouse->getLocationInView()));
+                if (!cardSlot) root->setScale(inside ? 1.075f : 1.f);
+                if (inside && hint_ && !networkActionPending_) {
                     hint_->setString(detail);
                 }
             };
@@ -920,27 +856,13 @@ void ShopScene::rebuildItems() {
                 EventListenerTouchOneByOne::create();
             listener->setSwallowTouches(true);
             listener->onTouchBegan =
-                [root](Touch* touch, Event*) {
-                    return Rect(
-                        -kSlotWidth * 0.5f,
-                        -kSlotHeight * 0.5f,
-                        kSlotWidth,
-                        kSlotHeight)
-                        .containsPoint(
-                            root->convertToNodeSpace(
-                                touch->getLocation()));
+                [this, root, hit](Touch* touch, Event*) {
+                    return inventoryOpen_ && hit.containsPoint(
+                        root->convertToNodeSpace(touch->getLocation()));
                 };
             listener->onTouchEnded =
-                [this, root, slotIndex = slot.index]
-                (Touch* touch, Event*) {
-                    if (Rect(
-                            -kSlotWidth * 0.5f,
-                            -kSlotHeight * 0.5f,
-                            kSlotWidth,
-                            kSlotHeight)
-                            .containsPoint(
-                                root->convertToNodeSpace(
-                                    touch->getLocation()))) {
+                [this, root, hit, slotIndex = slot.index](Touch* touch, Event*) {
+                    if (hit.containsPoint(root->convertToNodeSpace(touch->getLocation()))) {
                         selectSlot(slotIndex);
                     }
                 };
@@ -954,9 +876,14 @@ void ShopScene::rebuildItems() {
     }
     const auto& network =
         ui::runtime::CoopNetworkRuntime::instance();
-    const auto& chapter = network.chapter();
-    const auto& selections =
-        chapter["shopView"]["selections"];
+    nlohmann::json previewSelections = nlohmann::json::array();
+    if (previewMode_) {
+        if (previewMine_ >= 0)
+            previewSelections.push_back({{"choice","BUY"}, {"playerId",1}, {"slotIndex",previewMine_}});
+        if (previewTheirs_ >= 0)
+            previewSelections.push_back({{"choice","BUY"}, {"playerId",2}, {"slotIndex",previewTheirs_}});
+    }
+    const auto& selections = previewMode_ ? previewSelections : network.chapter()["shopView"]["selections"];
     for (const auto& selection : selections) {
         if (selection.value("choice", std::string{}) != "BUY") {
             continue;
@@ -975,38 +902,31 @@ void ShopScene::rebuildItems() {
             [playerId](const ui::runtime::CoopRoomMember& item) {
                 return item.playerId == playerId;
             });
-        const std::string character =
+        const std::string character = previewMode_ ? (playerId == 1 ? "ironclad" : "silent") :
             member != network.roomMembers().end() &&
                     member->characterId.has_value()
                 ? (*member->characterId == "silent"
                        ? "silent"
                        : "ironclad")
                 : "ironclad";
-        const float x =
-            startX +
-            static_cast<float>(
-                static_cast<std::size_t>(slotIndex) % kColumns) *
-                kSlotGapX;
-        const float y =
-            firstRowY -
-            static_cast<float>(
-                static_cast<std::size_t>(slotIndex) / kColumns) *
-                kSlotGapY;
+        const auto& position = positions[slotIndex];
+        const float x = position.center.x;
+        const float markY = position.priceY - 31.f;
+        const bool mine = playerId == (previewMode_ ? 1U : network.localPlayerId());
+        const float markX = x + (mine ? -40.f : 40.f);
         auto avatar = ui::AssetLibrary::createSprite(
             ui::AssetLibrary::characterIcon(character),
-            Size(42.0f, 42.0f));
+            Size(32.f, 32.f));
         if (avatar) {
             avatar->setPosition(
-                Vec2(x - 18.0f, y - 158.0f));
+                Vec2(markX - 16.f, markY));
             avatarLayer_->addChild(avatar, 2);
             auto name = ui::makeLabel(
-                playerId == network.localPlayerId()
-                    ? "你"
-                    : "队友",
+                mine ? "你" : "队友",
                 12.0f,
                 Color4B(245, 233, 207, 255));
             name->setPosition(
-                Vec2(x + 13.0f, y - 158.0f));
+                Vec2(markX + 17.f, markY));
             name->enableOutline(Color4B(8, 9, 9, 220), 2.0f);
             avatarLayer_->addChild(name, 3);
         }
@@ -1025,86 +945,18 @@ void ShopScene::selectSlot(std::size_t index) {
         return;
     }
     if (previewMode_) {
-        auto& slot = slots_[index];
-        if (!slot.available) {
-            if (hint_) {
-                hint_->setString(
-                    disabledReasonText(slot.disabledReason));
-            }
+        if (!slots_[index].available) {
+            hint_->setString(disabledReasonText(slots_[index].disabledReason));
             return;
         }
-        previewGold_ -= slot.price;
-        slot.sold = true;
-        if (slot.type == "CARD") {
-            previewDeck_.push_back(slot.itemId);
-        } else if (slot.type == "RELIC") {
-            previewRelicIds_.push_back(slot.itemId);
-        } else if (slot.type == "POTION") {
-            previewPotionIds_.push_back(slot.itemId);
-        }
-        const auto ownsRelic =
-            [this](const std::string& id) {
-                return std::find(
-                           previewRelicIds_.begin(),
-                           previewRelicIds_.end(),
-                           id) != previewRelicIds_.end();
-            };
-        for (auto& item : slots_) {
-            item.disabledReason.clear();
-            if (item.sold) {
-                item.available = false;
-                item.disabledReason = "SHOP_ITEM_SOLD";
-            } else if (item.price > previewGold_) {
-                item.available = false;
-                item.disabledReason = "NOT_ENOUGH_GOLD";
-            } else if (item.type == "RELIC" &&
-                       ownsRelic(item.itemId)) {
-                item.available = false;
-                item.disabledReason = "RELIC_ALREADY_OWNED";
-            } else if (
-                item.type == "POTION" &&
-                previewPotionIds_.size() >=
-                    static_cast<std::size_t>(
-                        previewPotionCapacity_)) {
-                item.available = false;
-                item.disabledReason = "POTION_SLOTS_FULL";
-            } else {
-                item.available = true;
-            }
-        }
-        rebuildItems();
-        refreshHud();
-        if (hint_) {
-            hint_->setString("购买成功，售出位置保留为空槽。");
-        }
+        previewChoice(static_cast<int>(index));
         return;
     }
     if (networkMode_) {
         if (networkActionPending_) {
             return;
         }
-        auto& network =
-            ui::runtime::CoopNetworkRuntime::instance();
-        const auto& chapter = network.chapter();
-        const std::string shopId =
-            chapter["shopView"].value(
-                "shopId", std::string{});
-        networkActionPending_ = true;
-        const auto request = network.chapterAction(
-            "SELECT_SHOP_ITEM",
-            shopId,
-            index);
-        if (request.empty()) {
-            networkActionPending_ = false;
-            if (hint_) {
-                hint_->setString(
-                    network.localError().empty()
-                        ? "无法提交商店选择"
-                        : network.localError());
-            }
-        } else if (hint_) {
-            hint_->setString("已提交选择，等待队友完成本轮购物。");
-        }
+        submitShopAction("SELECT_SHOP_ITEM", index);
         return;
     }
 
@@ -1123,30 +975,44 @@ void ShopScene::selectSlot(std::size_t index) {
     }
 }
 
+void ShopScene::submitShopAction(const std::string& action, std::size_t index) {
+    if (networkActionPending_) return;
+    auto& network = ui::runtime::CoopNetworkRuntime::instance();
+    networkError_.clear();
+    network.clearError();
+    const auto shopId = network.chapter().at("shopView").value("shopId", std::string{});
+    networkRequestId_ = network.chapterAction(action, shopId, index, true);
+    networkActionPending_ = !networkRequestId_.empty();
+    networkRequestElapsed_ = 0;
+    if (!networkActionPending_) networkError_ = "无法发送商店操作，请重试。";
+    if (hint_) hint_->setString(networkActionPending_ ? "正在等待房主确认。" : networkError_);
+}
+
 void ShopScene::clearSelection() {
+    if (previewMode_) {
+        unschedule("preview-checkout");
+        unschedule("preview-mark");
+        networkActionPending_ = false;
+        previewMine_ = -1;
+        rebuildItems();
+        refreshHint();
+        return;
+    }
     if (!networkMode_) {
         return;
     }
-    auto& network =
-        ui::runtime::CoopNetworkRuntime::instance();
-    const std::string shopId =
-        network.chapter()["shopView"].value(
-            "shopId", std::string{});
-    network.chapterAction(
-        "CLEAR_SHOP_SELECTION", shopId);
+    submitShopAction("CLEAR_SHOP_SELECTION");
 }
 
 void ShopScene::skipPurchase() {
+    if (previewMode_) {
+        previewChoice(-1);
+        return;
+    }
     if (!networkMode_) {
         return;
     }
-    auto& network =
-        ui::runtime::CoopNetworkRuntime::instance();
-    const std::string shopId =
-        network.chapter()["shopView"].value(
-            "shopId", std::string{});
-    network.chapterAction(
-        "SKIP_SHOP_PURCHASE", shopId);
+    submitShopAction("SKIP_SHOP_PURCHASE");
 }
 
 void ShopScene::leaveShop() {
@@ -1156,15 +1022,7 @@ void ShopScene::leaveShop() {
         return;
     }
     if (networkMode_) {
-        auto& network =
-            ui::runtime::CoopNetworkRuntime::instance();
-        const std::string shopId =
-            network.chapter()["shopView"].value(
-                "shopId", std::string{});
-        network.chapterAction("LEAVE_SHOP", shopId);
-        if (hint_) {
-            hint_->setString("已离店，等待队友完成商店。");
-        }
+        submitShopAction("LEAVE_SHOP");
         return;
     }
     auto& runtime =
@@ -1179,9 +1037,17 @@ void ShopScene::refreshHint() {
     if (!hint_) {
         return;
     }
+    if (networkMode_ && !networkError_.empty()) {
+        hint_->setString(networkError_);
+        return;
+    }
+    if (networkMode_ && networkActionPending_) {
+        hint_->setString("正在等待房主确认。");
+        return;
+    }
     if (previewMode_) {
         hint_->setString(
-            "商店预览：悬停查看效果，点击购买。离开商店返回主菜单。");
+            "联机商店预览 · 队友头像标记其选择，选中不同商品即可结算。");
         return;
     }
     if (!networkMode_) {
@@ -1206,13 +1072,31 @@ void ShopScene::refreshHint() {
     }
 }
 
-void ShopScene::update(float) {
+void ShopScene::update(float delta) {
     if (!networkMode_) {
         return;
     }
     auto& network =
         ui::runtime::CoopNetworkRuntime::instance();
     network.pump();
+    if (networkActionPending_) {
+        networkRequestElapsed_ += delta;
+        const auto response = network.takeChapterActionResult(networkRequestId_);
+        if (response) {
+            networkActionPending_ = false;
+            networkRequestId_.clear();
+            if (!response->success) {
+                networkError_ = response->errorCode == "STALE_STATE"
+                    ? "队友刚完成操作，请重新选择。" : disabledReasonText(response->errorCode);
+                if (networkError_.empty()) networkError_ = "商店操作未成功，请重试。";
+                network.requestChapterSnapshot();
+            }
+        } else if (networkRequestElapsed_ >= 6.0f) {
+            networkActionPending_ = false;
+            networkError_ = "正在重新同步商店，请稍后重试。";
+            network.requestChapterSnapshot();
+        }
+    }
     syncNetworkShop();
 }
 
@@ -1251,7 +1135,6 @@ void ShopScene::syncNetworkShop() {
         chapter.value("revision", std::uint64_t{0}));
     if (revision != renderedRevision_) {
         renderedRevision_ = revision;
-        networkActionPending_ = false;
         buildNetworkShop();
     } else {
         refreshHint();

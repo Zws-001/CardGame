@@ -42,7 +42,7 @@ public:
         std::vector<EntityId> targetIds,
         std::vector<CardInstanceId> discards = {});
     std::string endTurn();
-    std::string usePotion(std::size_t index);
+    std::string usePotion(std::size_t index, bool discard = false);
     void stopBattle();
 
     bool chooseCardReward(const CardDefinitionId& cardId);

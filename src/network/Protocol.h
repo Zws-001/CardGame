@@ -6,6 +6,17 @@
 
 inline const int ProtocolVersion = 1;
 
+inline bool isBattlePotionRequest(const std::string& type)
+{
+    return type == "USE_POTION_REQ" || type == "DISCARD_POTION_REQ";
+}
+
+inline bool usesBattle(const std::string& type)
+{
+    return type == "PLAY_CARD_REQ" || type == "END_TURN_REQ" ||
+           type == "SYNC_REQ" || isBattlePotionRequest(type);
+}
+
 
 struct PingMessage
 {

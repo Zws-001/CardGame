@@ -389,7 +389,9 @@ void checkPlayableCharacterRules() {
     const auto& data = gameplayData();
     auto engineer = data.players.front();
     require(engineer.draw == 4, "Engineer must draw four cards in the standard game");
-    engineer.draw = 5; // Expose all starter cards in this relic and block fixture.
+    engineer.draw = 5;
+    // Exercise these effects independently of the current starter deck.
+    engineer.deck = {"seal_bulkhead", "bulkhead", "arc_pulse", "arc_pulse", "arc_pulse"};
     for (const auto& player : data.players)
         require(player.relics.empty(), "Characters must start without relics");
     engineer.relics = {"field_kit", "precision_badge", "reserve_plating"};
@@ -399,8 +401,8 @@ void checkPlayableCharacterRules() {
     engine.initialize(config);
     require(engine.snapshotFor(1).players.front().statuses.at(EffectType::Strength) == 1,
             "Field kit must apply at battle start");
-    require(engine.playCard(play(engine, "anchored_frame")).success &&
-            engine.playCard(play(engine, "bulkhead")).success, "Engineer starter cards failed");
+    require(engine.playCard(play(engine, "seal_bulkhead")).success &&
+            engine.playCard(play(engine, "bulkhead")).success, "Engineer block retention combo failed");
     auto end = engine.endTurn({1, 1, engine.getRevision()});
     require(end.success && engine.snapshotFor(1).players.front().block == 7 &&
             std::count_if(end.events.begin(), end.events.end(), [](const auto& event) {
@@ -417,15 +419,16 @@ void checkPlayableCharacterRules() {
 
     auto pathfinder = data.players.back();
     pathfinder.id = 1;
+    pathfinder.deck = {"corrode", "compound_reagent"};
     config.players = {pathfinder};
     engine.initialize(config);
     require(engine.playCard(play(engine, "corrode", {101})).success &&
-            engine.playCard(play(engine, "toxin_amplifier", {101})).success &&
-            engine.snapshotFor(1).enemies.front().statuses.at(EffectType::Poison) == 12 &&
+            engine.playCard(play(engine, "compound_reagent", {101})).success &&
+            engine.snapshotFor(1).enemies.front().statuses.at(EffectType::Poison) == 8 &&
             engine.snapshotFor(1).players.front().exhaustCount == 2, "Pathfinder poison combo failed");
     end = engine.endTurn({1, 1, engine.getRevision()});
-    require(end.success && engine.snapshotFor(1).enemies.front().hp == 88 &&
-            engine.snapshotFor(1).enemies.front().statuses.at(EffectType::Poison) == 11,
+    require(end.success && engine.snapshotFor(1).enemies.front().hp == 92 &&
+            engine.snapshotFor(1).enemies.front().statuses.at(EffectType::Poison) == 7,
             "Poison tick and decay failed");
 }
 

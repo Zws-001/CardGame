@@ -79,6 +79,9 @@ private:
     void showPileOverlay(const std::string& title, int count);
     void closePileOverlay();
     void endTurn();
+    bool canUsePotion(std::size_t index) const;
+    void showPotionMenu(std::size_t index);
+    void closePotionMenu();
     void simulateTeammateEndTurn();
     bool advanceMultiplayerRoundIfReady();
     void updateHint(const std::string& text);
@@ -122,6 +125,9 @@ private:
     ui::PileView* drawPile_ = nullptr;
     ui::PileView* discardPile_ = nullptr;
     cocos2d::Node* pileOverlay_ = nullptr;
+    std::string pileTitle_;
+    cocos2d::Node* potionMenu_ = nullptr;
+    std::string potionRequest_;
     cocos2d::Label* endTurnLabel_ = nullptr;
     cocos2d::Label* handCountLabel_ = nullptr;
     cocos2d::Label* simulateTeammateLabel_ = nullptr;
@@ -138,6 +144,7 @@ private:
     bool coreEndTurnPending_ = false;
     bool corePotionPending_ = false;
     bool coreFinishPending_ = false;
+    float networkSnapshotRetryElapsed_ = 0.0f;
     bool coreSummaryHandled_ = false;
     bool suppressCoreSnapshotFeedback_ = false;
     bool coreFeedbackPlaying_ = false;

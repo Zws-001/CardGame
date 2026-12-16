@@ -59,7 +59,7 @@ NetworkClient 和 NetworkHost 为两类请求附上当前 battleId。HostCommand
 
 ## Data 与构建
 
-data/cardgame.json 中 shop.solo、shop.duo、shop.prices 均按普通卡、稀有卡、遗物、药水排列，区间含两端。默认单机 7～11 件，双人 12～16 件。不同角色以 30%／30%／40% 为目标，按稀有度取整并从剩余池补位。同角色合并。双人只排除双方都持有的遗物，已持有者单独禁购。候选耗尽时减少商品，避免重复和无限重抽。角色池归属仅用于商店抽样。
+data/cardgame.json 中 shop.solo、shop.duo、shop.prices 均按普通卡、稀有卡、遗物、药水排列，区间含两端。单机和双人商店均固定出售 5 张普通卡和 2 张稀有卡。计入遗物和药水后，默认单机 10～12 件，双人 12～14 件。不同角色以 30%／30%／40% 为目标，按稀有度取整并从剩余池补位。同角色合并。双人只排除双方都持有的遗物，已持有者单独禁购。候选耗尽时减少商品，避免重复和无限重抽。角色池归属仅用于商店抽样。
 
 通过 gameplayData() 按商品 ID 查 cards、potions、relics，按 keywordIds 查 keywords。图像 assetId 是逻辑资源标识，仍需前端绑定。已有角色初始遗物 field_kit 和 spare_pouch 未在本次改动中调整。
 

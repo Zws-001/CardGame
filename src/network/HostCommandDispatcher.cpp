@@ -191,9 +191,7 @@ HostCommandDispatcher::DispatchResult HostCommandDispatcher::process(
         return {encodeRoomCommandResponse(result.response), result.roomChanged};
     }
 
-    const bool potion = type == "USE_POTION_REQ" || type == "DISCARD_POTION_REQ";
-    const bool battleRequest = potion || type == "START_BATTLE_REQ" || type == "PLAY_CARD_REQ" ||
-        type == "END_TURN_REQ" || type == "SYNC_REQ";
+    const bool battleRequest = type == "START_BATTLE_REQ" || usesBattle(type);
     const bool chapterRequest = type == "START_CHAPTER_REQ" || type == "CHAPTER_SELECT_NODE_REQ" ||
         type == "CHAPTER_ACTION_REQ" || type == "CHAPTER_SYNC_REQ";
     if (!battleRequest && !chapterRequest && type != "LEAVE_REQ") {
@@ -310,7 +308,17 @@ HostCommandDispatcher::DispatchResult HostCommandDispatcher::process(
     BattleAction action;
     action.round = positiveId(payload.at("round"));
     action.expectedRevision = unsignedField(payload.at("expectedRevision"));
-    if (type == "PLAY_CARD_REQ") {
+    const bool potion = isBattlePotionRequest(type);
+    std::size_t potionIndex = 0;
+    if (potion) {
+        // The authenticated connection owns the bag. No actor or target fields.
+        const auto index = unsignedField(payload.at("index"));
+        if (payload.size() != 3 || index > std::numeric_limits<std::size_t>::max() ||
+            action.round > static_cast<std::uint32_t>(std::numeric_limits<int>::max())) {
+            return reject("INVALID_MESSAGE", "Invalid potion request");
+        }
+        potionIndex = static_cast<std::size_t>(index);
+    } else if (type == "PLAY_CARD_REQ") {
         action.kind = BattleAction::Kind::PlayCard;
         action.cardInstanceId = payload.at("cardInstanceId").get<std::string>();
         const auto& targets = payload.at("targetIds");
@@ -329,17 +337,10 @@ HostCommandDispatcher::DispatchResult HostCommandDispatcher::process(
         return {envelope("COMMAND_RES", id, roomId, battleId_, std::move(body)).dump()};
     }
 
-    BattleBackendResult reply;
-    if (potion) {
-        const auto index = unsignedField(payload.at("index"));
-        if (index > std::numeric_limits<std::size_t>::max() ||
-            action.round > std::numeric_limits<int>::max())
-            return reject("INVALID_PARAMETER", "Potion slot or round out of range");
-        reply = battle_->applyPotion(*actor, battleId, static_cast<int>(action.round),
-            action.expectedRevision, static_cast<std::size_t>(index), type == "DISCARD_POTION_REQ");
-    } else {
-        reply = battle_->apply(*actor, action);
-    }
+    const auto reply = potion
+        ? battle_->applyPotion(*actor, battleId_, static_cast<int>(action.round),
+                               action.expectedRevision, potionIndex, type == "DISCARD_POTION_REQ")
+        : battle_->apply(*actor, action);
     if (reply.errorCode == "OK") {
         revision_ = reply.revision;
     }

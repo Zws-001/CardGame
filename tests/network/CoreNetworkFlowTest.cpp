@@ -3,6 +3,7 @@
 #include "network/NetworkHost.h"
 #include "core/NetworkBattleBackend.h"
 #include "core/GameplaySeed.h"
+#include "core/GameplayData.h"
 #include <fstream>
 #include "application/RemoteBattleGateway.h"
 
@@ -348,6 +349,9 @@ void verifyNetwork(Flow flow, bool useCore = false, bool chapter = false, bool f
         require(reply(io, hostMessages, hostGateway.chapterAction("SKIP_REWARD", rewards["revision"])).at("ok"),
                 "Host could not skip");
         waitFor(io, [&] { return state(hostMessages)["waitingForPartner"] == true; }, "Host did not wait for guest");
+        waitFor(io, [&] {
+            return state(guestMessages)["revision"] == state(hostMessages)["revision"];
+        }, "Guest did not receive the host reward decision");
         require(reply(io, guestMessages, guestGateway.chapterAction("CHOOSE_CARD", state(guestMessages)["revision"], card)).at("ok"),
                 "Guest could not take the card");
         waitFor(io, [&] { return state(guestMessages)["phase"] == "MAP"; }, "Guest did not return to map");
@@ -553,6 +557,19 @@ void verifyNetwork(Flow flow, bool useCore = false, bool chapter = false, bool f
         Revision projectedRevision = 0;
         remoteGateway->setResultHandler([&](const CommandResponse& result) { responses.push_back(result); });
         remoteGateway->setUpdateHandler([&](Revision revision, const BattleSnapshot& state, const auto&, auto) {
+            const auto self = std::find_if(state.players.begin(), state.players.end(),
+                [&](const PlayerView& player) { return player.id == state.selfPlayerId; });
+            require(self != state.players.end() &&
+                    state.selfDrawPile.size() == static_cast<std::size_t>(self->drawCount) &&
+                    state.selfDiscardPile.size() == static_cast<std::size_t>(self->discardCount),
+                    "Remote frontend pile contents disagree with authoritative counts");
+            for (const auto* pile : {&state.selfDrawPile, &state.selfDiscardPile}) {
+                for (const auto& card : *pile) {
+                    require(card.ownerId == state.selfPlayerId && !card.playable &&
+                            cardCatalog().count(card.definitionId) != 0,
+                            "Remote frontend received an invalid or another player's pile card");
+                }
+            }
             projected = state;
             projectedRevision = revision;
             ++updates;
@@ -594,6 +611,9 @@ void verifyNetwork(Flow flow, bool useCore = false, bool chapter = false, bool f
         remoteGateway->pumpCallbacks();
         require(responses.size() == 1 && responses.front().requestId == attack && responses.front().success &&
                 projectedRevision == 1, "Typed result or battle update did not reach frontend");
+        require(std::any_of(projected.selfDiscardPile.begin(), projected.selfDiscardPile.end(),
+                [&](const CardInstance& card) { return card.instanceId == action.cardInstanceId; }),
+                "Played card did not appear in the remote frontend discard pile");
         require(reply(io, guestMessages, guestGateway.endTurn(1, 1))["revision"] == 2,
                 "Remote turn did not update Core");
         require(reply(io, hostMessages, hostGateway.endTurn(1, 2))["revision"] == 3,
@@ -602,6 +622,9 @@ void verifyNetwork(Flow flow, bool useCore = false, bool chapter = false, bool f
             const auto update = find(guestMessages, "BATTLE_UPDATE");
             return update && update->at("payload")["snapshot"]["round"] == 2;
         }, "Real Core round two was not published");
+        remoteGateway->pumpCallbacks();
+        require(projected.round == 2 && projectedRevision == 3 && !projected.selfDiscardPile.empty(),
+                "Next-round pile snapshot did not reach the remote frontend");
         guest->disconnect();
         waitFor(io, [&] { return find(hostMessages, "BATTLE_END") != nullptr; }, "Real Core did not abort");
         require(find(hostMessages, "BATTLE_END")->at("payload")["result"] == "ABORTED", "Wrong terminal result");

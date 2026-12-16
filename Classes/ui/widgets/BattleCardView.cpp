@@ -126,15 +126,7 @@ bool BattleCardView::initWithData(const CardViewData& data) {
     typeLabel_->setPosition(Vec2(0.0f, -56.0f));
     addChild(typeLabel_, 4);
 
-    descriptionLabel_ = makeLabel(
-        data_.description,
-        14.0f,
-        Color4B(236, 231, 207, 255),
-        Size(148.0f, 58.0f));
-    descriptionLabel_->setHorizontalAlignment(TextHAlignment::CENTER);
-    descriptionLabel_->setVerticalAlignment(TextVAlignment::CENTER);
-    descriptionLabel_->setPosition(Vec2(0.0f, -96.0f));
-    addChild(descriptionLabel_, 3);
+    descriptionLabel_ = addCardText(this, data_, true, Color4B(236, 231, 207, 255));
 
     refreshVisual();
 
@@ -156,6 +148,7 @@ void BattleCardView::setSelected(bool selected) {
 }
 
 void BattleCardView::setHovered(bool hovered) {
+    showCardKeywords(this, data_.artworkId, hovered && !pressed_ && !turnEnded_);
     if (hovered_ == hovered) {
         return;
     }
@@ -174,10 +167,12 @@ void BattleCardView::setEnergyAvailable(int energy) {
 }
 
 void BattleCardView::setInteractionEnabled(bool enabled) {
+    if (!enabled) setHovered(false);
     interactionEnabled_ = enabled;
 }
 
 void BattleCardView::setTurnEnded(bool ended) {
+    if (ended) setHovered(false);
     interactionEnabled_ = !ended;
     turnEnded_ = ended;
     setSelected(false);
@@ -214,6 +209,7 @@ bool BattleCardView::onTouchBegan(Touch* touch, Event*) {
         return false;
     }
     pressed_ = true;
+    setHovered(false);
     dragged_ = false;
     touchStartWorld_ = touch->getLocation();
     dragStartPosition_ = getPosition();
@@ -243,7 +239,9 @@ void BattleCardView::onTouchEnded(Touch* touch, Event*) {
     pressed_ = false;
     if (dragged_ && dragHandler_) {
         restoreAfterDrag();
+        retain();
         dragHandler_(data_.instanceId, touch->getLocation());
+        release();
         return;
     }
     restoreAfterDrag();
@@ -256,7 +254,9 @@ void BattleCardView::onTouchEnded(Touch* touch, Event*) {
             kCardHeight)
             .containsPoint(local) &&
         clickHandler_) {
+        retain();
         clickHandler_(data_.instanceId);
+        release();
     }
 }
 

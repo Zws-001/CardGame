@@ -7,6 +7,7 @@
 
 #include "ui/SceneNavigator.h"
 #include "ui/BattleRoomInfo.h"
+#include "ui/CardPresentation.h"
 #include "ui/UiFactory.h"
 #include "ui/UiTheme.h"
 #include "ui/assets/AssetLibrary.h"
@@ -122,74 +123,7 @@ std::string coreCardType(CardType type) {
 }
 
 std::string coreCardDescription(const CardDefinition& card) {
-    std::string result;
-    for (const auto& effect : card.effects) {
-        std::string phrase;
-        switch (effect.type) {
-            case EffectType::Damage:
-                phrase = "造成 " + std::to_string(effect.amount) + " 点伤害";
-                if (effect.hitCount > 1) {
-                    phrase += "，共 " + std::to_string(effect.hitCount) + " 次";
-                }
-                break;
-            case EffectType::Block:
-                phrase = "获得 " + std::to_string(effect.amount) + " 点格挡";
-                break;
-            case EffectType::Draw:
-                phrase = "抽 " + std::to_string(effect.amount) + " 张牌";
-                break;
-            case EffectType::Poison:
-                phrase = "施加 " + std::to_string(effect.amount) + " 层中毒";
-                break;
-            case EffectType::Weak:
-                phrase = "施加 " + std::to_string(effect.amount) + " 层虚弱";
-                break;
-            case EffectType::Vulnerable:
-                phrase = "施加 " + std::to_string(effect.amount) + " 层易伤";
-                break;
-            case EffectType::Strength:
-                phrase = "获得 " + std::to_string(effect.amount) + " 点力量";
-                break;
-            case EffectType::Dexterity:
-                phrase = "获得 " + std::to_string(effect.amount) + " 点敏捷";
-                break;
-            case EffectType::MultiplyPoison:
-                phrase = "使中毒层数变为 " + std::to_string(effect.amount) + " 倍";
-                break;
-            case EffectType::Discard:
-                phrase = "弃 " + std::to_string(effect.amount) + " 张牌";
-                break;
-            case EffectType::Metallicize:
-                phrase = "获得 " + std::to_string(effect.amount) +
-                         " 层金属化：每回合结束获得格挡";
-                break;
-            case EffectType::Barricade:
-                phrase = "格挡在回合开始时不再消失";
-                break;
-            case EffectType::NoxiousFumes:
-                phrase = "每回合开始给予所有敌人 " +
-                         std::to_string(effect.amount) + " 层中毒";
-                break;
-            case EffectType::DoubleBlock:
-                phrase = "将当前格挡翻倍";
-                break;
-            case EffectType::BlockDamage:
-                phrase = "造成等同于当前格挡的伤害";
-                break;
-            case EffectType::ConditionalDamage:
-                phrase = "若目标中毒，额外造成 " +
-                         std::to_string(effect.amount) + " 点伤害";
-                break;
-            default:
-                phrase = "效果由 Core 结算";
-                break;
-        }
-        if (!result.empty()) {
-            result += "；";
-        }
-        result += phrase;
-    }
-    return result.empty() ? "无额外效果" : result;
+    return ui::cardDescription(card);
 }
 
 int demoDamage(const std::string& instanceId) {
@@ -947,50 +881,19 @@ bool BattleScene::initWithOptions(
         [this, deckCount] {
             showPileOverlay("牌组 · 当前牌组", deckCount);
         },
-        [] {});
-    if (coreMode_ || networkMode_) {
-        hud_->setPotionHandler([this](std::size_t index) {
-            const auto state = stateMachine_.state();
-            if (corePotionPending_ || coreEndTurnPending_ || coreFeedbackPlaying_ ||
-                coreFinishPending_ || state != ui::BattleUiState::Idle ||
-                coreSnapshot_.phase != BattlePhase::Player) return;
-            std::string request;
+        [] {},
+        [this] {
             if (networkMode_) {
-                if (!networkGateway_) return;
-                const auto& network = ui::runtime::CoopNetworkRuntime::instance();
-                request = networkGateway_->usePotion({
-                    coreSnapshot_.selfPlayerId, coreSnapshot_.round, index,
-                    network.latestBattle().value("revision", Revision{0}), false,
-                });
-            } else {
-                request = ui::runtime::AdventureRuntime::instance().usePotion(index);
+                ui::runtime::CoopNetworkRuntime::instance().leave();
+            } else if (coreMode_) {
+                ui::runtime::AdventureRuntime::instance().reset();
             }
-            if (request.empty()) {
-                toast_->show("无法提交用药请求");
-                return;
-            }
-            corePotionPending_ = true;
-            updateHint("等待药水结算。");
+            ui::SceneNavigator::replace(
+                MainMenuScene::createScene());
         });
-    }
     addChild(hud_, 100);
     if (coreMode_ || networkMode_) {
-        hud_->setPotionHandler([this](std::size_t index) {
-            if (!stateMachine_.canAcceptInput() || coreEndTurnPending_ || coreFeedbackPlaying_ ||
-                getChildByName("discard-picker") || index >= coreSnapshot_.selfPotions.size()) return;
-            if (!networkMode_) {
-                auto& local = ui::runtime::AdventureRuntime::instance();
-                if (local.battleSnapshot().round == coreSnapshot_.round &&
-                    local.battleSnapshot().selfPotions == coreSnapshot_.selfPotions)
-                    local.usePotion(index);
-            } else if (networkGateway_) {
-                const auto& latest = ui::runtime::CoopNetworkRuntime::instance().latestBattle();
-                if (!latest.contains("snapshot") || latest.at("snapshot").value("round",0) != coreSnapshot_.round ||
-                    latest.at("snapshot").value("potionIds", std::vector<std::string>{}) != coreSnapshot_.selfPotions) return;
-                networkGateway_->usePotion({coreSnapshot_.selfPlayerId, coreSnapshot_.round, index,
-                                            latest.at("revision").get<Revision>(), false});
-            }
-        });
+        hud_->setPotionHandler([this](std::size_t index) { showPotionMenu(index); });
     }
 
     const std::string pileCharacter = silent ? "silent" : "ironclad";
@@ -1136,6 +1039,17 @@ void BattleScene::onEnter() {
             applyCoreSnapshot(coreSnapshot_);
         }
     } else if (networkMode_) {
+        const auto& network = ui::runtime::CoopNetworkRuntime::instance();
+        const auto phase = network.chapter().value("phase", std::string{});
+        // While the map was open, the gateway had no battle UI callbacks.
+        if (network.hasChapter() && phase != "BATTLE" && phase != "INITIALIZING") {
+            coreFinishPending_ = true;
+            scheduleUpdate();
+            return;
+        }
+        if (!network.latestBattleSnapshot().players.empty()) {
+            coreSnapshot_ = network.latestBattleSnapshot();
+        }
         attachNetworkHandlers();
         scheduleUpdate();
         if (!coreSnapshot_.players.empty()) {
@@ -1150,16 +1064,43 @@ void BattleScene::onExit() {
         detachCoreHandlers();
     } else if (networkMode_) {
         unscheduleUpdate();
+        // A map preview pauses actions. Invalidate old animation callbacks
+        // before resuming with the current snapshot in onEnter().
+        ++coreFeedbackGeneration_;
+        coreFeedbackPlaying_ = false;
+        hasPendingCoreSnapshot_ = false;
+        pendingTurnStartRound_ = 0;
+        potionRequest_.clear();
+        closePotionMenu();
         detachNetworkHandlers();
     }
     Scene::onExit();
 }
 
-void BattleScene::update(float) {
+void BattleScene::update(float delta) {
     if (networkMode_) {
         auto& network =
             ui::runtime::CoopNetworkRuntime::instance();
         network.pump();
+        if (!coreFinishPending_ && coreSnapshot_.players.empty()) {
+            const auto& latest =
+                network.latestBattleSnapshot();
+            if (!latest.players.empty()) {
+                ui::SceneNavigator::replace(
+                    BattleScene::createNetworkScene(
+                        false, localPlayerIsHost_));
+                return;
+            }
+            networkSnapshotRetryElapsed_ += delta;
+            if (networkSnapshotRetryElapsed_ >= 0.6f) {
+                networkSnapshotRetryElapsed_ = 0.0f;
+                if (networkGateway_) {
+                    networkGateway_->requestSnapshot();
+                }
+            }
+        } else {
+            networkSnapshotRetryElapsed_ = 0.0f;
+        }
         if (coreFinishPending_ &&
             !coreSummaryHandled_ &&
             !coreFeedbackPlaying_) {
@@ -1185,8 +1126,8 @@ void BattleScene::update(float) {
                 ui::SceneNavigator::replace(
                     ResultScene::createScene(
                         phase == "VICTORY",
-                        phase == "DEFEAT",
                         true,
+                        localPlayerIsHost_,
                         phase == "VICTORY"));
             } else {
                 ui::SceneNavigator::replace(
@@ -1223,6 +1164,17 @@ void BattleScene::attachNetworkHandlers() {
          std::uint64_t) { queueCoreFeedback(snapshot, events); });
     networkGateway_->setResultHandler(
         [this](const CommandResponse& response) {
+            if (!potionRequest_.empty() &&
+                (response.requestId == potionRequest_ || response.requestId.empty())) {
+                potionRequest_.clear();
+                if (!response.success) {
+                    const bool unsupported = response.errorCode == "UNKNOWN_MESSAGE_TYPE";
+                    toast_->show(unsupported ? "房主版本暂不支持战斗中使用或丢弃药水"
+                                             : "药水操作失败，请确认背包和回合状态");
+                    if (!unsupported && networkGateway_) networkGateway_->requestSnapshot();
+                }
+                if (!response.requestId.empty()) return;
+            }
             if (response.success) {
                 return;
             }
@@ -1346,6 +1298,10 @@ void BattleScene::applyCoreSnapshot(const BattleSnapshot& snapshot) {
     }
     rebuildCoreHand();
     refreshResourceUI();
+    if (pileOverlay_ && (pileTitle_ == "抽牌堆" || pileTitle_ == "弃牌堆")) {
+        const auto title = pileTitle_;
+        showPileOverlay(title, title == "抽牌堆" ? drawCount_ : discardCount_);
+    }
 }
 
 void BattleScene::queueCoreFeedback(
@@ -1366,11 +1322,20 @@ void BattleScene::queueCoreFeedback(
 
     std::vector<BattleEvent> feedback;
     for (const auto& event : events) {
+        if (event.type == "CARD_EXHAUSTED" && event.actor == snapshot.selfPlayerId) {
+            for (const auto& id : event.cards) hand_->shatterCard(id);
+        }
         if (isFeedbackEvent(event)) {
             feedback.push_back(event);
         }
     }
     if (feedback.empty()) {
+        // A sync or a later action can arrive before the animation ends.
+        // Never let the previous animation restore an older hand or bag.
+        if (networkMode_ && coreFeedbackPlaying_) {
+            pendingCoreSnapshot_ = snapshot;
+            return;
+        }
         applyCoreSnapshot(snapshot);
         return;
     }
@@ -1778,7 +1743,9 @@ void BattleScene::submitCoreCard(
                 : "无法提交出牌请求");
         return;
     }
-    hand_->removeCard(cardInstanceId);
+    // Keep the card in place until the authoritative exhaust event arrives.
+    if (cardCatalog().at(played->definitionId).destination != Destination::Exhaust)
+        hand_->removeCard(cardInstanceId);
     updateHint(
         networkMode_
             ? "等待联机服务器结算并返回新快照。"
@@ -1786,6 +1753,7 @@ void BattleScene::submitCoreCard(
 }
 
 void BattleScene::finishCoreBattle(const BattleSummary& summary) {
+    closePotionMenu();
     coreSummary_ = summary;
     coreFinishPending_ = true;
     coreSummaryHandled_ = false;
@@ -2703,6 +2671,7 @@ void BattleScene::animateEnemyDeath(EnemyDemoState& enemy) {
 
 void BattleScene::showPileOverlay(const std::string& title, int count) {
     closePileOverlay();
+    pileTitle_ = title;
     std::vector<ui::CardViewData> pileCards;
     if ((coreMode_ || networkMode_) && (title == "抽牌堆" || title == "弃牌堆")) {
         const auto& cards = title == "抽牌堆" ? coreSnapshot_.selfDrawPile : coreSnapshot_.selfDiscardPile;
@@ -2719,9 +2688,19 @@ void BattleScene::showPileOverlay(const std::string& title, int count) {
                 card.target == TargetType::SingleEnemy, true, instance.definitionId,
                 card.target == TargetType::SingleEnemy || card.target == TargetType::AllEnemies});
         }
+        std::string summary = cards.empty() ? "牌堆为空" : "浏览模式 · 点击卡牌查看详情";
+        if (self != coreSnapshot_.players.end()) {
+            summary = "手牌 " + std::to_string(self->handCount) +
+                " · 抽牌堆 " + std::to_string(self->drawCount) +
+                " · 弃牌堆 " + std::to_string(self->discardCount) +
+                " · 已消耗 " + std::to_string(self->exhaustCount) +
+                " · 能力区 " + std::to_string(self->powerCount) +
+                " · 合计 " + std::to_string(self->handCount + self->drawCount +
+                    self->discardCount + self->exhaustCount + self->powerCount);
+        }
         auto panel = ui::CardGridPanel::create(
             title + " · " + std::to_string(cards.size()) + " 张",
-            cards.empty() ? "牌堆为空" : "浏览模式 · 点击卡牌查看详情",
+            summary,
             ui::CardGridPanel::Mode::Browse);
         panel->setCloseHandler([this] { closePileOverlay(); });
         panel->setCards(pileCards);
@@ -2751,13 +2730,13 @@ void BattleScene::showPileOverlay(const std::string& title, int count) {
             std::size_t index = 0;
             for (const auto& item : chapter["masterDeck"]) {
                 std::string definitionId;
-                bool upgraded = false;
                 if (item.is_string()) {
                     definitionId = item.get<std::string>();
                 } else if (item.is_object()) {
                     definitionId = item.value(
                         "definitionId", std::string{});
-                    upgraded = item.value("upgraded", false);
+                    if (item.value("upgraded", false) && !definitionId.empty() &&
+                        definitionId.back() != '+') definitionId += '+';
                 }
                 const auto definition =
                     cardCatalog().find(definitionId);
@@ -2766,16 +2745,12 @@ void BattleScene::showPileOverlay(const std::string& title, int count) {
                     continue;
                 }
                 const auto& card = definition->second;
-                auto description = coreCardDescription(card);
-                if (upgraded) {
-                    description += "（已升级）";
-                }
                 pileCards.push_back({
                     characterId,
                     "network-deck-" + std::to_string(index++),
                     card.name,
                     coreCardType(card.type),
-                    description,
+                    coreCardDescription(card),
                     card.cost,
                     card.target == TargetType::SingleEnemy,
                     true,
@@ -2883,10 +2858,88 @@ void BattleScene::showPileOverlay(const std::string& title, int count) {
 }
 
 void BattleScene::closePileOverlay() {
+    pileTitle_.clear();
     if (pileOverlay_) {
         pileOverlay_->removeFromParent();
         pileOverlay_ = nullptr;
     }
+}
+
+bool BattleScene::canUsePotion(std::size_t index) const {
+    if ((networkMode_ && !networkGateway_) || corePotionPending_ ||
+        !potionRequest_.empty() || pileOverlay_ || getChildByName("discard-picker") ||
+        coreEndTurnPending_ || coreFinishPending_ || coreFeedbackPlaying_ ||
+        !stateMachine_.canAcceptInput() || coreSnapshot_.phase != BattlePhase::Player ||
+        index >= coreSnapshot_.selfPotions.size()) return false;
+    return std::any_of(coreSnapshot_.players.begin(), coreSnapshot_.players.end(),
+        [this](const PlayerView& player) {
+            return player.id == coreSnapshot_.selfPlayerId && player.alive && !player.turnEnded;
+        });
+}
+
+void BattleScene::closePotionMenu() {
+    if (potionMenu_) {
+        potionMenu_->removeFromParent();
+        potionMenu_ = nullptr;
+    }
+}
+
+void BattleScene::showPotionMenu(std::size_t index) {
+    if (potionMenu_ || pileOverlay_) return;
+    if (!canUsePotion(index)) {
+        toast_->show("请在自己的行动阶段操作药水");
+        return;
+    }
+    cancelSelection();
+    const auto id = coreSnapshot_.selfPotions[index];
+    const auto round = coreSnapshot_.round;
+    const auto submit = [this, index, id, round](bool discard) {
+        closePotionMenu();
+        if (!canUsePotion(index) || coreSnapshot_.round != round ||
+            coreSnapshot_.selfPotions[index] != id) {
+            toast_->show("战斗状态已变化，请重新选择药水");
+            return;
+        }
+        if (networkMode_) {
+            const auto& network = ui::runtime::CoopNetworkRuntime::instance();
+            potionRequest_ = networkGateway_->usePotion({
+                coreSnapshot_.selfPlayerId, round, index,
+                network.latestBattle().value("revision", Revision{}), discard});
+            if (potionRequest_.empty()) toast_->show("无法发送药水操作");
+        } else {
+            corePotionPending_ = !ui::runtime::AdventureRuntime::instance().usePotion(index, discard).empty();
+            if (!corePotionPending_) toast_->show("无法使用或丢弃药水");
+        }
+    };
+
+    auto director = Director::getInstance();
+    const Size size = director->getVisibleSize();
+    const Vec2 center(size.width / 2, size.height / 2);
+    potionMenu_ = Node::create();
+    potionMenu_->setPosition(director->getVisibleOrigin());
+    addChild(potionMenu_, 120);
+    potionMenu_->addChild(LayerColor::create(Color4B(0, 0, 0, 150), size.width, size.height));
+    potionMenu_->addChild(ui::makeInputBlocker(size), 1);
+    auto panel = ui::makePanel(Size(540, 232), Color4B(24, 32, 32, 255),
+                               Color4B(196, 159, 92, 255));
+    panel->setPosition(center);
+    potionMenu_->addChild(panel, 2);
+    const auto found = gameplayData().potions.find(id);
+    const bool known = found != gameplayData().potions.end();
+    auto name = ui::makeLabel(known ? found->second.name : id, 28, Color4B(230, 192, 112, 255));
+    name->setPosition(Vec2(0, 72));
+    panel->addChild(name);
+    auto description = ui::makeLabel(known ? found->second.description : "", 19,
+                                     Color4B(241, 232, 211, 255), Size(490, 74));
+    description->setAlignment(TextHAlignment::CENTER, TextVAlignment::CENTER);
+    description->setPosition(Vec2(0, 9));
+    panel->addChild(description);
+    panel->addChild(ui::makeRectangleButton("使用", Vec2(-165, -65),
+        [submit] { submit(false); }, Size(140, 54)));
+    panel->addChild(ui::makeRectangleButton("丢弃", Vec2(0, -65),
+        [submit] { submit(true); }, Size(140, 54)));
+    panel->addChild(ui::makeRectangleButton("取消", Vec2(165, -65),
+        [this] { closePotionMenu(); }, Size(140, 54)));
 }
 
 void BattleScene::endTurn() {

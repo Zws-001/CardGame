@@ -98,8 +98,7 @@ std::string NetworkHost::request(std::string type, nlohmann::json payload)
                 {"v", ProtocolVersion}, {"requestId", id}, {"type", type},
                 {"roomId", self->room_.snapshot().roomId}, {"payload", std::move(payload)}
             };
-            if (type == "PLAY_CARD_REQ" || type == "END_TURN_REQ" || type == "SYNC_REQ" ||
-                type == "USE_POTION_REQ" || type == "DISCARD_POTION_REQ") {
+            if (usesBattle(type)) {
                 root["battleId"] = self->dispatcher_.activeBattleId();
             }
             if (self->server_ && !self->stopping_) {

@@ -8,19 +8,22 @@
 #include "core/AdventureController.h"
 #include "ui/widgets/BattleHud.h"
 
+#include <memory>
+
 namespace frontend {
+namespace ui::runtime { struct ReplayCursor; }
 
 class ShopScene : public cocos2d::Scene {
 public:
     static cocos2d::Scene* createScene(
         bool multiplayer = false,
         bool localPlayerIsHost = true);
-    bool initWithOptions(
-        bool multiplayer,
-        bool localPlayerIsHost);
+    bool initWithOptions(bool multiplayer, bool localPlayerIsHost,
+                         std::shared_ptr<const ui::runtime::ReplayCursor> replay = {});
     void update(float delta) override;
 
 private:
+    std::shared_ptr<const ui::runtime::ReplayCursor> replay_;
     void refreshShop();
     void setInventoryOpen(bool open);
     void openMap();

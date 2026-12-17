@@ -103,6 +103,14 @@ if(CARDGAME_BUILD_NETWORK)
             src/application/RemoteBattleGateway.cpp
         )
         target_link_libraries(CardGameBattleBackend PUBLIC GameCore CardGameNetwork)
+
+        add_library(ReplayTimeline STATIC Classes/ui/runtime/ReplayTimeline.cpp)
+        target_include_directories(ReplayTimeline PUBLIC Classes)
+        target_link_libraries(ReplayTimeline PUBLIC CardGameBattleBackend)
+        cardgame_require_cxx17(ReplayTimeline)
+        if(MSVC)
+            target_compile_options(ReplayTimeline PRIVATE /utf-8)
+        endif()
     endif()
 endif()
 
@@ -158,6 +166,7 @@ set(GAME_SOURCE
     Classes/ui/assets/AssetLibrary.cpp
     Classes/ui/AdventurePresentation.cpp
     Classes/ui/runtime/AdventureRuntime.cpp
+    Classes/ui/scenes/ReplayScene.cpp
     Classes/ui/runtime/CoopNetworkRuntime.cpp
     Classes/ui/widgets/CardView.cpp
     Classes/ui/widgets/BattleCardView.cpp
@@ -194,6 +203,8 @@ set(GAME_HEADER
     Classes/ui/assets/AssetLibrary.h
     Classes/ui/AdventurePresentation.h
     Classes/ui/runtime/AdventureRuntime.h
+    Classes/ui/runtime/ReplayTimeline.h
+    Classes/ui/scenes/ReplayScene.h
     Classes/ui/runtime/CoopNetworkRuntime.h
     Classes/ui/widgets/CardView.h
     Classes/ui/widgets/BattleCardView.h
@@ -231,7 +242,7 @@ if(TARGET GameCore)
     target_link_libraries(${APP_NAME} PRIVATE GameCore)
 endif()
 if(TARGET CardGameBattleBackend)
-    target_link_libraries(${APP_NAME} PRIVATE CardGameBattleBackend)
+    target_link_libraries(${APP_NAME} PRIVATE ReplayTimeline)
 elseif(TARGET CardGameNetwork)
     target_link_libraries(${APP_NAME} PRIVATE CardGameNetwork)
 endif()
@@ -344,8 +355,20 @@ if(BUILD_TESTING)
         cardgame_require_cxx17(NetworkFlowTest)
 
         if(TARGET CardGameBattleBackend)
+            add_executable(ReplayTimelineTest tests/ReplayTimelineTest.cpp Classes/ui/runtime/AdventureRuntime.cpp)
+            target_link_libraries(ReplayTimelineTest PRIVATE ReplayTimeline)
+            add_dependencies(ReplayTimelineTest CardGameCoreDemo)
+            cardgame_require_cxx17(ReplayTimelineTest)
+            if(MSVC)
+                target_compile_options(ReplayTimelineTest PRIVATE /utf-8)
+            endif()
+            add_test(NAME ReplayTimelineTest COMMAND ReplayTimelineTest
+                "${CMAKE_CURRENT_BINARY_DIR}/AdventureRoundTrip.replay")
+            set_tests_properties(AdventureReplayRoundTrip PROPERTIES FIXTURES_SETUP SoloRecording)
+            set_tests_properties(ReplayTimelineTest PROPERTIES FIXTURES_REQUIRED SoloRecording)
+
             add_executable(CooperativeChapterOfflineTest tests/CooperativeChapterOfflineTest.cpp)
-            target_link_libraries(CooperativeChapterOfflineTest PRIVATE CardGameBattleBackend)
+            target_link_libraries(CooperativeChapterOfflineTest PRIVATE ReplayTimeline)
             cardgame_require_cxx17(CooperativeChapterOfflineTest)
             add_test(NAME CooperativeChapterOfflineTest COMMAND CooperativeChapterOfflineTest)
 

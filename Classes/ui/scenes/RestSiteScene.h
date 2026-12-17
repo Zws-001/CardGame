@@ -10,17 +10,22 @@ namespace frontend::ui {
 class CardGridPanel;
 }
 
+#include <memory>
+
 namespace frontend {
+namespace ui::runtime { struct ReplayCursor; }
 
 class RestSiteScene : public cocos2d::Scene {
 public:
     static cocos2d::Scene* createScene(
         bool multiplayer = true,
         bool localPlayerIsHost = true);
-    bool initWithOptions(bool multiplayer, bool localPlayerIsHost);
+    bool initWithOptions(bool multiplayer, bool localPlayerIsHost,
+                         std::shared_ptr<const ui::runtime::ReplayCursor> replay = {});
     void update(float delta) override;
 
 private:
+    std::shared_ptr<const ui::runtime::ReplayCursor> replay_;
     void addCampfire(const cocos2d::Vec2& center);
     void addOptions(const cocos2d::Vec2& center, float promptY, bool hatch);
     void rest();

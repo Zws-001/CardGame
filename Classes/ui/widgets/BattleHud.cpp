@@ -149,7 +149,7 @@ bool BattleHud::initWithData(
     setContentSize(visible);
     setPosition(origin);
     mainMenuHandler_ = std::move(mainMenuHandler);
-    if (!mainMenuHandler_) {
+    if (!data.readOnly && !mainMenuHandler_) {
         mainMenuHandler_ = [] {
             auto& network = runtime::CoopNetworkRuntime::instance();
             if (network.active()) network.leave();
@@ -237,7 +237,7 @@ bool BattleHud::initWithData(
     roundLabel_->setPosition(Vec2(centerX, top - 62.0f));
     addChild(roundLabel_, 2);
 
-    const Vec2 utilityPosition(visible.width - 214.0f, top - 39.0f);
+    const Vec2 utilityPosition(visible.width - (data.readOnly ? 138.f : 214.f), top - 39.0f);
     auto mapButton = makeIconButton(
         AssetLibrary::uiArtwork("top_bar_map"),
         utilityPosition,
@@ -248,7 +248,7 @@ bool BattleHud::initWithData(
         utilityPosition + Vec2(76.0f, 0.0f),
         Size(50.0f, 46.0f),
         std::move(deckHandler));
-    auto settingsButton = makeIconButton(
+    auto settingsButton = data.readOnly ? nullptr : makeIconButton(
         AssetLibrary::uiArtwork("top_bar_settings"),
         utilityPosition + Vec2(152.0f, 0.0f),
         Size(49.0f, 48.0f),
@@ -276,8 +276,8 @@ bool BattleHud::initWithData(
 
     tooltip_ = makeLabel("", 15.0f, kHudText);
     tooltip_->enableOutline(Color4B(8, 10, 10, 230), 2.0f);
-    tooltip_->setPosition(
-        Vec2(centerX, top - mainHeight - relicAreaHeight - 24.0f));
+    const float tooltipOffset = data.readOnly && data.round > 0 ? std::max(96.f, relicAreaHeight) : relicAreaHeight;
+    tooltip_->setPosition(Vec2(centerX, top - mainHeight - tooltipOffset - 24.f));
     tooltip_->setVisible(false);
     addChild(tooltip_, 8);
 
@@ -352,6 +352,7 @@ void BattleHud::refresh(const BattleHudData& data) {
     if (renderedRelicIds_ != data.relicIds ||
         renderedPotionIds_ != data.potionIds ||
         renderedPotionCapacity_ != data.potionCapacity) {
+        hideTooltip();
         hoverRegions_.clear();
         rebuildRelics(data.relicIds);
         rebuildPotions(data.potionIds, data.potionCapacity);

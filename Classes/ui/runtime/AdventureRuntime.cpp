@@ -1,10 +1,12 @@
 #include "ui/runtime/AdventureRuntime.h"
 
 #include "application/LocalBattleGateway.h"
+#include "core/replay/AdventureHistory.h"
 
 #include <algorithm>
 
 namespace frontend::ui::runtime {
+using Kind = cardgame::replay::AdventureReplay::Kind;
 
 namespace {
 
@@ -24,7 +26,6 @@ AdventureRuntime::~AdventureRuntime() {
 }
 
 bool AdventureRuntime::start(const std::string& roomCharacterId) {
-    stopBattle();
     reset();
     if (!controller_.startAdventure(coreCharacterId(roomCharacterId))) {
         return false;
@@ -34,7 +35,13 @@ bool AdventureRuntime::start(const std::string& roomCharacterId) {
 }
 
 void AdventureRuntime::reset() {
+    if (battleActive() && adventure().phase == "BATTLE") {
+        actions_.push_back({Kind::Abort, 0, "QUIT"});
+        saveHistory();
+    }
     stopBattle();
+    actions_.clear();
+    saveFailed_ = false;
     controller_ = AdventureController{};
     map_ = {};
     battleSnapshot_ = {};
@@ -46,8 +53,31 @@ bool AdventureRuntime::active() const {
     return adventure().phase != "IDLE";
 }
 
-AdventureController& AdventureRuntime::controller() {
-    return controller_;
+bool AdventureRuntime::record(bool accepted, Action action) {
+    if (accepted) {
+        actions_.push_back(std::move(action));
+        if (controller_.isFinished()) saveHistory();
+    }
+    return accepted;
+}
+
+void AdventureRuntime::saveHistory() {
+    // Rebuild only at settlement, so live combat has a single source of truth.
+    try {
+        cardgame::replay::AdventureReplay run(controller_.seed(), adventure().characterId);
+        for (const auto& action : actions_)
+            if (!run.submit(action)) throw std::runtime_error("Divergent solo history");
+        const auto final = run.adventure().getSnapshot();
+        const auto live = adventure();
+        if (controller_.isFinished() &&
+            (final.phase != live.phase || final.currentNodeId != live.currentNodeId ||
+             final.hp != live.hp || final.gold != live.gold || final.masterDeck != live.masterDeck ||
+             final.relicIds != live.relicIds || final.potionIds != live.potionIds))
+            throw std::runtime_error("Solo history differs from the finished adventure");
+        cardgame::replay::AdventureHistory("history/solo").saveCompleted(run);
+    } catch (const std::exception&) {
+        saveFailed_ = true;
+    }
 }
 
 const AdventureController& AdventureRuntime::controller() const {
@@ -72,7 +102,7 @@ const MapNode* AdventureRuntime::findNode(int nodeId) const {
 }
 
 bool AdventureRuntime::selectNode(int nodeId) {
-    return controller_.selectMapNode(nodeId);
+    return record(controller_.selectMapNode(nodeId), {Kind::Enter, nodeId});
 }
 
 bool AdventureRuntime::beginBattle() {
@@ -102,6 +132,8 @@ bool AdventureRuntime::beginBattle() {
         });
     gateway_->setResultHandler(
         [this](const CommandResponse& response) {
+            auto pending = pending_.extract(response.requestId);
+            if (pending && response.success) actions_.push_back(std::move(pending.mapped()));
             if (resultHandler_) {
                 resultHandler_(response);
             }
@@ -111,6 +143,7 @@ bool AdventureRuntime::beginBattle() {
             if (!summaryCommitted_) {
                 summaryCommitted_ =
                     controller_.completeBattle(summary);
+                if (summaryCommitted_ && controller_.isFinished()) saveHistory();
             }
             if (finishHandler_) {
                 finishHandler_(summary);
@@ -161,35 +194,42 @@ std::string AdventureRuntime::playCard(
     if (!gateway_) {
         return {};
     }
-    return gateway_->playCard({
+    const auto request = gateway_->playCard({
         battleSnapshot_.selfPlayerId,
         battleSnapshot_.round,
         cardInstanceId,
-        std::move(targetIds),
-        std::move(discards),
+        targetIds,
+        discards,
         revision_,
     });
+    pending_[request] = {Kind::Play, 0, cardInstanceId, std::move(targetIds), std::move(discards)};
+    return request;
 }
 
 std::string AdventureRuntime::endTurn() {
     if (!gateway_) {
         return {};
     }
-    return gateway_->endTurn({
+    const auto request = gateway_->endTurn({
         battleSnapshot_.selfPlayerId,
         battleSnapshot_.round,
         revision_,
     });
+    pending_[request] = {Kind::EndTurn};
+    return request;
 }
 
 std::string AdventureRuntime::usePotion(std::size_t index, bool discard) {
     if (!gateway_) return {};
-    return gateway_->usePotion({
+    const auto request = gateway_->usePotion({
         battleSnapshot_.selfPlayerId, battleSnapshot_.round, index, revision_, discard,
     });
+    pending_[request] = {discard ? Kind::DiscardPotion : Kind::UsePotion, int(index)};
+    return request;
 }
 
 void AdventureRuntime::stopBattle() {
+    pending_.clear();
     detachBattleUi();
     if (gateway_) {
         gateway_->clearHandlers();
@@ -203,23 +243,45 @@ void AdventureRuntime::stopBattle() {
 
 bool AdventureRuntime::chooseCardReward(
     const CardDefinitionId& cardId) {
-    return controller_.chooseCardReward(cardId);
+    return record(controller_.chooseCardReward(cardId), {Kind::CardReward, 0, cardId});
 }
 
 bool AdventureRuntime::chooseRelicReward(const std::string& relicId) {
-    return controller_.chooseRelicReward(relicId);
+    return record(controller_.chooseRelicReward(relicId), {Kind::RelicReward, 0, relicId});
 }
 
 bool AdventureRuntime::skipReward() {
-    return controller_.skipReward();
+    return record(controller_.skipReward(), {Kind::Skip});
 }
 
 bool AdventureRuntime::rest() {
-    return controller_.rest();
+    return record(controller_.rest(), {Kind::Rest});
 }
 
-bool AdventureRuntime::claimTreasure() {
-    return controller_.claimTreasure();
+bool AdventureRuntime::upgradeCard(std::size_t slot) {
+    return record(controller_.upgradeCard(slot), {Kind::UpgradeCard, int(slot)});
+}
+
+std::string AdventureRuntime::tryBuyShopItem(std::size_t slot) {
+    const auto result = controller_.tryBuyShopItem(slot);
+    record(result == "OK", {Kind::Buy, int(slot)});
+    return result;
+}
+
+bool AdventureRuntime::leaveShop() {
+    return record(controller_.leaveShop(), {Kind::LeaveShop});
+}
+
+bool AdventureRuntime::claimPotionReward() {
+    return record(controller_.claimPotionReward() == "OK", {Kind::ClaimPotion});
+}
+
+bool AdventureRuntime::replacePotionReward(std::size_t slot) {
+    return record(controller_.replacePotionReward(slot) == "OK", {Kind::ReplacePotion, int(slot)});
+}
+
+bool AdventureRuntime::skipPotionReward() {
+    return record(controller_.skipPotionReward(), {Kind::SkipPotion});
 }
 
 }  // namespace frontend::ui::runtime

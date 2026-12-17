@@ -47,6 +47,7 @@ class AdventurePlayback {
 public:
     explicit AdventurePlayback(AdventureReplay recording);
     bool step();
+    const AdventureReplay::Action& nextAction() const { return recording_.entries_.at(position()).action; }
     const AdventureReplay& current() const { return current_; }
     std::size_t position() const { return current_.actionCount(); }
     std::size_t size() const { return recording_.actionCount(); }

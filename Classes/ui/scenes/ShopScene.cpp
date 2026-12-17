@@ -1,4 +1,6 @@
 #include "ui/scenes/ShopScene.h"
+#include "ui/scenes/ReplayScene.h"
+#include "ui/runtime/ReplayTimeline.h"
 
 #include <algorithm>
 #include <cmath>
@@ -82,9 +84,9 @@ std::string disabledReasonText(const std::string& reason) {
 }
 
 std::string resolutionText(const std::string& code) {
-    if (code == "PURCHASED") return "双方购买已原子结算";
-    if (code == "SKIPPED") return "本轮无人购买，可以继续选择";
-    if (code == "SAME_SHOP_ITEM") return "不能选择同一件商品，请重新选择";
+    if (code == "PURCHASED") return "本轮购买已完成";
+    if (code == "SKIPPED") return "本轮无人购买";
+    if (code == "SAME_SHOP_ITEM") return "双方选中了同一件商品，本轮未成交";
     if (code == "SHOP_TRANSACTION_REJECTED")
         return "购买组合无效，双方均未扣款或获得商品";
     return {};
@@ -112,12 +114,13 @@ Scene* ShopScene::createScene(
 }
 
 ui::BattleHudData ShopScene::makeHudData() const {
+    if (replay_) return ui::replayHud(*replay_, "商店", "map_shop");
     return ui::adventureHud(multiplayer_, "商店", "map_shop");
 }
 
-bool ShopScene::initWithOptions(
-    bool multiplayer,
-    bool localPlayerIsHost) {
+bool ShopScene::initWithOptions(bool multiplayer, bool localPlayerIsHost,
+        std::shared_ptr<const ui::runtime::ReplayCursor> replay) {
+    replay_ = std::move(replay);
     if (!Scene::init()) {
         return false;
     }
@@ -148,7 +151,8 @@ bool ShopScene::initWithOptions(
         addChild(background, -5);
     }
 
-    const std::string characterId = ui::adventureCharacter(multiplayer_);
+    const std::string characterId = replay_ ? ui::characterArtworkId(replay_->frame().state.characterId)
+                                            : ui::adventureCharacter(multiplayer_);
     auto currentCharacter = ui::AssetLibrary::createSprite(
         ui::AssetLibrary::characterShop(characterId),
         Size(250.0f, 310.0f));
@@ -240,12 +244,12 @@ bool ShopScene::initWithOptions(
         merchantClick, merchantRoot);
 
     const ui::BattleHudData hudData = makeHudData();
-    hud_ = ui::BattleHud::create(
+    hud_ = replay_ ? ReplayScene::makeHud(this, hudData) : ui::BattleHud::create(
         hudData,
         [this] { openMap(); },
         [this] { openDeck(); },
         [] {});
-    addChild(hud_, 100);
+    addChild(hud_, replay_ ? ReplayScene::Hud : 100);
 
     inventoryBoard_ = Node::create();
     inventoryBoard_->setVisible(false);
@@ -288,6 +292,13 @@ bool ShopScene::initWithOptions(
     hint_->setPosition(
         Vec2(center.x, origin.y + 150.0f));
     inventoryBoard_->addChild(hint_, 2);
+    if (replay_) {
+        inventoryBoard_->setVisible(true);
+        slots_ = replay_->frame().shop;
+        hint_->setString(resolutionText(replay_->frame().shopResolution));
+        rebuildItems();
+        return true;
+    }
 
     auto* menu = Menu::create();
     menu->setPosition(Vec2::ZERO);
@@ -357,19 +368,7 @@ void ShopScene::refreshShop() {
         const auto revision = chapter.value("revision", std::uint64_t{0});
         if (revision == renderedRevision_ || !chapter.contains("shopView")) return;
         renderedRevision_ = revision;
-        slots_.clear();
-        for (const auto& item : chapter.at("shopView").at("slots")) {
-            slots_.push_back({
-                static_cast<std::size_t>(
-                    std::max(0, item.value("slotIndex", 0))),
-                item.value("type", std::string{}),
-                item.value("itemId", std::string{}),
-                item.value("price", 0),
-                item.value("sold", false),
-                item.value("available", false),
-                item.value("disabledReason", std::string{}),
-            });
-        }
+        slots_ = ui::runtime::shopSlots(chapter.at("shopView"));
     } else {
         auto& runtime = ui::runtime::AdventureRuntime::instance();
         if (runtime.adventure().phase != "SHOP") {
@@ -410,7 +409,8 @@ void ShopScene::rebuildItems() {
     int cardIndex = 0, relicIndex = 0, potionIndex = 0;
     std::vector<ShopPosition> positions;
     positions.reserve(slots_.size());
-    const std::string characterId = ui::adventureCharacter(multiplayer_);
+    const std::string characterId = replay_ ? ui::characterArtworkId(replay_->frame().state.characterId)
+                                            : ui::adventureCharacter(multiplayer_);
     for (const auto& slot : slots_) {
         const bool cardSlot = slot.type == "CARD";
         const bool relic = slot.type == "RELIC";
@@ -449,7 +449,7 @@ void ShopScene::rebuildItems() {
             auto* cardView = ui::CardView::create(view);
             if (cardView) {
                 cardView->setCardScale(1.08f);
-                cardView->setClickHandler(
+                if (!replay_) cardView->setClickHandler(
                     [this, slotIndex = slot.slotIndex](
                         const std::string&) {
                         selectSlot(slotIndex);
@@ -482,6 +482,7 @@ void ShopScene::rebuildItems() {
         priceLabel->setPosition(x + (coin ? 14.f : 0.f), priceY);
         itemLayer_->addChild(priceLabel, 1);
 
+        if (replay_) continue;
         const auto unavailable = disabledReasonText(slot.disabledReason);
 
         const std::string detail =
@@ -531,38 +532,26 @@ void ShopScene::rebuildItems() {
     if (!multiplayer_) {
         return;
     }
-    const auto& network =
-        ui::runtime::CoopNetworkRuntime::instance();
-    const auto& selections = network.chapter()["shopView"]["selections"];
+    const auto* network = replay_ ? nullptr : &ui::runtime::CoopNetworkRuntime::instance();
+    const auto selections = replay_ ? replay_->frame().selections
+        : ui::runtime::shopSelections(network->chapter().at("shopView"));
+    const auto local = replay_ ? replay_->run->entry.players[replay_->viewer].id : network->localPlayerId();
     for (const auto& selection : selections) {
-        if (selection.value("choice", std::string{}) != "BUY") {
-            continue;
+        const int slotIndex = selection.slotIndex;
+        if (selection.choice != "BUY" || slotIndex < 0 || slotIndex >= static_cast<int>(slots_.size())) continue;
+        const auto playerId = selection.playerId;
+        std::string character = "ironclad";
+        if (replay_) {
+            for (const auto& player : replay_->run->entry.players)
+                if (player.id == playerId) character = ui::characterArtworkId(player.character);
+        } else {
+            for (const auto& player : network->roomMembers())
+                if (player.playerId == playerId && player.characterId) character = ui::characterArtworkId(*player.characterId);
         }
-        const int slotIndex =
-            selection.value("slotIndex", -1);
-        if (slotIndex < 0 ||
-            slotIndex >= static_cast<int>(slots_.size())) {
-            continue;
-        }
-        const std::uint32_t playerId =
-            selection.value("playerId", 0U);
-        const auto member = std::find_if(
-            network.roomMembers().begin(),
-            network.roomMembers().end(),
-            [playerId](const ui::runtime::CoopRoomMember& item) {
-                return item.playerId == playerId;
-            });
-        const std::string character =
-            member != network.roomMembers().end() &&
-                    member->characterId.has_value()
-                ? (*member->characterId == "silent"
-                       ? "silent"
-                       : "ironclad")
-                : "ironclad";
         const auto& position = positions[slotIndex];
         const float x = position.center.x;
         const float markY = position.priceY - 31.f;
-        const bool mine = playerId == network.localPlayerId();
+        const bool mine = playerId == local;
         const float markX = x + (mine ? -40.f : 40.f);
         auto avatar = ui::AssetLibrary::createSprite(
             ui::AssetLibrary::characterIcon(character),
@@ -602,7 +591,7 @@ void ShopScene::selectSlot(std::size_t index) {
     auto& runtime =
         ui::runtime::AdventureRuntime::instance();
     const auto result =
-        runtime.controller().tryBuyShopItem(index);
+        runtime.tryBuyShopItem(index);
     if (result == "OK") {
         refreshShop();
     } else if (hint_) {
@@ -633,7 +622,7 @@ void ShopScene::leaveShop() {
     }
     auto& runtime =
         ui::runtime::AdventureRuntime::instance();
-    if (runtime.controller().leaveShop()) {
+    if (runtime.leaveShop()) {
         ui::SceneNavigator::replace(
             AdventureMapScene::createScene(false, true));
     }

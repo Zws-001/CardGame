@@ -1,4 +1,5 @@
 #include "ui/scenes/AdventureMapScene.h"
+#include "ui/scenes/ReplayScene.h"
 
 #include "ui/SceneNavigator.h"
 #include "ui/UiFactory.h"
@@ -106,6 +107,20 @@ Scene* AdventureMapScene::createScene(
     return nullptr;
 }
 
+Scene* AdventureMapScene::createReplay(std::shared_ptr<const ui::runtime::ReplayTimeline> run, int previewNodeId) {
+    auto* scene = new (std::nothrow) AdventureMapScene();
+    if (!scene) return nullptr;
+    scene->replay_ = std::move(run);
+    scene->previewNodeId_ = previewNodeId;
+    if (previewNodeId) scene->returnLabel_ = "返回复盘";
+    if (!scene->init()) {
+        delete scene;
+        return nullptr;
+    }
+    scene->autorelease();
+    return scene;
+}
+
 bool AdventureMapScene::init() {
     return initWithOptions(false, true);
 }
@@ -121,6 +136,16 @@ bool AdventureMapScene::initWithOptions(
     const Size visible = Director::getInstance()->getVisibleSize();
     const Vec2 origin = Director::getInstance()->getVisibleOrigin();
     addChild(ui::makeInputBlocker(visible, origin), -50);
+    if (replay_) {
+        std::vector<int> visited;
+        for (const auto& room : replay_->rooms) {
+            visited.push_back(room.node.id);
+            if (room.node.id == previewNodeId_) break;
+        }
+        const int focus = previewNodeId_ ? previewNodeId_ : (visited.empty() ? 0 : visited.front());
+        buildMap(replay_->nodes, visited, focus);
+        return true;
+    }
     if (!multiplayer_) {
         auto& runtime = ui::runtime::AdventureRuntime::instance();
         if (!runtime.active()) return false;
@@ -132,17 +157,7 @@ bool AdventureMapScene::initWithOptions(
     auto& network = ui::runtime::CoopNetworkRuntime::instance();
     if (!network.hasChapter()) return false;
     const auto& chapter = network.chapter();
-    std::vector<MapNode> nodes;
-    for (const auto& item : chapter.at("map").at("nodes")) {
-        MapNode node;
-        node.id = item.value("id", 0);
-        node.type = item.value("type", std::string("BATTLE"));
-        node.floor = item.value("floor", 0);
-        node.column = item.value("column", 2);
-        node.next = item.value("next", std::vector<int>{});
-        nodes.push_back(std::move(node));
-    }
-    buildMap(nodes, chapter.value("availableNodeIds", std::vector<int>{}), chapter.value("currentNodeId", 0));
+    buildMap(ui::runtime::chapterNodes(chapter), chapter.value("availableNodeIds", std::vector<int>{}), chapter.value("currentNodeId", 0));
     // The host may have entered a room while the other client left the lobby.
     networkPhase_ = returnLabel_.empty() ? "MAP" : chapter.value("phase", std::string{});
     networkRevision_ = chapter.value("revision", std::uint64_t{0});
@@ -240,7 +255,7 @@ void AdventureMapScene::buildMap(const std::vector<MapNode>& nodes,
             if (to == positions.end()) {
                 continue;
             }
-            const bool leadsToAvailable = isAvailable(nextId);
+            const bool leadsToAvailable = isAvailable(nextId) && (!replay_ || isAvailable(node.id));
             drawDashedRoute(
                 routes,
                 from->second,
@@ -284,7 +299,7 @@ void AdventureMapScene::buildMap(const std::vector<MapNode>& nodes,
                               : Color4B(102, 74, 48, 190)));
             mapCanvas_->addChild(glow, 3);
             auto label = ui::makeLabel(
-                coreNodeName(node.type),
+                (previewNodeId_ && current ? std::string("当前 · ") : std::string{}) + coreNodeName(node.type),
                 15.0f,
                 available ? ui::accent() : ui::inkMuted());
             label->setPosition(position + Vec2(0.0f, -43.0f));
@@ -310,6 +325,8 @@ void AdventureMapScene::buildMap(const std::vector<MapNode>& nodes,
                     if (local.lengthSquared() <= 48.0f * 48.0f) {
                         if (returnToRoom) {
                             ui::SceneNavigator::pop();
+                        } else if (replay_) {
+                            ReplayScene::openRoom(replay_, id);
                         } else if (multiplayer_) {
                             chooseNetworkNode(id);
                         } else {
@@ -326,6 +343,7 @@ void AdventureMapScene::buildMap(const std::vector<MapNode>& nodes,
 
     std::string hint = availableIds.empty() ? "当前房间尚未完成。" : "滚轮或按住地图上下拖动 · 点击高亮节点进入房间";
     if (multiplayer_) hint = localPlayerIsHost_ ? "选择高亮节点，全队将一起前进。" : "等待房主选择下一节点。";
+    if (replay_) hint = availableIds.empty() ? "这局没有进入任何关卡。" : "点击任意高亮关卡查看复盘 · 滚轮或拖动地图";
     if (!returnLabel_.empty()) hint = "点击当前节点" + returnLabel_;
     hint_ = ui::makeLabel(hint,
         16.0f,
@@ -337,35 +355,49 @@ void AdventureMapScene::buildMap(const std::vector<MapNode>& nodes,
              origin.y + 56.0f));
     addChild(hint_, 9);
 
-    const BattleSnapshot* battle = nullptr;
-    if (!returnLabel_.empty()) {
-        if (multiplayer_) {
-            const auto& network = ui::runtime::CoopNetworkRuntime::instance();
-            if (network.chapter().value("phase", std::string{}) == "BATTLE")
-                battle = &network.latestBattleSnapshot();
-        } else {
-            auto& runtime = ui::runtime::AdventureRuntime::instance();
-            if (runtime.battleActive()) battle = &runtime.battleSnapshot();
+    if (replay_) {
+        const float y = origin.y + visible.height - 39.f;
+        auto* bar = ui::makePanel(Size(visible.width, 78.f));
+        bar->setPosition(origin.x + visible.width / 2, y);
+        addChild(bar, 100);
+        bar->addChild(ui::makeRectangleButton(previewNodeId_ ? returnLabel_ : "返回记录", Vec2(100.f - visible.width / 2, 0),
+            [] { ui::SceneNavigator::pop(); }, Size(152, 46), 20.f));
+        auto* title = ui::addLabel(bar, "种子复盘  ·  " + replay_->entry.name, 24.f, Vec2::ZERO, ui::accent(),
+                                   Size(visible.width - 520.f, 50.f));
+        title->setAlignment(TextHAlignment::CENTER, TextVAlignment::CENTER);
+        title->setOverflow(Label::Overflow::SHRINK);
+        ui::addLabel(bar, "种子 " + std::to_string(replay_->entry.seed), 17.f, Vec2(visible.width / 2 - 125.f, 0));
+    } else {
+        const BattleSnapshot* battle = nullptr;
+        if (!returnLabel_.empty()) {
+            if (multiplayer_) {
+                const auto& network = ui::runtime::CoopNetworkRuntime::instance();
+                if (network.chapter().value("phase", std::string{}) == "BATTLE")
+                    battle = &network.latestBattleSnapshot();
+            } else {
+                auto& runtime = ui::runtime::AdventureRuntime::instance();
+                if (runtime.battleActive()) battle = &runtime.battleSnapshot();
+            }
         }
+        const auto hudData = ui::adventureHud(multiplayer_, "冒险地图",
+            focusNode ? coreNodeAssetId(focusNode->type) : "map_unknown", battle);
+        auto* hud = ui::BattleHud::create(
+            hudData,
+            [this] { if (!returnLabel_.empty()) ui::SceneNavigator::pop(); },
+            [this] { showDeck(); },
+            [] {},
+            [this] {
+                if (multiplayer_) ui::runtime::CoopNetworkRuntime::instance().leave();
+                else ui::runtime::AdventureRuntime::instance().reset();
+                ui::SceneNavigator::replace(
+                    MainMenuScene::createScene());
+            });
+        addChild(hud, 100);
     }
-    const auto hudData = ui::adventureHud(multiplayer_, "冒险地图",
-        focusNode ? coreNodeAssetId(focusNode->type) : "map_unknown", battle);
-    auto* hud = ui::BattleHud::create(
-        hudData,
-        [this] { if (!returnLabel_.empty()) ui::SceneNavigator::pop(); },
-        [this] { showDeck(); },
-        [] {},
-        [this] {
-            if (multiplayer_) ui::runtime::CoopNetworkRuntime::instance().leave();
-            else ui::runtime::AdventureRuntime::instance().reset();
-            ui::SceneNavigator::replace(
-                MainMenuScene::createScene());
-        });
-    addChild(hud, 100);
 
     mapScrollMax_ =
         std::max(0.0f, mapContentHeight - mapViewportHeight_);
-    if (focusNode && (multiplayer_ || !returnLabel_.empty() || availableIds.empty()))
+    if (focusNode && (replay_ || multiplayer_ || !returnLabel_.empty() || availableIds.empty()))
         focusFloor = focusNode->floor;
     const float focusY =
         210.0f + static_cast<float>(focusFloor) * 158.0f;

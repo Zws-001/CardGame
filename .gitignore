@@ -37,3 +37,4 @@ Win32/
 
 # 本机调试包、WER 日志和崩溃转储
 /backend-artifacts/
+/history/

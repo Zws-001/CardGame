@@ -5,19 +5,22 @@
 
 #include "cocos2d.h"
 
+#include <memory>
+
 namespace frontend {
+namespace ui::runtime { struct ReplayCursor; }
 
 class RewardScene : public cocos2d::Scene {
 public:
     static cocos2d::Scene* createScene(
         bool multiplayer = false,
         bool localPlayerIsHost = true);
-    bool initWithOptions(
-        bool multiplayer,
-        bool localPlayerIsHost);
+    bool initWithOptions(bool multiplayer, bool localPlayerIsHost,
+                         std::shared_ptr<const ui::runtime::ReplayCursor> replay = {});
     void update(float delta) override;
 
 private:
+    std::shared_ptr<const ui::runtime::ReplayCursor> replay_;
     void takeReward(const std::string& id, bool relic);
     void skipReward();
     void showPotionChoices();

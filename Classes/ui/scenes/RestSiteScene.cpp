@@ -1,4 +1,6 @@
 #include "ui/scenes/RestSiteScene.h"
+#include "ui/scenes/ReplayScene.h"
+#include "ui/runtime/ReplayTimeline.h"
 
 #include <algorithm>
 #include <cmath>
@@ -32,16 +34,16 @@ Scene* RestSiteScene::createScene(
     return nullptr;
 }
 
-bool RestSiteScene::initWithOptions(
-    bool multiplayer,
-    bool localPlayerIsHost) {
+bool RestSiteScene::initWithOptions(bool multiplayer, bool localPlayerIsHost,
+        std::shared_ptr<const ui::runtime::ReplayCursor> replay) {
+    replay_ = std::move(replay);
     if (!Scene::init()) {
         return false;
     }
     multiplayer_ = multiplayer;
     localPlayerIsHost_ = localPlayerIsHost;
     bool waiting = false;
-    if (multiplayer_) {
+    if (!replay_ && multiplayer_) {
         auto& network = ui::runtime::CoopNetworkRuntime::instance();
         if (!network.hasChapter()) return false;
         const auto& chapter = network.chapter();
@@ -50,7 +52,7 @@ bool RestSiteScene::initWithOptions(
         scheduleUpdate();
         if (phase == "MAP") return true;
         waiting = chapter.value("waitingForPartner", false);
-    } else {
+    } else if (!replay_) {
         auto& runtime = ui::runtime::AdventureRuntime::instance();
         if (!runtime.active() || runtime.adventure().phase != "REST") return false;
     }
@@ -78,16 +80,18 @@ bool RestSiteScene::initWithOptions(
     prompt->setPosition(Vec2(center.x, promptY));
     addChild(prompt, 5);
 
-    const auto hudData = ui::adventureHud(multiplayer_, "营火", "map_rest");
-    auto* hud = ui::BattleHud::create(
+    const auto hudData = replay_ ? ui::replayHud(*replay_, "营火", "map_rest")
+                                 : ui::adventureHud(multiplayer_, "营火", "map_rest");
+    auto* hud = replay_ ? ReplayScene::makeHud(this, hudData) : ui::BattleHud::create(
         hudData,
         [this] { openHudMap(); },
         [this] { showHudDeck(); },
         [] {});
-    addChild(hud, 100);
+    addChild(hud, replay_ ? ReplayScene::Hud : 100);
 
     addOptions(center, promptY, !multiplayer_ && hasHatchRelic(hudData.relicIds));
     setActionsEnabled(!waiting);
+    if (replay_) return true;
 
     hint_ = ui::makeLabel(
         waiting ? "你已处理完营火，正在等待队友。"
@@ -184,35 +188,30 @@ void RestSiteScene::addCampfire(const Vec2& center) {
             addChild(flameCore, 5);
         }
         auto* character = ui::AssetLibrary::createSprite(
-            ui::AssetLibrary::characterRest(ui::adventureCharacter(false)), Size(240, 240));
+            ui::AssetLibrary::characterRest(replay_ ? ui::characterArtworkId(replay_->frame().state.characterId)
+                                                    : ui::adventureCharacter(false)), Size(240, 240));
         if (character) {
             character->setPosition(center + Vec2(-245, -145));
             addChild(character, 1);
         }
         return;
     }
-    auto& network = ui::runtime::CoopNetworkRuntime::instance();
-    const auto& chapter = network.chapter();
-    const auto isSilent = [](const std::string& id) {
-        return id == "pathfinder" || id == "silent";
-    };
-    const auto localCharacter = chapter.value("characterId", std::string{});
-    // Seat by room role, independent of which client is viewing the campfire.
-    for (bool hostSeat : {true, false}) {
-        std::string id;
+    auto seatedCharacter = [this](bool hostSeat) {
+        if (replay_) return replay_->run->entry.players[hostSeat ? 0 : 1].character;
+        auto& network = ui::runtime::CoopNetworkRuntime::instance();
         for (const auto& member : network.roomMembers()) {
-            if ((member.playerId == network.hostPlayerId()) == hostSeat && member.characterId) {
-                id = *member.characterId;
-                break;
-            }
+            if ((member.playerId == network.hostPlayerId()) == hostSeat && member.characterId)
+                return *member.characterId;
         }
-        if (id.empty() && hostSeat == network.isHost()) id = localCharacter;
-        if (id.empty()) {
-            for (const auto& player : network.latestBattleSnapshot().players)
-                if ((player.id == network.hostPlayerId()) == hostSeat) id = player.characterId;
-        }
+        if (hostSeat == network.isHost()) return network.chapter().value("characterId", std::string{});
+        for (const auto& player : network.latestBattleSnapshot().players)
+            if ((player.id == network.hostPlayerId()) == hostSeat) return player.characterId;
+        return std::string{};
+    };
+    for (bool hostSeat : {true, false}) {
+        const auto id = seatedCharacter(hostSeat);
         if (id.empty()) continue;
-        const bool seatedSilent = isSilent(id);
+        const bool seatedSilent = ui::characterArtworkId(id) == "silent";
         auto* character = ui::AssetLibrary::createSprite(
             ui::AssetLibrary::characterRest(seatedSilent ? "silent" : "ironclad"),
             Size(245.0f, 245.0f));
@@ -241,7 +240,7 @@ void RestSiteScene::addOptions(const Vec2& center, float promptY, bool hatch) {
         const float offset = 350.f * index - span / 2;
         auto* label = ui::makeLabel(name, 26.f, Color4B(246, 236, 208, 255));
         auto* button = MenuItemLabel::create(label, [this, action](Ref*) {
-            if (!forgePanel_ && networkActionRequestId_.empty()) action();
+            if (!replay_ && !forgePanel_ && networkActionRequestId_.empty()) action();
         });
         button->setContentSize(Size(260.0f, 208.0f));
         button->setScale(optionScale);
@@ -393,7 +392,7 @@ void RestSiteScene::openForgeOverlay() {
             const auto slot = deckSlots[index];
             if (multiplayer_) {
                 if (submitNetworkRestAction("UPGRADE_CARD", slot)) closeForgeOverlay();
-            } else if (ui::runtime::AdventureRuntime::instance().controller().upgradeCard(slot)) {
+            } else if (ui::runtime::AdventureRuntime::instance().upgradeCard(slot)) {
                 forgePanel_->playSelectionSuccess();
                 finishSoloAction();
             }

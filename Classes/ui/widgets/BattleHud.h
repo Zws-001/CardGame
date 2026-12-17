@@ -24,6 +24,7 @@ struct BattleHudData {
     std::vector<std::string> relicIds;
     std::vector<std::string> potionIds;
     int potionCapacity = 3;
+    bool readOnly = false;
 };
 
 class BattleHud : public cocos2d::Node {

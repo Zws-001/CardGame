@@ -5,7 +5,8 @@
 #include <vector>
 
 #include "application/IBattleGateway.h"
-#include "core/AdventureController.h"
+#include "core/replay/AdventureReplay.h"
+#include <unordered_map>
 
 class LocalBattleGateway;
 
@@ -19,7 +20,6 @@ public:
     void reset();
     bool active() const;
 
-    AdventureController& controller();
     const AdventureController& controller() const;
     AdventureSnapshot adventure() const;
     const MapDTO& map() const;
@@ -49,12 +49,25 @@ public:
     bool chooseRelicReward(const std::string& relicId);
     bool skipReward();
     bool rest();
-    bool claimTreasure();
+    bool upgradeCard(std::size_t slot);
+    std::string tryBuyShopItem(std::size_t slot);
+    bool leaveShop();
+    bool claimPotionReward();
+    bool replacePotionReward(std::size_t slot);
+    bool skipPotionReward();
+    bool historySaveFailed() const { return saveFailed_; }
 
 
 private:
     AdventureRuntime() = default;
     ~AdventureRuntime();
+
+    using Action = cardgame::replay::AdventureReplay::Action;
+    bool record(bool accepted, Action action);
+    void saveHistory();
+    std::vector<Action> actions_;
+    std::unordered_map<std::string, Action> pending_;
+    bool saveFailed_ = false;
 
     AdventureController controller_;
     MapDTO map_{};

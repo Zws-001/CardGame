@@ -1,4 +1,6 @@
 #include "ui/scenes/BattleScene.h"
+#include "ui/scenes/ReplayScene.h"
+#include "ui/runtime/ReplayTimeline.h"
 
 #include <algorithm>
 #include <cmath>
@@ -127,13 +129,17 @@ Scene* BattleScene::createScene(bool multiplayer, bool localPlayerIsHost) {
     return nullptr;
 }
 
-bool BattleScene::initWithOptions(bool multiplayer, bool localPlayerIsHost) {
+bool BattleScene::initWithOptions(bool multiplayer, bool localPlayerIsHost,
+        std::shared_ptr<const ui::runtime::ReplayCursor> replay) {
+    replay_ = std::move(replay);
     if (!Scene::init()) {
         return false;
     }
     multiplayer_ = multiplayer;
     localPlayerIsHost_ = localPlayerIsHost;
-    if (!multiplayer_) {
+    if (replay_) {
+        coreSnapshot_ = replay_->frame().battle.value();
+    } else if (!multiplayer_) {
         auto& runtime = ui::runtime::AdventureRuntime::instance();
         if (!runtime.battleActive()) {
             return false;
@@ -148,7 +154,8 @@ bool BattleScene::initWithOptions(bool multiplayer, bool localPlayerIsHost) {
         }
         coreSnapshot_ = network.latestBattleSnapshot();
     }
-    const auto hudData = ui::battleHud(multiplayer_, coreSnapshot_);
+    const auto hudData = replay_ ? ui::replayHud(*replay_, {}, {}, &coreSnapshot_)
+                                 : ui::battleHud(multiplayer_, coreSnapshot_);
     const bool boss = hudData.roomType == "map_chest_boss";
     characterId_ = hudData.characterId;
 
@@ -267,7 +274,7 @@ bool BattleScene::initWithOptions(bool multiplayer, bool localPlayerIsHost) {
         addChild(panel, 2);
     }
 
-    hud_ = ui::BattleHud::create(
+    hud_ = replay_ ? ReplayScene::makeHud(this, hudData) : ui::BattleHud::create(
         hudData,
         [this] { returnToMap(); },
         [this] { showPileOverlay("牌组 · 当前牌组"); },
@@ -281,14 +288,14 @@ bool BattleScene::initWithOptions(bool multiplayer, bool localPlayerIsHost) {
             ui::SceneNavigator::replace(
                 MainMenuScene::createScene());
         });
-    addChild(hud_, 100);
-    hud_->setPotionHandler([this](std::size_t index) { showPotionMenu(index); });
+    addChild(hud_, replay_ ? ReplayScene::Hud : 100);
+    if (!replay_) hud_->setPotionHandler([this](std::size_t index) { showPotionMenu(index); });
 
     drawPile_ = ui::PileView::create("抽牌堆", 0, characterId_);
     drawPile_->setPosition(Vec2(origin.x + 104.0f, origin.y + 145.0f));
     drawPile_->setClickHandler(
         [this] { showPileOverlay("抽牌堆"); });
-    addChild(drawPile_, 3);
+    addChild(drawPile_, replay_ ? ReplayScene::Piles : 3);
 
     discardPile_ = ui::PileView::create(
         "弃牌堆", 0, characterId_);
@@ -296,7 +303,7 @@ bool BattleScene::initWithOptions(bool multiplayer, bool localPlayerIsHost) {
         Vec2(origin.x + visible.width - 104.0f, origin.y + 145.0f));
     discardPile_->setClickHandler(
         [this] { showPileOverlay("弃牌堆"); });
-    addChild(discardPile_, 3);
+    addChild(discardPile_, replay_ ? ReplayScene::Piles : 3);
 
     energyOrb_ = ui::EnergyOrb::create();
     energyOrb_->setPosition(Vec2(origin.x + 138.0f, origin.y + 282.0f));
@@ -304,14 +311,19 @@ bool BattleScene::initWithOptions(bool multiplayer, bool localPlayerIsHost) {
 
     hand_ = ui::HandView::create();
     hand_->setPosition(Vec2(centerX, origin.y + 170.0f));
+    addChild(hand_, 4);
+    if (replay_) {
+        toast_ = ui::ToastView::create();
+        toast_->setPosition(Vec2(centerX, origin.y + 326.f));
+        addChild(toast_, 8);
+        return true;
+    }
     hand_->setSelectionHandler(
         [this](const std::string& id) { selectCard(id); });
     hand_->setDragHandler(
         [this](const std::string& id, const Vec2& position) {
             onCardDragged(id, position);
         });
-    addChild(hand_, 4);
-
     handCountLabel_ = ui::makeLabel(
         "手牌 5/10", 14.0f, Color4B(212, 207, 186, 230));
     handCountLabel_->setPosition(Vec2(centerX - 230.0f, origin.y + 333.0f));
@@ -366,8 +378,18 @@ bool BattleScene::initWithOptions(bool multiplayer, bool localPlayerIsHost) {
     return true;
 }
 
+void BattleScene::playReplayStep() {
+    if (!replay_ || coreFeedbackPlaying_) return;
+    const auto& frame = replay_->frame();
+    queueCoreFeedback(frame.battle.value(), frame.events);
+}
+
 void BattleScene::onEnter() {
     Scene::onEnter();
+    if (replay_) {
+        applyCoreSnapshot(coreSnapshot_);
+        return;
+    }
     scheduleUpdate();
     if (multiplayer_) {
         auto& network = ui::runtime::CoopNetworkRuntime::instance();
@@ -392,6 +414,11 @@ void BattleScene::onEnter() {
 }
 
 void BattleScene::onExit() {
+    if (replay_) {
+        ++coreFeedbackGeneration_;
+        Scene::onExit();
+        return;
+    }
     unscheduleUpdate();
     if (!multiplayer_) {
         ui::runtime::AdventureRuntime::instance().detachBattleUi();
@@ -479,7 +506,7 @@ void BattleScene::applyCoreSnapshot(const BattleSnapshot& snapshot) {
     for (auto& enemy : enemies_) enemy.highlight->setVisible(false);
     const bool active = !coreFinishPending_ && localTurnActive(snapshot);
     hand_->setTurnEnded(!active);
-    endTurnButton_->setEnabled(active);
+    if (endTurnButton_) endTurnButton_->setEnabled(active);
     if (coreFinishPending_) {
         stateMachine_.finish();
     } else if (!active) {
@@ -1003,7 +1030,7 @@ void BattleScene::refreshResourceUI() {
         discardPile_->setCount(static_cast<int>(player.discardCount));
         hand_->setEnergyAvailable(player.energy);
     }
-    handCountLabel_->setString(
+    if (handCountLabel_) handCountLabel_->setString(
         "手牌 " +
         std::to_string(snapshot.selfHand.size()) + "/10");
 
@@ -1029,7 +1056,7 @@ void BattleScene::refreshResourceUI() {
         }
         if (enemy->hp <= 0) animateEnemyDeath(display);
     }
-    hud_->refresh(ui::battleHud(multiplayer_, snapshot));
+    hud_->refresh(replay_ ? ui::replayHud(*replay_, {}, {}, &snapshot) : ui::battleHud(multiplayer_, snapshot));
 }
 
 void BattleScene::playAttackFeedback(ui::CombatantDisplay* enemyDisplay) {
@@ -1141,12 +1168,15 @@ void BattleScene::showPileOverlay(const std::string& title) {
             title + " · " + std::to_string(cards.size()) + " 张",
             summary,
             ui::CardGridPanel::Mode::Browse);
-        panel->setCloseHandler([this] { closePileOverlay(); });
+        if (!panel) return;
         panel->setCards(pileCards);
+        if (replay_) return ReplayScene::showCards(this, panel);
+        panel->setCloseHandler([this] { closePileOverlay(); });
         pileOverlay_ = panel;
         addChild(pileOverlay_, 20);
         return;
     }
+    if (replay_) return;
     auto* panel = ui::deckBrowser(multiplayer_, "浏览模式 · 点击卡牌查看详情");
     if (!panel) return;
     panel->setCloseHandler([this] { closePileOverlay(); });

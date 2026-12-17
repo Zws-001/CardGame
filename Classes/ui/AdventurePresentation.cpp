@@ -3,6 +3,7 @@
 #include "ui/CardPresentation.h"
 #include "ui/SceneNavigator.h"
 #include "ui/runtime/AdventureRuntime.h"
+#include "ui/runtime/ReplayTimeline.h"
 #include "ui/runtime/CoopNetworkRuntime.h"
 #include "ui/scenes/AdventureMapScene.h"
 #include "ui/scenes/ResultScene.h"
@@ -37,6 +38,58 @@ std::vector<std::string> adventureDeck(bool multiplayer) {
     return deck;
 }
 
+namespace {
+void fillChapter(BattleHudData& data, const AdventureSnapshot& state) {
+    data.characterId = characterArtworkId(state.characterId);
+    data.hp = state.hp;
+    data.maxHp = state.maxHp;
+    data.gold = state.gold;
+    data.deckCount = static_cast<int>(state.masterDeck.size());
+    data.relicIds = state.relicIds;
+    data.potionIds = state.potionIds;
+    data.potionCapacity = state.potionCapacity;
+}
+
+BattleHudData finishHud(BattleHudData data, bool multiplayer, const std::string& type, const BattleSnapshot* battle) {
+    if (!battle) return data;
+    // During a fight the chapter still contains the pre-battle values.
+    for (const auto& player : battle->players) {
+        if (player.id != battle->selfPlayerId) continue;
+        data.hp = player.hp;
+        data.maxHp = player.maxHp;
+        data.block = player.block;
+        if (!player.characterId.empty()) data.characterId = characterArtworkId(player.characterId);
+        data.potionIds = battle->selfPotions;
+        if (!multiplayer) {
+            data.relicIds.clear();
+            for (const auto& relic : player.relics) data.relicIds.push_back(relic.relicId);
+        }
+        break;
+    }
+    if (data.roomType.empty()) {
+        data.round = battle->round;
+        const bool boss = type == "BOSS";
+        data.title = boss ? "Boss 战" : multiplayer ? "双人战斗" : "战斗";
+        data.roomType = boss ? "map_chest_boss" : type == "ELITE" ? "map_elite" : "map_monster";
+        data.roomName = boss ? "Boss" : type == "ELITE" ? "精英" : "普通战斗";
+    }
+    return data;
+}
+
+} // namespace
+
+BattleHudData replayHud(const runtime::ReplayCursor& cursor, const std::string& title,
+                        const std::string& roomAsset, const BattleSnapshot* battle) {
+    BattleHudData data;
+    data.readOnly = true;
+    data.title = data.roomName = title;
+    data.roomType = roomAsset;
+    data.round = 0;
+    data.floor = cursor.current().node.floor + 1;
+    fillChapter(data, cursor.frame().state);
+    return finishHud(std::move(data), cursor.run->entry.cooperative(), cursor.current().node.type, battle);
+}
+
 BattleHudData adventureHud(bool multiplayer, const std::string& title,
                            const std::string& roomAsset, const BattleSnapshot* battle) {
     BattleHudData data;
@@ -68,42 +121,13 @@ BattleHudData adventureHud(bool multiplayer, const std::string& title,
     } else {
         auto& run = runtime::AdventureRuntime::instance();
         const auto state = run.adventure();
-        data.characterId = characterArtworkId(state.characterId);
-        data.hp = state.hp;
-        data.maxHp = state.maxHp;
-        data.gold = state.gold;
-        data.deckCount = static_cast<int>(state.masterDeck.size());
-        data.relicIds = state.relicIds;
-        data.potionIds = state.potionIds;
-        data.potionCapacity = state.potionCapacity;
+        fillChapter(data, state);
         if (const auto* node = run.findNode(state.currentNodeId)) {
             data.floor = node->floor + 1;
             type = node->type;
         }
     }
-    if (!battle) return data;
-    // During a fight the chapter still contains the pre-battle values.
-    for (const auto& player : battle->players) {
-        if (player.id != battle->selfPlayerId) continue;
-        data.hp = player.hp;
-        data.maxHp = player.maxHp;
-        data.block = player.block;
-        if (!player.characterId.empty()) data.characterId = characterArtworkId(player.characterId);
-        data.potionIds = battle->selfPotions;
-        if (!multiplayer) {
-            data.relicIds.clear();
-            for (const auto& relic : player.relics) data.relicIds.push_back(relic.relicId);
-        }
-        break;
-    }
-    if (roomAsset.empty()) {
-        data.round = battle->round;
-        const bool boss = type == "BOSS";
-        data.title = boss ? "Boss 战" : multiplayer ? "双人战斗" : "战斗";
-        data.roomType = boss ? "map_chest_boss" : type == "ELITE" ? "map_elite" : "map_monster";
-        data.roomName = boss ? "Boss" : type == "ELITE" ? "精英" : "普通战斗";
-    }
-    return data;
+    return finishHud(std::move(data), multiplayer, type, battle);
 }
 
 BattleHudData battleHud(bool multiplayer, const BattleSnapshot& battle) {
@@ -111,8 +135,11 @@ BattleHudData battleHud(bool multiplayer, const BattleSnapshot& battle) {
 }
 
 CardGridPanel* deckBrowser(bool multiplayer, const std::string& caption) {
-    const auto character = adventureCharacter(multiplayer);
-    const auto deck = adventureDeck(multiplayer);
+    return deckBrowser(adventureDeck(multiplayer), adventureCharacter(multiplayer), caption);
+}
+
+CardGridPanel* deckBrowser(const std::vector<std::string>& deck, const std::string& character,
+                           const std::string& caption) {
     std::vector<CardViewData> cards;
     for (std::size_t i = 0; i < deck.size(); ++i) {
         const auto found = cardCatalog().find(deck[i]);

@@ -1,4 +1,6 @@
 #include "ui/scenes/RewardScene.h"
+#include "ui/scenes/ReplayScene.h"
+#include "ui/runtime/ReplayTimeline.h"
 
 #include <algorithm>
 #include <functional>
@@ -106,9 +108,9 @@ Scene* RewardScene::createScene(
     return nullptr;
 }
 
-bool RewardScene::initWithOptions(
-    bool multiplayer,
-    bool localPlayerIsHost) {
+bool RewardScene::initWithOptions(bool multiplayer, bool localPlayerIsHost,
+        std::shared_ptr<const ui::runtime::ReplayCursor> replay) {
+    replay_ = std::move(replay);
     if (!Scene::init()) {
         return false;
     }
@@ -124,7 +126,13 @@ bool RewardScene::initWithOptions(
 
     std::string phase, potionId;
     std::vector<std::string> cards, relics;
-    if (multiplayer_) {
+    if (replay_) {
+        const auto& frame = replay_->frame();
+        phase = frame.state.phase;
+        potionId = frame.state.potionReward;
+        cards = frame.cards;
+        relics = frame.relics;
+    } else if (multiplayer_) {
         auto& network = ui::runtime::CoopNetworkRuntime::instance();
         if (!network.hasChapter()) return false;
         const auto& chapter = network.chapter();
@@ -148,7 +156,8 @@ bool RewardScene::initWithOptions(
         relics = run.controller().getRelicReward();
     }
     if (phase != "REWARD" && phase != "RELIC_REWARD" && phase != "POTION_REWARD") return false;
-    const auto hudData = ui::adventureHud(multiplayer_, "战斗奖励", "map_monster");
+    const auto hudData = replay_ ? ui::replayHud(*replay_, "战斗奖励", "map_monster")
+                                 : ui::adventureHud(multiplayer_, "战斗奖励", "map_monster");
 
     auto background = Sprite::create(
         AssetLibrary::sceneBackground("overgrowth"));
@@ -175,12 +184,12 @@ bool RewardScene::initWithOptions(
         addChild(character, -1);
     }
 
-    auto hud = ui::BattleHud::create(
+    auto hud = replay_ ? ReplayScene::makeHud(this, hudData) : ui::BattleHud::create(
         hudData,
         [this] { openHudMap(); },
         [this] { showHudDeck(); },
         [] {});
-    addChild(hud, 100);
+    addChild(hud, replay_ ? ReplayScene::Hud : 100);
 
     const std::string bannerPath =
         AssetLibrary::uiArtwork("reward_banner");
@@ -219,6 +228,11 @@ bool RewardScene::initWithOptions(
         addRow(AssetLibrary::uiArtwork("top_bar_relic"), "选择一件遗物",
                [this, relics] { showRelicChoices(relics); });
 
+    if (replay_) {
+        if (!cards.empty()) showCardChoices(cards);
+        else if (!relics.empty()) showRelicChoices(relics);
+        return true;
+    }
     auto* skip = ui::makeMenuButton("跳过", origin + Vec2(visible.width - 150, 105),
                                     [this] { skipReward(); }, 25.f);
     auto* menu = Menu::create(skip, nullptr);
@@ -251,8 +265,9 @@ void RewardScene::showCardChoices(const std::vector<std::string>& choices) {
         layout->addChild(banner);
     }
     ui::addLabel(layout, "选择一张牌", 34.f, Vec2(0, 323), Color4B(67, 45, 29, 255));
-    ui::addLabel(layout, "点击卡牌加入自己的牌组", 18.f, Vec2(0, 230), Color4B(226, 220, 200, 235));
-    const auto character = ui::adventureCharacter(multiplayer_);
+    if (!replay_) ui::addLabel(layout, "点击卡牌加入自己的牌组", 18.f, Vec2(0, 230), Color4B(226, 220, 200, 235));
+    const auto character = replay_ ? ui::characterArtworkId(replay_->frame().state.characterId)
+                                   : ui::adventureCharacter(multiplayer_);
     const float spacing = std::min(360.f, (size.width - 80.f) / choices.size());
     const float offset = (choices.size() - 1) * .5f;
     for (std::size_t index = 0; index < choices.size(); ++index) {
@@ -263,9 +278,10 @@ void RewardScene::showCardChoices(const std::vector<std::string>& choices) {
                                                           "reward-" + std::to_string(index)));
         view->setCardScale(std::min(1.38f, spacing / 172.f));
         view->setPosition((index - offset) * spacing, -35.f);
-        view->setClickHandler([this, id](const std::string&) { takeReward(id, false); });
+        if (!replay_) view->setClickHandler([this, id](const std::string&) { takeReward(id, false); });
         layout->addChild(view);
     }
+    if (replay_) return;
     layout->addChild(ui::makeRectangleButton("跳过卡牌", Vec2(0, -330), [this, overlay] {
         skipReward();
         overlay->removeFromParent();
@@ -279,12 +295,14 @@ void RewardScene::showRelicChoices(const std::vector<std::string>& choices) {
         const auto item = ui::relicPresentation(id);
         options.push_back({id, item.name, item.description, item.iconId, item.classification});
     }
-    auto* panel = ui::RelicSelectionPanel::create("选择一件遗物", "点击遗物加入自己的遗物列表");
+    auto* panel = ui::RelicSelectionPanel::create("选择一件遗物", replay_ ? "遗物奖励" : "点击遗物加入自己的遗物列表");
     if (!panel) return;
     panel->setRelics(options);
-    panel->setSelectionHandler([this](const std::string& id) { takeReward(id, true); });
-    panel->setCloseHandler([panel] { panel->removeFromParent(); });
-    panel->setSkipHandler([this] { skipReward(); });
+    if (!replay_) {
+        panel->setSelectionHandler([this](const std::string& id) { takeReward(id, true); });
+        panel->setCloseHandler([panel] { panel->removeFromParent(); });
+        panel->setSkipHandler([this] { skipReward(); });
+    }
     addChild(panel, 20, "relic-choices");
 }
 
@@ -296,7 +314,7 @@ void RewardScene::claimPotion() {
     auto& run = ui::runtime::AdventureRuntime::instance();
     const auto state = run.adventure();
     if (state.potionIds.size() >= static_cast<std::size_t>(state.potionCapacity)) showPotionChoices();
-    else if (run.controller().claimPotionReward() == "OK") continueSolo();
+    else if (run.claimPotionReward()) continueSolo();
 }
 
 void RewardScene::continueSolo() {
@@ -423,9 +441,9 @@ void RewardScene::showPotionChoices() {
             label->setString(networkActionPending_ ? "等待房主确认" : "请求未发送，请重试");
             return;
         }
-        auto& game = ui::runtime::AdventureRuntime::instance().controller();
+        auto& game = ui::runtime::AdventureRuntime::instance();
         const bool ok = action=="SKIP_POTION_REWARD" ? game.skipPotionReward() :
-            action=="REPLACE_POTION_REWARD" ? game.replacePotionReward(slot)=="OK" : game.claimPotionReward()=="OK";
+            action=="REPLACE_POTION_REWARD" ? game.replacePotionReward(slot) : game.claimPotionReward();
         if (!ok) { label->setString("奖励状态已变化，请重新选择"); return; }
         continueSolo();
     };
@@ -461,7 +479,7 @@ void RewardScene::skipReward() {
     }
     auto& run = ui::runtime::AdventureRuntime::instance();
     const bool potion = run.adventure().phase == "POTION_REWARD";
-    if (potion ? run.controller().skipPotionReward() : run.skipReward()) continueSolo();
+    if (potion ? run.skipPotionReward() : run.skipReward()) continueSolo();
 }
 
 void RewardScene::openHudMap() {

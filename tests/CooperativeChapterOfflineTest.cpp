@@ -1,6 +1,7 @@
 #include "core/NetworkBattleBackend.h"
 #include "core/GameplaySeed.h"
 #include "application/RemoteBattleGateway.h"
+#include "ui/runtime/ReplayTimeline.h"
 
 #include <algorithm>
 #include <iostream>
@@ -118,8 +119,11 @@ void winBattle(NetworkBattleBackend& game, std::uint64_t revision=0) {
 
 int main() {
     try {
-        const auto directory = std::filesystem::current_path() /
+        const auto base = std::filesystem::current_path();
+        const auto work = base /
             ("OfflineChapterTest-" + std::to_string(newGameplaySeed()));
+        require(std::filesystem::create_directory(work), "Isolated history directory");
+        const auto directory = work / "history" / "cooperative";
         NetworkBattleBackend game(55, directory);
         const std::vector<RoomMemberSnapshot> members{
             {1, "Host", "ironclad", true, true}, {2, "Guest", "ironclad", true, true}};
@@ -200,11 +204,29 @@ int main() {
             if (battle.is_object()) ++battleFrames;
         });
         require(battleFrames > battles, "Playback omitted battle actions");
+        std::filesystem::current_path(work);
+        const auto run = frontend::ui::runtime::loadHistory(frontend::ui::runtime::listHistory().at(0));
+        std::filesystem::current_path(base);
+        require(run->rooms.size() == AdventureController::FinalFloor, "Missing visited rooms");
+        std::size_t count = 0;
+        bool marked = false, sold = false;
+        for (const auto& room : run->rooms) for (const auto& step : room.steps) {
+            ++count;
+            require(step.views.size() == 2 && !step.caption.empty(), "Unpaired replay step");
+            const auto& frame = step.views.front();
+            if (frame.state.phase == "SHOP") {
+                if (!frame.shop.empty() && frame.shop.front().sold) sold = true;
+                for (const auto& choice : frame.selections) if (choice.choice == "BUY") marked = true;
+            }
+        }
+        require(count == entries.front().at("actions") && marked && sold, "Lost shop selections or actions");
         const auto entry = directory / game.savedChapterId();
         std::filesystem::remove(entry / "entry.json");
         std::filesystem::remove(entry / "run.json");
         std::filesystem::remove(entry);
         std::filesystem::remove(directory);
+        std::filesystem::remove(work / "history");
+        std::filesystem::remove(work);
         std::cout << "PASS: offline chapter, " << battles << " battles and validated replay\n";
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';

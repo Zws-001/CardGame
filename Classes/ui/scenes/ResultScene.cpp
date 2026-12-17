@@ -1,6 +1,7 @@
 #include "ui/scenes/ResultScene.h"
 
 #include "ui/SceneNavigator.h"
+#include "ui/runtime/AdventureRuntime.h"
 #include "ui/UiFactory.h"
 #include "ui/UiTheme.h"
 #include "ui/scenes/CharacterSelectScene.h"
@@ -70,6 +71,8 @@ bool ResultScene::initWithOptions(
         21.0f,
         Vec2(center.x, center.y + 65.0f),
         ui::inkMuted());
+    if (!multiplayer_ && ui::runtime::AdventureRuntime::instance().historySaveFailed())
+        ui::addLabel(this, "本局复盘保存失败", 19.f, center, ui::accent());
     if (multiplayer_ && !floorComplete_) {
         ui::addLabel(this, "本场结束后可返回房间或联机大厅", 19.0f, center, ui::inkMuted());
     }

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -9,9 +10,12 @@
 struct MapNode;
 
 namespace frontend {
+namespace ui::runtime { struct ReplayTimeline; }
 
 class AdventureMapScene : public cocos2d::Scene {
 public:
+    static cocos2d::Scene* createReplay(std::shared_ptr<const ui::runtime::ReplayTimeline> run,
+                                         int previewNodeId = 0);
     static cocos2d::Scene* createScene(
         bool multiplayer = false,
         bool localPlayerIsHost = true,
@@ -21,6 +25,8 @@ public:
     bool initWithOptions(bool multiplayer, bool localPlayerIsHost);
 
 private:
+    std::shared_ptr<const ui::runtime::ReplayTimeline> replay_;
+    int previewNodeId_ = 0;
     void buildMap(const std::vector<MapNode>& nodes, const std::vector<int>& available, int current);
     void addLegend(float mapLeft, float mapWidth);
     void enableMapScroll();

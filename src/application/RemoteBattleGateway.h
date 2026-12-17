@@ -19,6 +19,8 @@ public:
     void setResultHandler(ResultHandler handler) override { result_ = std::move(handler); }
     void setUpdateHandler(UpdateHandler handler) override { update_ = std::move(handler); }
     void setFinishHandler(FinishHandler handler) override { finish_ = std::move(handler); }
+    static BattleSnapshot decodeSnapshot(const nlohmann::json&);
+    static BattleEvent decodeEvent(const nlohmann::json&, PlayerId viewer);
     void receive(nlohmann::json message);
     void pumpCallbacks();
 private:

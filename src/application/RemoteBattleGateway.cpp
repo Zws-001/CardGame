@@ -41,7 +41,9 @@ std::optional<IntentView> intent(const Json& j) {
                       j.at("targetIds"), j.at("block"), {}, j.at("description")};
 }
 
-BattleSnapshot snapshot(const Json& j) {
+}
+
+BattleSnapshot RemoteBattleGateway::decodeSnapshot(const Json& j) {
     BattleSnapshot result{j.at("round"), phase(j.at("phase")), j.at("selfPlayerId"), {}, {}, {}};
     for (const auto& p : j.at("players")) {
         PlayerView player{p.at("playerId"), p.at("hp"), p.at("maxHp"), p.at("block"), p.at("energy"),
@@ -74,7 +76,7 @@ BattleSnapshot snapshot(const Json& j) {
     return result;
 }
 
-BattleEvent event(const Json& j, PlayerId viewer) {
+BattleEvent RemoteBattleGateway::decodeEvent(const Json& j, PlayerId viewer) {
     const auto& d = j.at("data");
     BattleEvent e{};
     e.eventId = j.at("eventId");
@@ -116,7 +118,6 @@ BattleEvent event(const Json& j, PlayerId viewer) {
         }
     }
     return e;
-}
 }
 
 RemoteBattleGateway::RemoteBattleGateway(NetworkBattleGateway::Submit submit)
@@ -273,12 +274,12 @@ void RemoteBattleGateway::deliver(const Json& message) {
     const auto revision = body.at("revision").get<Revision>();
     if ((start && battle == battleId_) || (!start && (finished_ || revision < revision_ ||
         (type == "BATTLE_UPDATE" && revision == revision_)))) return;
-    const auto view = snapshot(body.at("snapshot"));
+    const auto view = decodeSnapshot(body.at("snapshot"));
     std::vector<BattleEvent> events;
     auto cursor = start ? std::uint64_t{} : cursor_;
     if (type != "SYNC_RES") {
         for (const auto& item : body.at("events")) {
-            auto decoded = event(item, view.selfPlayerId);
+            auto decoded = decodeEvent(item, view.selfPlayerId);
             if (decoded.eventId <= cursor) continue;
             cursor = decoded.eventId;
             events.push_back(std::move(decoded));

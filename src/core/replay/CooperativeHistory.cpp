@@ -113,6 +113,13 @@ void CooperativeHistory::rename(const std::string& id, const std::string& name) 
 }
 
 void CooperativeHistory::play(const std::string& id, std::uint32_t viewer, const Observer& observer) const {
+    if (!observer) return playSteps(id, viewer, {});
+    playSteps(id, viewer, [&](const Json& chapter, const Json& battle, const Json& events, const Json&) {
+        observer(chapter, battle, events);
+    });
+}
+
+void CooperativeHistory::playSteps(const std::string& id, std::uint32_t viewer, const StepObserver& observer) const {
     const auto data = read(entry(id) / "run.json", 8 * 1024 * 1024);
     if (data.at("format") != 1 || data.at("mapVersion") != AdventureController::MapVersion ||
         data.at("rulesVersion") != BattleEngine::CooperativeRulesVersion || data.at("dataVersion") != gameplayData().version)
@@ -128,11 +135,11 @@ void CooperativeHistory::play(const std::string& id, std::uint32_t viewer, const
         throw std::runtime_error("Invalid cooperative playback viewer");
 
     const auto runId = data.at("runId").get<std::string>();
-    const auto replay = [&](const Observer& show) {
+    const auto replay = [&](const StepObserver& show) {
         NetworkBattleBackend game(data.at("seed").get<std::uint32_t>());
         if (game.chapterCommand("START_CHAPTER_REQ", runId, members.front().playerId, Json::object(), members).errorCode != "OK")
             throw std::runtime_error("Cooperative replay cannot start");
-        if (show) show(game.chapterView(viewer), {}, {});
+        if (show) show(game.chapterView(viewer), {}, {}, {});
         for (const auto& step : steps) {
             const auto type = step.at("type").get<std::string>();
             bool battleFrame = false;
@@ -163,7 +170,7 @@ void CooperativeHistory::play(const std::string& id, std::uint32_t viewer, const
             }
             if (show) {
                 const auto battle = battleFrame ? game.view(viewer) : BattleView{};
-                show(game.chapterView(viewer), battle.snapshot, battle.events);
+                show(game.chapterView(viewer), battle.snapshot, battle.events, step);
             }
         }
         auto final = Json::array();

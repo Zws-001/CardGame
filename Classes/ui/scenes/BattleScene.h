@@ -12,7 +12,10 @@
 class RemoteBattleGateway;
 struct CommandResponse;
 
+#include <memory>
+
 namespace frontend {
+namespace ui::runtime { struct ReplayCursor; }
 namespace ui {
 class CombatantDisplay;
 class HandView;
@@ -25,12 +28,16 @@ class PileView;
 class BattleScene : public cocos2d::Scene {
 public:
     static cocos2d::Scene* createScene(bool multiplayer = false, bool localPlayerIsHost = true);
-    bool initWithOptions(bool multiplayer, bool localPlayerIsHost);
+    bool initWithOptions(bool multiplayer, bool localPlayerIsHost,
+                         std::shared_ptr<const ui::runtime::ReplayCursor> replay = {});
+    bool playingFeedback() const { return coreFeedbackPlaying_; }
+    void playReplayStep();
     void onEnter() override;
     void onExit() override;
     void update(float delta) override;
 
 private:
+    std::shared_ptr<const ui::runtime::ReplayCursor> replay_;
     void returnToMap();
     void selectCard(const std::string& cardInstanceId);
     void onCardDragged(

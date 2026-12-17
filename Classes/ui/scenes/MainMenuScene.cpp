@@ -5,6 +5,7 @@
 #include "ui/UiTheme.h"
 #include "ui/scenes/CharacterSelectScene.h"
 #include "ui/scenes/MultiplayerScene.h"
+#include "ui/scenes/ReplayScene.h"
 
 #include <algorithm>
 #include <vector>
@@ -14,7 +15,7 @@ USING_NS_CC;
 namespace frontend {
 namespace {
 
-constexpr const char* kDeveloperNote = "已支持联机，种子复盘待实现";
+constexpr const char* kDeveloperNote = "已支持联机和种子复盘";
 
 }  // namespace
 
@@ -59,8 +60,12 @@ bool MainMenuScene::init() {
             Vec2(center.x, center.y - 10.0f),
             [this] { startMultiplayer(); }),
         ui::makeMenuButton(
+            "种子复盘",
+            Vec2(center.x, center.y - 75.0f),
+            [] { ui::SceneNavigator::push(ReplayScene::create()); }),
+        ui::makeMenuButton(
             "退出游戏",
-            Vec2(center.x, center.y - 78.0f),
+            Vec2(center.x, center.y - 140.0f),
             [this] { exitGame(); }),
         nullptr);
     for (auto* child : menu->getChildren()) {
@@ -112,34 +117,33 @@ bool MainMenuScene::init() {
         ui::toColor4F(Color4B(160, 127, 79, 180)));
     addChild(notePaper, 1);
 
+    const float ruleY = top - 88.0f;
     auto noteTitle = ui::makeLabel(
         "开发者的话",
         22.0f,
         Color4B(83, 56, 34, 255),
         Size(noteWidth - 48.0f, 38.0f));
-    noteTitle->setHorizontalAlignment(TextHAlignment::CENTER);
-    noteTitle->setPosition(
-        Vec2(noteCenter.x, noteCenter.y + 82.0f));
+    noteTitle->setAlignment(TextHAlignment::CENTER, TextVAlignment::CENTER);
+    noteTitle->setAnchorPoint(Vec2::ANCHOR_MIDDLE_BOTTOM);
+    noteTitle->setPosition(noteCenter.x, ruleY + 14.0f);
     addChild(noteTitle, 2);
 
     auto noteRule = DrawNode::create();
     noteRule->drawLine(
-        Vec2(noteCenter.x - noteWidth * 0.30f,
-             noteCenter.y + 56.0f),
-        Vec2(noteCenter.x + noteWidth * 0.30f,
-             noteCenter.y + 56.0f),
+        Vec2(noteCenter.x - noteWidth * 0.30f, ruleY),
+        Vec2(noteCenter.x + noteWidth * 0.30f, ruleY),
         ui::toColor4F(Color4B(135, 102, 63, 145)));
     addChild(noteRule, 2);
 
+    const float textTop = ruleY - 22.0f;
     auto noteText = ui::makeLabel(
         kDeveloperNote,
-        15.0f,
+        17.0f,
         Color4B(73, 51, 34, 242),
-        Size(noteWidth - 50.0f, noteHeight - 120.0f));
-    noteText->setHorizontalAlignment(TextHAlignment::CENTER);
-    noteText->setVerticalAlignment(TextVAlignment::TOP);
-    noteText->setPosition(
-        Vec2(noteCenter.x, noteCenter.y + 10.0f));
+        Size(noteWidth - 50.0f, textTop - bottom - 34.0f));
+    noteText->setAlignment(TextHAlignment::CENTER, TextVAlignment::TOP);
+    noteText->setAnchorPoint(Vec2::ANCHOR_MIDDLE_TOP);
+    noteText->setPosition(noteCenter.x, textTop);
     addChild(noteText, 2);
 
     ui::addLabel(

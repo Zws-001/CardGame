@@ -274,23 +274,41 @@ void verifyRealCore()
     require(foundPrivateDraw, "Initial draw event missing");
 
     const auto& hand = before.at("selfHand");
-    const auto blockCard = std::find_if(hand.begin(), hand.end(), [](const Json& card) {
-        return card.at("definitionId") == "bulkhead";
-    });
-    require(blockCard != hand.end(), "Real guest deck has no Bulkhead");
+    // The guest draws four of eight cards. Prefer block, then a single-effect attack or poison.
+    auto card = hand.end();
+    for (const auto* id : {"bulkhead", "arc_pulse", "corrode"}) {
+        card = std::find_if(hand.begin(), hand.end(), [id](const Json& c) { return c.at("definitionId") == id; });
+        if (card != hand.end()) break;
+    }
+    require(card != hand.end(), "No supported opening card in the real guest hand");
+    const auto& definition = gameplayData().cards.at(card->at("definitionId").get<std::string>());
+    const auto& enemy = before.at("enemies").at(0);
+    auto targets = Json::array();
+    if (definition.target == TargetType::SingleEnemy) targets.push_back(enemy.at("entityId"));
     const auto actor = before.at("players").at(1);
     const auto energy = actor.at("energy").get<int>();
     const auto block = actor.at("block").get<int>();
-    const auto expectedBlock = gameplayData().cards.at("bulkhead").effects.front().amount;
+    const auto effect = definition.effects.front();
+    const auto enemyHp = enemy.at("hp").get<int>();
     const auto playId = guest->submit("PLAY_CARD_REQ", {{"round", before.at("round")},
-        {"expectedRevision", start.at("revision")}, {"cardInstanceId", blockCard->at("instanceId")},
-        {"targetIds", Json::array()}, {"discardChoices", Json::array()}});
+        {"expectedRevision", start.at("revision")}, {"cardInstanceId", card->at("instanceId")},
+        {"targetIds", targets}, {"discardChoices", Json::array()}});
     require(reply(io, guestMessages, playId).at("revision") == 1, "Real play did not advance the revision");
     waitFor(io, [&] { return find(guestMessages, "BATTLE_UPDATE") != nullptr; }, "Real update did not arrive");
     const auto& update = find(guestMessages, "BATTLE_UPDATE")->at("payload");
     const auto& guestView = update.at("snapshot").at("players").at(1);
-    require(guestView.at("energy") == energy - gameplayData().cards.at("bulkhead").cost &&
-        guestView.at("block") == block + expectedBlock, "Core did not apply the card cost and effect");
+    require(guestView.at("energy") == energy - definition.cost, "Core did not apply card cost");
+    const auto& target = update.at("snapshot").at("enemies").at(0);
+    if (effect.type == EffectType::Block) {
+        require(guestView.at("block") == block + effect.amount, "Missing block");
+    } else if (effect.type == EffectType::Damage) {
+        require(target.at("hp") == enemyHp - effect.amount, "Missing attack damage");
+    } else {
+        const auto& statuses = target.at("statuses");
+        require(effect.type == EffectType::Poison && std::any_of(statuses.begin(), statuses.end(),
+            [&](const Json& status) { return status.at("statusId") == "poison" && status.at("stacks") == effect.amount; }),
+            "Missing poison stacks");
+    }
     const auto& hostHand = find(hostMessages, "BATTLE_UPDATE")->at("payload").at("snapshot").at("selfHand");
     for (const auto& card : hostHand) {
         require(card.at("ownerId") == 1, "Guest hand leaked to the host view");

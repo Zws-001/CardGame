@@ -24,10 +24,6 @@
 
 #include "AppDelegate.h"
 #include "ui/scenes/MainMenuScene.h"
-#include "ui/scenes/ShopScene.h"
-#ifdef _WIN32
-#include <filesystem>
-#endif
 #include "platform/desktop/CCGLViewImpl-desktop.h"
 
 // #define USE_AUDIO_ENGINE 1
@@ -103,20 +99,7 @@ bool AppDelegate::applicationDidFinishLaunching() {
     glview->setDesignResolutionSize(designResolutionSize.width, designResolutionSize.height, ResolutionPolicy::NO_BORDER);
     register_all_packages();
 
-    bool previewShop = false;
-#ifdef _WIN32
-    wchar_t executable[32768]{};
-    const auto length = GetModuleFileNameW(nullptr, executable, 32768);
-    previewShop = length && length < 32768 &&
-        std::filesystem::path(executable).filename() == L"CardGameCampfire.exe";
-    if (previewShop) {
-        // The gameplay loader resolves Resources/data relative to the working directory.
-        if (!SetCurrentDirectoryW(std::filesystem::path(executable).parent_path().c_str()))
-            return false;
-    }
-#endif
-    auto scene = previewShop ? frontend::ShopScene::createPreviewScene()
-                                 : frontend::MainMenuScene::createScene();
+    auto scene = frontend::MainMenuScene::createScene();
     if (!scene) {
         cocos2d::log("CardGame startup failed: could not create the initial scene.");
         return false;

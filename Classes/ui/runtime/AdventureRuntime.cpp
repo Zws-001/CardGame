@@ -222,8 +222,4 @@ bool AdventureRuntime::claimTreasure() {
     return controller_.claimTreasure();
 }
 
-std::string AdventureRuntime::displayCharacterId() const {
-    return adventure().characterId == "pathfinder" ? "silent" : "ironclad";
-}
-
 }  // namespace frontend::ui::runtime

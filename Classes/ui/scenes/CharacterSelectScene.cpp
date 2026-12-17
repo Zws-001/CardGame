@@ -4,10 +4,7 @@
 #include "ui/UiFactory.h"
 #include "ui/UiTheme.h"
 #include "ui/assets/AssetLibrary.h"
-#include "ui/demo/AdventureSession.h"
-#include "ui/demo/CoopRunSession.h"
-#include "ui/demo/DemoData.h"
-#include "ui/demo/MultiplayerMapSession.h"
+#include "core/GameplayData.h"
 #include "ui/runtime/AdventureRuntime.h"
 #include "ui/scenes/AdventureMapScene.h"
 #include "ui/scenes/MainMenuScene.h"
@@ -30,7 +27,6 @@ bool CharacterSelectScene::init() {
         origin.x + visible.width * 0.5f,
         origin.y + visible.height * 0.5f);
     Director::getInstance()->setClearColor(ui::toColor4F(ui::background()));
-    ui::demo::AdventureSession::instance().reset();
 
     ui::addLabel(
         this, "选择角色", 46.0f, Vec2(center.x, center.y + 250.0f));
@@ -41,16 +37,18 @@ bool CharacterSelectScene::init() {
         Vec2(center.x, center.y + 205.0f),
         ui::inkMuted());
 
-    const auto& characters = ui::demo::characters();
+    const auto& characters = gameplayData().players;
     const float positions[] = {center.x - 215.0f, center.x + 215.0f};
     for (std::size_t index = 0; index < characters.size() && index < 2; ++index) {
         const auto& character = characters[index];
+        const bool silent = character.characterId == "pathfinder";
+        const std::string id = silent ? "silent" : "ironclad";
         auto panel = ui::makePanel(Size(380.0f, 300.0f));
         panel->setPosition(Vec2(positions[index], center.y - 20.0f));
         addChild(panel, 0);
 
         auto portrait = ui::AssetLibrary::createSprite(
-            ui::AssetLibrary::characterCombat(character.id),
+            ui::AssetLibrary::characterCombat(id),
             Size(340.0f, 260.0f));
         if (portrait) {
             portrait->setPosition(
@@ -61,17 +59,17 @@ bool CharacterSelectScene::init() {
 
         ui::addLabel(
             this,
-            character.name,
+            silent ? "静默猎手" : "铁甲战士",
             30.0f,
             Vec2(positions[index], center.y + 82.0f));
         ui::addLabel(
             this,
-            character.hp + "  ·  " + character.mechanic,
+            std::to_string(character.maxHp) + " HP  ·  " + (silent ? "中毒与抽牌" : "格挡与力量"),
             20.0f,
             Vec2(positions[index], center.y + 36.0f),
             ui::accent());
         auto description = ui::makeLabel(
-            character.description,
+            silent ? "利用中毒层数和快速循环击倒敌人。" : "初始牌组偏向直接攻击和保留格挡。",
             18.0f,
             ui::inkMuted(),
             Size(310.0f, 90.0f));
@@ -84,7 +82,7 @@ bool CharacterSelectScene::init() {
         auto button = ui::makeMenuButton(
             "选择此角色",
             Vec2(positions[index], center.y - 130.0f),
-            [this, id = character.id] { chooseCharacter(id); },
+            [this, id] { chooseCharacter(id); },
             23.0f);
         auto menu = Menu::create(button, nullptr);
         menu->setPosition(Vec2::ZERO);
@@ -104,14 +102,9 @@ bool CharacterSelectScene::init() {
 }
 
 void CharacterSelectScene::chooseCharacter(const std::string& characterId) {
-    ui::demo::AdventureSession::instance().selectCharacter(characterId);
-    ui::demo::CoopRunSession::instance().configureSinglePlayer(characterId);
     if (!ui::runtime::AdventureRuntime::instance().start(characterId)) {
         return;
     }
-    auto& map = ui::demo::MultiplayerMapSession::instance();
-    map.reset();
-    map.beginRunAtStart();
     ui::SceneNavigator::replace(AdventureMapScene::createScene(false, true));
 }
 

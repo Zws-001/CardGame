@@ -26,8 +26,6 @@ public:
         Mode mode);
 
     void setCards(const std::vector<CardViewData>& cards);
-    void setDetailProvider(
-        std::function<std::string(std::size_t)> provider);
     void setSelectionHandler(
         std::function<void(std::size_t)> handler);
     void setCloseHandler(std::function<void()> handler);
@@ -38,7 +36,7 @@ private:
     void confirmFocusedCard();
     void rebuildSelectionPreview();
     void clearSelectionPreview();
-    void updateGridPosition();
+    void scrollBy(float delta);
 
     Mode mode_ = Mode::Browse;
     std::string title_;
@@ -53,20 +51,14 @@ private:
     std::string focusedCardId_;
     std::size_t focusedIndex_ = static_cast<std::size_t>(-1);
     CardView* previewCard_ = nullptr;
-    cocos2d::Sprite* scrollTrack_ = nullptr;
-    cocos2d::Sprite* scrollTrain_ = nullptr;
     cocos2d::Label* emptyLabel_ = nullptr;
     cocos2d::Label* detailLabel_ = nullptr;
     cocos2d::DrawNode* confirmBanner_ = nullptr;
     cocos2d::Node* confirmHit_ = nullptr;
     cocos2d::Label* confirmGlyph_ = nullptr;
-    std::function<std::string(std::size_t)> detailProvider_;
     std::function<void(std::size_t)> selectionHandler_;
     std::function<void()> closeHandler_;
-    float gridOffset_ = 0.0f;
     float maxGridOffset_ = 0.0f;
-    float dragStartY_ = 0.0f;
-    float dragLastY_ = 0.0f;
     bool draggingGrid_ = false;
     bool selectionCommitted_ = false;
 };

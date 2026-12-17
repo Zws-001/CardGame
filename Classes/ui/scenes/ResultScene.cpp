@@ -70,16 +70,9 @@ bool ResultScene::initWithOptions(
         21.0f,
         Vec2(center.x, center.y + 65.0f),
         ui::inkMuted());
-    ui::addLabel(
-        this,
-        floorComplete_
-            ? "本层结算完成  ·  下一层入口暂未开放"
-            : (multiplayer_
-                   ? "联机统计：本场结束后可返回房间或联机大厅"
-                   : "演示统计：8 回合  ·  造成伤害 126  ·  出牌 18"),
-        19.0f,
-        Vec2(center.x, center.y),
-        ui::inkMuted());
+    if (multiplayer_ && !floorComplete_) {
+        ui::addLabel(this, "本场结束后可返回房间或联机大厅", 19.0f, center, ui::inkMuted());
+    }
 
     auto menu = floorComplete_ && multiplayer_
                     ? Menu::create(

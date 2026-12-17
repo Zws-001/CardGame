@@ -152,16 +152,11 @@ set(GAME_SOURCE
     Classes/ui/scenes/RoomScene.cpp
     Classes/ui/scenes/ShopScene.cpp
     Classes/ui/scenes/RestSiteScene.cpp
-    Classes/ui/scenes/TreasureScene.cpp
-    Classes/ui/scenes/EventScene.cpp
     Classes/ui/SceneNavigator.cpp
     Classes/ui/UiFactory.cpp
     Classes/ui/UiStateMachine.cpp
     Classes/ui/assets/AssetLibrary.cpp
-    Classes/ui/demo/AdventureSession.cpp
-    Classes/ui/demo/CoopRunSession.cpp
-    Classes/ui/demo/DemoData.cpp
-    Classes/ui/demo/MultiplayerMapSession.cpp
+    Classes/ui/AdventurePresentation.cpp
     Classes/ui/runtime/AdventureRuntime.cpp
     Classes/ui/runtime/CoopNetworkRuntime.cpp
     Classes/ui/widgets/CardView.cpp
@@ -169,12 +164,8 @@ set(GAME_SOURCE
     Classes/ui/widgets/CardGridPanel.cpp
     Classes/ui/widgets/RelicSelectionPanel.cpp
     Classes/ui/widgets/BattleHud.cpp
-    Classes/ui/widgets/PlayerDisplay.cpp
-    Classes/ui/widgets/EnemyDisplay.cpp
+    Classes/ui/widgets/CombatantDisplay.cpp
     Classes/ui/widgets/HandView.cpp
-    Classes/ui/widgets/PlayerPanel.cpp
-    Classes/ui/widgets/TeammatePanel.cpp
-    Classes/ui/widgets/EnemyPanel.cpp
     Classes/ui/widgets/EnergyOrb.cpp
     Classes/ui/widgets/PileView.cpp
     Classes/ui/widgets/ToastView.cpp
@@ -194,20 +185,14 @@ set(GAME_HEADER
     Classes/ui/scenes/RoomScene.h
     Classes/ui/scenes/ShopScene.h
     Classes/ui/scenes/RestSiteScene.h
-    Classes/ui/scenes/TreasureScene.h
-    Classes/ui/scenes/EventScene.h
     Classes/ui/SceneNavigator.h
-    Classes/ui/BattleRoomInfo.h
     Classes/ui/CardPresentation.h
     Classes/ui/RelicPresentation.h
     Classes/ui/UiFactory.h
     Classes/ui/UiTheme.h
     Classes/ui/UiStateMachine.h
     Classes/ui/assets/AssetLibrary.h
-    Classes/ui/demo/AdventureSession.h
-    Classes/ui/demo/CoopRunSession.h
-    Classes/ui/demo/DemoData.h
-    Classes/ui/demo/MultiplayerMapSession.h
+    Classes/ui/AdventurePresentation.h
     Classes/ui/runtime/AdventureRuntime.h
     Classes/ui/runtime/CoopNetworkRuntime.h
     Classes/ui/widgets/CardView.h
@@ -215,12 +200,8 @@ set(GAME_HEADER
     Classes/ui/widgets/CardGridPanel.h
     Classes/ui/widgets/RelicSelectionPanel.h
     Classes/ui/widgets/BattleHud.h
-    Classes/ui/widgets/PlayerDisplay.h
-    Classes/ui/widgets/EnemyDisplay.h
+    Classes/ui/widgets/CombatantDisplay.h
     Classes/ui/widgets/HandView.h
-    Classes/ui/widgets/PlayerPanel.h
-    Classes/ui/widgets/TeammatePanel.h
-    Classes/ui/widgets/EnemyPanel.h
     Classes/ui/widgets/EnergyOrb.h
     Classes/ui/widgets/PileView.h
     Classes/ui/widgets/ToastView.h
@@ -344,30 +325,6 @@ if(BUILD_TESTING)
     target_include_directories(UiStateMachineTest PRIVATE Classes)
     target_compile_features(UiStateMachineTest PRIVATE cxx_std_17)
     add_test(NAME UiStateMachineTest COMMAND UiStateMachineTest)
-
-    add_executable(
-        MultiplayerMapSessionTest
-        tests/frontend/MultiplayerMapSessionTest.cpp
-        Classes/ui/demo/MultiplayerMapSession.cpp
-    )
-    target_include_directories(MultiplayerMapSessionTest PRIVATE Classes)
-    target_compile_features(MultiplayerMapSessionTest PRIVATE cxx_std_17)
-    if(MSVC)
-        target_compile_options(MultiplayerMapSessionTest PRIVATE /utf-8)
-    endif()
-    add_test(NAME MultiplayerMapSessionTest COMMAND MultiplayerMapSessionTest)
-
-    add_executable(
-        CoopRunSessionTest
-        tests/frontend/CoopRunSessionTest.cpp
-        Classes/ui/demo/CoopRunSession.cpp
-    )
-    target_include_directories(CoopRunSessionTest PRIVATE Classes)
-    target_compile_features(CoopRunSessionTest PRIVATE cxx_std_17)
-    if(MSVC)
-        target_compile_options(CoopRunSessionTest PRIVATE /utf-8)
-    endif()
-    add_test(NAME CoopRunSessionTest COMMAND CoopRunSessionTest)
 
     if(TARGET CardGameNetwork)
         add_executable(JsonCheck tests/network/JsonCheck.cpp)

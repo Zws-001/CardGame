@@ -16,8 +16,10 @@ int main() {
 
     assert(machine.selectCard("strike", true, true));
     assert(machine.state() == BattleUiState::TargetSelecting);
-    assert(machine.chooseTarget("enemy-1"));
+    assert(machine.selectedCardId() == "strike");
     assert(machine.beginCommand());
+    machine.cancelSelection();
+    assert(!machine.beginCommand());
     assert(machine.state() == BattleUiState::Pending);
     machine.commandRejected();
     assert(machine.state() == BattleUiState::Idle);
@@ -31,11 +33,17 @@ int main() {
     assert(machine.state() == BattleUiState::Idle);
 
     machine.endTurn();
+    machine.cancelSelection();
+    assert(!machine.selectCard("strike", true, true));
     assert(machine.state() == BattleUiState::WaitingForTeammate);
     machine.reset();
     assert(machine.state() == BattleUiState::Idle);
 
+    machine.finish();
+    machine.cancelSelection();
+    assert(machine.state() == BattleUiState::Finished);
     machine.disconnect();
+    machine.cancelSelection();
     assert(machine.state() == BattleUiState::Disconnected);
     return 0;
 }

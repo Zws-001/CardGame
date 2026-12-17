@@ -236,20 +236,11 @@ Node* makeInputBlocker(
             touch, blocker);
 
     auto mouse = EventListenerMouse::create();
-    mouse->onMouseDown =
-        [](Event* event) {
-            if (event) {
-                event->stopPropagation();
-            }
-        };
-    mouse->onMouseUp =
-        mouse->onMouseDown;
-    mouse->onMouseMove =
-        [](Event* event) {
-            if (event) {
-                event->stopPropagation();
-            }
-        };
+    const auto block = [](Event* event) { event->stopPropagation(); };
+    mouse->onMouseDown = block;
+    mouse->onMouseUp = block;
+    mouse->onMouseMove = block;
+    mouse->onMouseScroll = block;
     Director::getInstance()
         ->getEventDispatcher()
         ->addEventListenerWithSceneGraphPriority(

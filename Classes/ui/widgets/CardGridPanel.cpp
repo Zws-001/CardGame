@@ -7,7 +7,6 @@
 #include "ui/UiFactory.h"
 #include "ui/UiTheme.h"
 #include "ui/CardPresentation.h"
-#include "ui/assets/AssetLibrary.h"
 
 USING_NS_CC;
 
@@ -27,6 +26,8 @@ void fillPolygon(
 }
 
 constexpr float kPersistentHudHeight = 112.0f;
+constexpr float kGridTopInset = 215.0f;
+constexpr float kGridBottom = 120.0f;
 
 }  // namespace
 
@@ -56,7 +57,6 @@ bool CardGridPanel::initWithOptions(
     const Size visible = Director::getInstance()->getVisibleSize();
     const Vec2 origin = Director::getInstance()->getVisibleOrigin();
     setContentSize(visible);
-    setPosition(origin);
 
     auto shade = LayerColor::create(
         Color4B(2, 5, 6, 150),
@@ -181,8 +181,13 @@ bool CardGridPanel::initWithOptions(
             confirmListener, confirmHit_);
     }
 
+    const Rect bounds(origin.x, origin.y + kGridBottom, visible.width,
+                      std::max(0.f, visible.height - kGridTopInset - kGridBottom));
+    auto* viewport = ClippingRectangleNode::create(bounds);
+    addChild(viewport, 2);
     cardLayer_ = Node::create();
-    addChild(cardLayer_, 2);
+    // Scroll before child cards handle hover or claim a touch.
+    viewport->addChild(cardLayer_, -1);
     emptyLabel_ = makeLabel(
         "这里暂时没有卡牌。",
         21.0f,
@@ -196,83 +201,26 @@ bool CardGridPanel::initWithOptions(
     emptyLabel_->setVisible(false);
     addChild(emptyLabel_, 4);
 
-    auto scrollMouse = EventListenerMouse::create();
-    scrollMouse->onMouseScroll = [this](Event* event) {
-        auto* mouse = dynamic_cast<EventMouse*>(event);
-        if (!mouse) {
-            return;
-        }
-        gridOffset_ = std::clamp(
-            gridOffset_ + mouse->getScrollY() * 70.0f,
-            0.0f,
-            maxGridOffset_);
-        updateGridPosition();
+    auto* wheel = EventListenerMouse::create();
+    wheel->onMouseScroll = [this](Event* event) {
+        // Desktop Cocos reports positive Y when scrolling down. Raise the lower rows.
+        scrollBy(static_cast<EventMouse*>(event)->getScrollY() * 70.f);
     };
-    _eventDispatcher->addEventListenerWithSceneGraphPriority(
-        scrollMouse, this);
+    _eventDispatcher->addEventListenerWithSceneGraphPriority(wheel, viewport);
 
-    auto scrollTouch = EventListenerTouchOneByOne::create();
-    scrollTouch->setSwallowTouches(false);
-    scrollTouch->onTouchBegan = [this](Touch* touch, Event*) {
-        dragStartY_ = touch->getLocation().y;
-        dragLastY_ = dragStartY_;
+    auto* drag = EventListenerTouchOneByOne::create();
+    drag->setSwallowTouches(false);
+    drag->onTouchBegan = [this, bounds](Touch* touch, Event*) {
         draggingGrid_ = false;
-        return maxGridOffset_ > 0.0f;
+        return maxGridOffset_ > 0 && bounds.containsPoint(touch->getLocation());
     };
-    scrollTouch->onTouchMoved = [this](Touch* touch, Event*) {
-        const float current = touch->getLocation().y;
-        if (std::abs(current - dragStartY_) > 10.0f) {
-            draggingGrid_ = true;
-        }
-        if (!draggingGrid_) {
-            return;
-        }
-        gridOffset_ = std::clamp(
-            gridOffset_ - (current - dragLastY_),
-            0.0f,
-            maxGridOffset_);
-        dragLastY_ = current;
-        updateGridPosition();
+    drag->onTouchMoved = [this](Touch* touch, Event*) {
+        const float distance = touch->getLocation().y - touch->getStartLocation().y;
+        if (!draggingGrid_ && std::abs(distance) <= 10.f) return;
+        scrollBy(draggingGrid_ ? touch->getDelta().y : distance);
+        draggingGrid_ = true;
     };
-    scrollTouch->onTouchEnded = [this](Touch*, Event*) {
-        draggingGrid_ = false;
-    };
-    scrollTouch->onTouchCancelled = [this](Touch*, Event*) {
-        draggingGrid_ = false;
-    };
-    _eventDispatcher->addEventListenerWithSceneGraphPriority(
-        scrollTouch, this);
-
-    const std::string trackPath =
-        AssetLibrary::uiArtwork("small_scrollbar_track_center");
-    const std::string trainPath =
-        AssetLibrary::uiArtwork("small_scrollbar_train");
-    if (!trackPath.empty()) {
-        scrollTrack_ = Sprite::create(trackPath);
-        if (scrollTrack_) {
-            scrollTrack_->setScaleX(1.8f);
-            scrollTrack_->setScaleY(
-                (visible.height - 300.0f) /
-                scrollTrack_->getContentSize().height);
-            scrollTrack_->setPosition(
-                Vec2(origin.x + visible.width - 22.0f,
-                     origin.y + visible.height * 0.5f));
-            scrollTrack_->setOpacity(155);
-            scrollTrack_->setVisible(false);
-            addChild(scrollTrack_, 6);
-        }
-    }
-    if (!trainPath.empty()) {
-        scrollTrain_ = Sprite::create(trainPath);
-        if (scrollTrain_) {
-            scrollTrain_->setScale(1.8f);
-            scrollTrain_->setPosition(
-                Vec2(origin.x + visible.width - 22.0f,
-                     origin.y + visible.height - 160.0f));
-            scrollTrain_->setVisible(false);
-            addChild(scrollTrain_, 7);
-        }
-    }
+    _eventDispatcher->addEventListenerWithSceneGraphPriority(drag, viewport);
     return true;
 }
 
@@ -284,10 +232,6 @@ void CardGridPanel::setCards(const std::vector<CardViewData>& cards) {
     cardLayer_->removeAllChildren();
     cardViews_.clear();
     cards_ = cards;
-    if (previewCard_) {
-        previewCard_->removeFromParent();
-        previewCard_ = nullptr;
-    }
     focusedCardId_.clear();
     focusedIndex_ = static_cast<std::size_t>(-1);
     selectionCommitted_ = false;
@@ -306,27 +250,23 @@ void CardGridPanel::setCards(const std::vector<CardViewData>& cards) {
     constexpr std::size_t columns = 5;
     const float startX =
         origin.x + visible.width * 0.5f - horizontalGap * 2.0f;
-    const float startY =
-        origin.y + visible.height -
-        385.0f;
+    const float startY = origin.y + visible.height - 385.0f;
 
     for (std::size_t index = 0; index < cards_.size(); ++index) {
+        if (mode_ == Mode::Browse) cards_[index].playable = true;
         auto* cardView = CardView::create(cards_[index]);
         cardView->setCardScale(cardScale);
         cardView->setOpacity(255);
-        if (mode_ == Mode::Discard) {
-            cardView->setClickHandler([this, index](const std::string&) {
-                if (selectionCommitted_ || !selectionHandler_) return;
+        cardView->setClickHandler([this, index](const std::string&) {
+            if (draggingGrid_ || selectionCommitted_) return;
+            if (mode_ != Mode::Discard) {
+                focusCard(index);
+            } else if (selectionHandler_) {
                 selectionCommitted_ = true;
                 auto select = selectionHandler_;
                 select(index);
-            });
-        } else {
-            if (mode_ == Mode::Browse) cardView->setPlayable(true);
-            cardView->setClickHandler([this, index](const std::string&) {
-                focusCard(index);
-            });
-        }
+            }
+        });
         cardView->setPosition(Vec2(
             startX + static_cast<float>(index % columns) * horizontalGap,
             startY - static_cast<float>(index / columns) * verticalGap));
@@ -334,15 +274,9 @@ void CardGridPanel::setCards(const std::vector<CardViewData>& cards) {
         cardViews_.push_back(cardView);
     }
 
-    const std::size_t rows =
-        cards_.empty() ? 0 : (cards_.size() + columns - 1) / columns;
-    const float lastCardY =
-        startY - static_cast<float>(rows > 0 ? rows - 1 : 0) * verticalGap;
-    maxGridOffset_ = std::max(
-        0.0f,
-        origin.y + 125.0f - lastCardY);
-    gridOffset_ = std::clamp(gridOffset_, 0.0f, maxGridOffset_);
-    updateGridPosition();
+    const float bottomCenter = origin.y + kGridBottom + verticalGap / 2;
+    maxGridOffset_ = cardViews_.empty() ? 0.f : std::max(0.f, bottomCenter - cardViews_.back()->getPositionY());
+    scrollBy(0.f);
     if (emptyLabel_) {
         emptyLabel_->setVisible(cards_.empty());
     }
@@ -366,11 +300,6 @@ void CardGridPanel::setCards(const std::vector<CardViewData>& cards) {
         Vec2(origin.x + visible.width * 0.5f,
              origin.y + 72.0f));
     addChild(detailLabel_, 8);
-}
-
-void CardGridPanel::setDetailProvider(
-    std::function<std::string(std::size_t)> provider) {
-    detailProvider_ = std::move(provider);
 }
 
 void CardGridPanel::setSelectionHandler(
@@ -484,13 +413,7 @@ void CardGridPanel::focusCard(std::size_t index) {
         origin.y + visible.height * 0.5f));
     addChild(previewCard_, 6);
 
-    if (detailProvider_) {
-        detailLabel_->setString(detailProvider_(index));
-    } else {
-        detailLabel_->setString(
-            cards_[index].name + " · " +
-            cards_[index].description);
-    }
+    detailLabel_->setString(cards_[index].name + " · " + cards_[index].description);
 }
 
 void CardGridPanel::confirmFocusedCard() {
@@ -542,25 +465,11 @@ void CardGridPanel::rebuildSelectionPreview() {
     previewBefore_->setPosition(Vec2(center.x - 220.0f, center.y));
     selectionPreview_->addChild(previewBefore_, 2);
 
-    CardViewData upgraded = cards_[focusedIndex_];
-    if (upgraded.name.empty() ||
-        upgraded.name.back() != '+') {
-        upgraded.name += "+";
-    }
-    if (!upgraded.upgradedDescription.empty()) {
-        upgraded.description = upgraded.upgradedDescription;
-    }
-    const auto definition = cardCatalog().find(upgraded.artworkId + "+");
-    if (definition != cardCatalog().end()) {
-        const auto& card = definition->second;
-        upgraded.name = card.name;
-        upgraded.type = cardTypeName(card.type);
-        upgraded.description = cardDescription(card);
-        upgraded.cost = card.cost;
-        upgraded.artworkId = card.id;
-    }
-    upgraded.instanceId += "-upgrade-preview";
-    upgraded.playable = true;
+    const auto& current = cards_[focusedIndex_];
+    const auto definition = cardCatalog().find(current.artworkId + "+");
+    if (definition == cardCatalog().end()) return;
+    const auto upgraded = cardViewData(definition->second, current.characterId,
+                                       current.instanceId + "-upgrade-preview");
     previewAfter_ = CardView::create(upgraded);
     previewAfter_->setInteractionEnabled(false);
     previewAfter_->setCardScale(1.70f);
@@ -584,25 +493,9 @@ void CardGridPanel::rebuildSelectionPreview() {
     selectionPreview_->addChild(selectionArrows_, 3);
 }
 
-void CardGridPanel::updateGridPosition() {
-    if (cardLayer_) {
-        cardLayer_->setPosition(Vec2(0.0f, -gridOffset_));
-    }
-    if (scrollTrain_) {
-        const Size visible = Director::getInstance()->getVisibleSize();
-        const Vec2 origin = Director::getInstance()->getVisibleOrigin();
-        scrollTrain_->setVisible(maxGridOffset_ > 0.0f);
-        if (maxGridOffset_ > 0.0f) {
-            const float progress = gridOffset_ / maxGridOffset_;
-            scrollTrain_->setPosition(Vec2(
-                origin.x + visible.width - 22.0f,
-                origin.y + visible.height - 160.0f -
-                    progress * (visible.height - 330.0f)));
-        }
-    }
-    if (scrollTrack_) {
-        scrollTrack_->setVisible(maxGridOffset_ > 0.0f);
-    }
+void CardGridPanel::scrollBy(float delta) {
+    const float y = cardLayer_->getPositionY() + delta;
+    cardLayer_->setPositionY(std::clamp(y, 0.f, maxGridOffset_));
 }
 
 }  // namespace frontend::ui

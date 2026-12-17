@@ -17,6 +17,21 @@ void require(bool value, const char* error) {
 
 int main() {
     try {
+        for (const auto& [id, definition] : cardCatalog()) {
+            const auto grid = frontend::ui::cardViewData(definition, "silent", "grid");
+            CardInstance instance{};
+            instance.instanceId = "hand";
+            instance.definitionId = id;
+            instance.currentCost = definition.cost + 1;
+            instance.playable = false;
+            const auto hand = frontend::ui::battleCardData(definition, "silent", instance);
+            require(grid.artworkId == id && hand.artworkId == id && grid.name == hand.name &&
+                    grid.description == hand.description && grid.type == hand.type &&
+                    grid.requiresTarget == hand.requiresTarget && grid.dragToEnemy == hand.dragToEnemy,
+                    "Grid and hand presentation differ");
+            require(grid.cost == definition.cost && grid.playable && hand.instanceId == "hand" &&
+                    hand.cost == instance.currentCost && !hand.playable, "Battle card state lost");
+        }
         for (int seed = 1; seed <= 256; ++seed) {
             for (bool playPoison : {false, true}) {
                 auto config = demoBattle(seed, false);

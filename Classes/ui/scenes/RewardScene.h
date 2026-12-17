@@ -1,6 +1,7 @@
 #pragma once
 
 #include <string>
+#include <vector>
 
 #include "cocos2d.h"
 
@@ -20,17 +21,17 @@ private:
     void takeReward(const std::string& id, bool relic);
     void skipReward();
     void showPotionChoices();
-    void leaveReward();
-    bool buildDemoReward();
-    bool buildNetworkReward();
+    void showCardChoices(const std::vector<std::string>& choices);
+    void showRelicChoices(const std::vector<std::string>& choices);
+    void claimPotion();
+    void continueSolo();
     void syncNetworkReward();
-    void submitNetworkReward(const std::string& action, const std::string& id = {});
+    void submitNetworkReward(const std::string& action, const std::string& id = {}, std::size_t slot = 0);
     void openHudMap();
     void showHudDeck();
 
     bool multiplayer_ = false;
     bool localPlayerIsHost_ = true;
-    bool networkMode_ = false;
     bool networkActionPending_ = false;
     bool networkPotionPresent_ = false;
     std::string networkRewardError_;

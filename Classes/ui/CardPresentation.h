@@ -7,6 +7,15 @@
 
 namespace frontend::ui {
 
+struct CardViewData {
+    std::string characterId, instanceId, name, type, description;
+    int cost = 0;
+    bool requiresTarget = false;
+    bool playable = true;
+    std::string artworkId;
+    bool dragToEnemy = false;
+};
+
 inline std::string cardTypeName(CardType type) {
     if (type == CardType::Attack) {
         return "攻击";
@@ -17,21 +26,21 @@ inline std::string cardTypeName(CardType type) {
     return "技能";
 }
 
+inline ItemDefinition keywordInfo(const std::string& id) {
+    auto entry = gameplayData().keywords.at(id);
+    if (id == "Weak") entry.description = "造成的攻击伤害降低 25%。";
+    if (id == "Vulnerable") entry.description = "受到的攻击伤害增加 50%。";
+    if (id == "Discard") entry.description = "将手牌移入弃牌堆，洗牌后可以再次抽到。";
+    if (id == "Poison") entry.description = "回合开始时失去等同于中毒层数的生命，然后中毒减少 1 层。";
+    if (id == "ConditionalDamage") entry.description = "目标中毒时，额外造成卡牌上标明的伤害。";
+    return entry;
+}
+
 inline std::vector<ItemDefinition> cardKeywords(const CardDefinition& card) {
     std::vector<ItemDefinition> entries;
     for (const auto& id : card.keywordIds) {
         if (id == "Damage" || id == "Block" || id == "Draw" || id == "Exhaust") continue;
-        auto entry = gameplayData().keywords.at(id);
-        if (id == "Weak") {
-            entry.description = "造成的攻击伤害降低 25%。";
-        }
-        if (id == "Vulnerable") {
-            entry.description = "受到的攻击伤害增加 50%。";
-        }
-        if (id == "Discard") entry.description = "将手牌移入弃牌堆，洗牌后可以再次抽到。";
-        if (id == "Poison") entry.description = "回合开始时失去等同于中毒层数的生命，然后中毒减少 1 层。";
-        if (id == "ConditionalDamage") entry.description = "目标中毒时，额外造成卡牌上标明的伤害。";
-        entries.push_back(entry);
+        entries.push_back(keywordInfo(id));
     }
     if (card.destination == Destination::Exhaust)
         entries.push_back({"消耗", "打出后移入消耗堆，本场战斗不再洗回抽牌堆。", ""});
@@ -115,6 +124,21 @@ inline std::string cardDescription(
     }
     if (includeDestination && shown.destination == Destination::Exhaust) result += "。消耗";
     return result.empty() ? "无额外效果" : result;
+}
+
+inline CardViewData cardViewData(const CardDefinition& card, const std::string& character,
+                                 const std::string& instanceId) {
+    const bool single = card.target == TargetType::SingleEnemy;
+    return {character, instanceId, card.name, cardTypeName(card.type), cardDescription(card),
+            card.cost, single, true, card.id, single || card.target == TargetType::AllEnemies};
+}
+
+inline CardViewData battleCardData(const CardDefinition& card, const std::string& character,
+                                   const CardInstance& instance) {
+    auto view = cardViewData(card, character, instance.instanceId);
+    view.cost = instance.currentCost;
+    view.playable = instance.playable;
+    return view;
 }
 
 }  // namespace frontend::ui

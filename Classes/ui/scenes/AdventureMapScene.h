@@ -6,6 +6,8 @@
 
 #include "cocos2d.h"
 
+struct MapNode;
+
 namespace frontend {
 
 class AdventureMapScene : public cocos2d::Scene {
@@ -19,25 +21,16 @@ public:
     bool initWithOptions(bool multiplayer, bool localPlayerIsHost);
 
 private:
-    bool buildSinglePlayerMap();
-    bool buildCoreMap();
-    bool buildCoreMapScrollable();
-    bool buildMultiplayerMap();
-    void openBattle(bool boss);
-    void selectMultiplayerNode(const std::string& nodeId);
+    void buildMap(const std::vector<MapNode>& nodes, const std::vector<int>& available, int current);
+    void addLegend(float mapLeft, float mapWidth);
+    void enableMapScroll();
     void chooseNetworkNode(int nodeId);
     void syncNetworkChapter();
-    void chooseMapNode(const std::string& nodeId);
     void chooseCoreNode(int nodeId);
     void enterCoreNode(int nodeId);
-    void showCoreShop();
-    void showCoreDeck();
-    void showNetworkDeck();
-    void setCoreMapScroll(float offset);
-    void updateCoreMapScroll();
-    void simulateTeammateSelection();
-    void enterSelectedNode();
-    void refreshRouteMarkers();
+    void showDeck();
+    void setMapScroll(float offset);
+    void updateMapScroll();
     void updateHint(const std::string& text);
 
     bool multiplayer_ = false;
@@ -53,17 +46,14 @@ private:
     bool networkBattleSnapshotRequested_ = false;
     float guestMapSyncElapsed_ = 0.0f;
     cocos2d::Label* hint_ = nullptr;
-    cocos2d::Label* consensusLabel_ = nullptr;
-    cocos2d::Node* routeMarkerLayer_ = nullptr;
-    cocos2d::Node* coreMapCanvas_ = nullptr;
+    cocos2d::Node* mapCanvas_ = nullptr;
     bool deckPanelOpen_ = false;
-    float coreMapScroll_ = 0.0f;
-    float coreMapScrollMax_ = 0.0f;
-    float coreMapViewportHeight_ = 0.0f;
-    float coreMapDragStartY_ = 0.0f;
-    float coreMapDragLastY_ = 0.0f;
-    bool coreMapDragging_ = false;
-    std::vector<cocos2d::Vec2> nodePositions_;
+    float mapScroll_ = 0.0f;
+    float mapScrollMax_ = 0.0f;
+    float mapViewportHeight_ = 0.0f;
+    float mapDragStartY_ = 0.0f;
+    float mapDragLastY_ = 0.0f;
+    bool mapDragging_ = false;
 };
 
 }  // namespace frontend

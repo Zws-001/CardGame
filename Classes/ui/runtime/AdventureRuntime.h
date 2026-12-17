@@ -51,7 +51,6 @@ public:
     bool rest();
     bool claimTreasure();
 
-    std::string displayCharacterId() const;
 
 private:
     AdventureRuntime() = default;

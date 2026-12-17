@@ -24,7 +24,6 @@ public:
         const std::string& cardInstanceId,
         bool requiresTarget,
         bool playable);
-    bool chooseTarget(const std::string& targetId);
     void cancelSelection();
     bool beginCommand();
     void commandRejected();
@@ -36,7 +35,6 @@ public:
 private:
     BattleUiState state_ = BattleUiState::Idle;
     std::string selectedCardId_;
-    std::string selectedTargetId_;
 };
 
 }  // namespace frontend::ui

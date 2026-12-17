@@ -4,25 +4,27 @@
 #include <string>
 
 #include "cocos2d.h"
+#include "ui/CardPresentation.h"
 
 namespace frontend::ui {
 
-struct CardViewData {
-    std::string characterId;
-    std::string instanceId;
-    std::string name;
-    std::string type;
-    std::string description;
-    int cost = 0;
-    bool requiresTarget = false;
-    bool playable = true;
-    std::string artworkId;
-    bool dragToEnemy = false;
-    std::string upgradedDescription;
+// Labels and sprites are owned by the card node. Each view keeps its own input and frame.
+class CardFace {
+public:
+    enum class Style { Grid, Hand };
+    void build(cocos2d::Node* parent, const CardViewData& data, Style style);
+    void refresh(bool affordable, uint8_t opacity);
+
+private:
+    bool hand_ = false;
+    cocos2d::Sprite* artwork_ = nullptr;
+    cocos2d::Label* cost_ = nullptr;
+    cocos2d::Label* title_ = nullptr;
+    cocos2d::Label* shadow_ = nullptr;
+    cocos2d::Label* type_ = nullptr;
+    cocos2d::Label* description_ = nullptr;
 };
 
-cocos2d::Label* addCardText(cocos2d::Node* card, const CardViewData& data,
-                            bool battle, const cocos2d::Color4B& color);
 void showCardKeywords(cocos2d::Node* card, const std::string& id, bool visible);
 
 class CardView : public cocos2d::Node {
@@ -31,40 +33,26 @@ public:
     bool initWithData(const CardViewData& data);
 
     void setSelected(bool selected);
-    void setPlayable(bool playable);
-    void setEnergyAvailable(int energy);
     void setInteractionEnabled(bool enabled);
-    void setTurnEnded(bool ended);
     void setCardScale(float scale);
-    const std::string& instanceId() const;
     void setClickHandler(std::function<void(const std::string&)> handler);
-    void setDragHandler(
-        std::function<void(const std::string&, const cocos2d::Vec2&)> handler);
 
 private:
     bool onTouchBegan(cocos2d::Touch* touch, cocos2d::Event* event);
-    void onTouchMoved(cocos2d::Touch* touch, cocos2d::Event* event);
     void onTouchEnded(cocos2d::Touch* touch, cocos2d::Event* event);
-    void refreshVisual();
+    bool containsPoint(const cocos2d::Vec2& world) const;
+    void updateScale();
+    void refreshFrame();
 
     CardViewData data_;
     cocos2d::DrawNode* background_ = nullptr;
-    cocos2d::Sprite* artwork_ = nullptr;
-    cocos2d::Sprite* energyOrb_ = nullptr;
-    cocos2d::Label* costLabel_ = nullptr;
-    cocos2d::Label* nameLabel_ = nullptr;
-    cocos2d::Label* typeLabel_ = nullptr;
-    cocos2d::Label* descriptionLabel_ = nullptr;
+    CardFace face_;
     std::function<void(const std::string&)> clickHandler_;
-    std::function<void(const std::string&, const cocos2d::Vec2&)> dragHandler_;
     bool selected_ = false;
     bool pressed_ = false;
     bool hovered_ = false;
-    bool dragged_ = false;
     bool interactionEnabled_ = true;
-    int energyAvailable_ = 99;
     float baseScale_ = 1.0f;
-    cocos2d::Vec2 touchStartWorld_;
 };
 
 }  // namespace frontend::ui

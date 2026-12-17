@@ -64,69 +64,16 @@ bool BattleCardView::initWithData(const CardViewData& data) {
     }
     data_ = data;
     setContentSize(Size(kCardWidth, kCardHeight));
-    // Card artwork and hit geometry are centered on the node origin.
-    setAnchorPoint(Vec2::ZERO);
-    setCascadeColorEnabled(true);
-    setCascadeOpacityEnabled(true);
-
     background_ = DrawNode::create();
     addChild(background_, 0);
 
-    std::string artPath =
-        AssetLibrary::cardArtworkById(data_.artworkId);
-    if (artPath.empty()) {
-        artPath =
-            AssetLibrary::cardArtwork(data_.characterId, data_.name);
-    }
-    if (artPath.empty()) {
-        artPath = AssetLibrary::cardArtwork(data_.characterId, "打击");
-    }
-    artwork_ = AssetLibrary::createSprite(
-        artPath,
-        Size(kCardWidth - 24.0f, 126.0f));
-    if (artwork_) {
-        artwork_->setPosition(Vec2(0.0f, 26.0f));
-        addChild(artwork_, 1);
-    }
-
-    energyOrb_ = AssetLibrary::createSprite(
-        AssetLibrary::uiArtwork(
-            data_.characterId == "silent"
-                ? "card_energy_silent"
-                : "card_energy_ironclad"),
-        Size(44.0f, 44.0f));
-    if (energyOrb_) {
-        energyOrb_->setPosition(Vec2(-60.0f, 107.0f));
-        addChild(energyOrb_, 3);
-    }
-
+    face_.build(this, data_, CardFace::Style::Hand);
     auto artFrame = DrawNode::create();
     artFrame->drawRect(
         Vec2(-76.0f, -37.0f),
         Vec2(76.0f, 89.0f),
         toColor4F(Color4B(87, 61, 38, 220)));
     addChild(artFrame, 2);
-
-    costLabel_ = makeLabel(
-        std::to_string(data_.cost), 23.0f, Color4B(251, 240, 206, 255));
-    costLabel_->setPosition(Vec2(-60.0f, 107.0f));
-    addChild(costLabel_, 4);
-
-    nameShadow_ = makeLabel(
-        data_.name, 18.0f, Color4B(12, 15, 15, 225));
-    nameShadow_->setPosition(Vec2(17.0f, 105.0f));
-    addChild(nameShadow_, 3);
-    nameLabel_ = makeLabel(
-        data_.name, 18.0f, Color4B(249, 238, 214, 255));
-    nameLabel_->setPosition(Vec2(16.0f, 107.0f));
-    addChild(nameLabel_, 4);
-
-    typeLabel_ = makeLabel(
-        data_.type, 14.0f, Color4B(249, 237, 208, 255));
-    typeLabel_->setPosition(Vec2(0.0f, -56.0f));
-    addChild(typeLabel_, 4);
-
-    descriptionLabel_ = addCardText(this, data_, true, Color4B(236, 231, 207, 255));
 
     refreshVisual();
 
@@ -156,11 +103,6 @@ void BattleCardView::setHovered(bool hovered) {
     refreshVisual();
 }
 
-void BattleCardView::setPlayable(bool playable) {
-    data_.playable = playable;
-    refreshVisual();
-}
-
 void BattleCardView::setEnergyAvailable(int energy) {
     energyAvailable_ = energy;
     refreshVisual();
@@ -175,7 +117,7 @@ void BattleCardView::setTurnEnded(bool ended) {
     if (ended) setHovered(false);
     interactionEnabled_ = !ended;
     turnEnded_ = ended;
-    setSelected(false);
+    selected_ = false;
     setColor(ended ? Color3B(130, 130, 130) : Color3B::WHITE);
     setOpacity(ended ? 155 : 255);
     refreshVisual();
@@ -355,18 +297,7 @@ void BattleCardView::refreshVisual() {
 
     const uint8_t opacity =
         data_.playable && !turnEnded_ ? 255 : 145;
-    costLabel_->setTextColor(
-        data_.cost > energyAvailable_
-            ? Color4B(255, 83, 66, 255)
-            : Color4B(251, 240, 206, 255));
-    costLabel_->setOpacity(opacity);
-    nameLabel_->setOpacity(opacity);
-    nameShadow_->setOpacity(opacity);
-    typeLabel_->setOpacity(opacity);
-    descriptionLabel_->setOpacity(opacity);
-    if (artwork_) {
-        artwork_->setOpacity(opacity);
-    }
+    face_.refresh(data_.cost <= energyAvailable_, opacity);
 }
 
 }  // namespace frontend::ui

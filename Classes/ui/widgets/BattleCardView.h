@@ -15,7 +15,6 @@ public:
 
     void setSelected(bool selected);
     void setHovered(bool hovered);
-    void setPlayable(bool playable);
     void setEnergyAvailable(int energy);
     void setInteractionEnabled(bool enabled);
     void setTurnEnded(bool ended);
@@ -34,13 +33,7 @@ private:
 
     CardViewData data_;
     cocos2d::DrawNode* background_ = nullptr;
-    cocos2d::Sprite* artwork_ = nullptr;
-    cocos2d::Sprite* energyOrb_ = nullptr;
-    cocos2d::Label* costLabel_ = nullptr;
-    cocos2d::Label* nameLabel_ = nullptr;
-    cocos2d::Label* nameShadow_ = nullptr;
-    cocos2d::Label* typeLabel_ = nullptr;
-    cocos2d::Label* descriptionLabel_ = nullptr;
+    CardFace face_;
     std::function<void(const std::string&)> clickHandler_;
     std::function<void(const std::string&, const cocos2d::Vec2&)> dragHandler_;
     bool selected_ = false;

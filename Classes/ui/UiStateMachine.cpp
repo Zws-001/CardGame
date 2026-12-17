@@ -28,35 +28,18 @@ bool UiStateMachine::selectCard(
         return false;
     }
     selectedCardId_ = cardInstanceId;
-    selectedTargetId_.clear();
     state_ = requiresTarget
                  ? BattleUiState::TargetSelecting
                  : BattleUiState::CardSelected;
     return true;
 }
 
-bool UiStateMachine::chooseTarget(const std::string& targetId) {
-    if (state_ != BattleUiState::TargetSelecting || targetId.empty()) {
-        return false;
-    }
-    selectedTargetId_ = targetId;
-    return true;
-}
-
 void UiStateMachine::cancelSelection() {
-    if (state_ == BattleUiState::Pending) {
-        return;
-    }
-    selectedCardId_.clear();
-    selectedTargetId_.clear();
-    state_ = BattleUiState::Idle;
+    if (canAcceptInput()) reset();
 }
 
 bool UiStateMachine::beginCommand() {
-    if (selectedCardId_.empty() ||
-        state_ == BattleUiState::Pending ||
-        state_ == BattleUiState::Finished ||
-        state_ == BattleUiState::Disconnected) {
+    if (selectedCardId_.empty() || !canAcceptInput()) {
         return false;
     }
     state_ = BattleUiState::Pending;
@@ -64,34 +47,26 @@ bool UiStateMachine::beginCommand() {
 }
 
 void UiStateMachine::commandRejected() {
-    if (state_ == BattleUiState::Pending) {
-        selectedCardId_.clear();
-        selectedTargetId_.clear();
-        state_ = BattleUiState::Idle;
-    }
+    if (state_ == BattleUiState::Pending) reset();
 }
 
 void UiStateMachine::endTurn() {
     selectedCardId_.clear();
-    selectedTargetId_.clear();
     state_ = BattleUiState::WaitingForTeammate;
 }
 
 void UiStateMachine::finish() {
     selectedCardId_.clear();
-    selectedTargetId_.clear();
     state_ = BattleUiState::Finished;
 }
 
 void UiStateMachine::disconnect() {
     selectedCardId_.clear();
-    selectedTargetId_.clear();
     state_ = BattleUiState::Disconnected;
 }
 
 void UiStateMachine::reset() {
     selectedCardId_.clear();
-    selectedTargetId_.clear();
     state_ = BattleUiState::Idle;
 }
 

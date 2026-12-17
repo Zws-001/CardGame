@@ -19,7 +19,7 @@ constexpr float kCardHeight = 228.0f;
 
 }  // namespace
 
-Label* addCardText(Node* card, const CardViewData& data, bool battle, const Color4B& color) {
+static Label* addCardText(Node* card, const CardViewData& data, bool battle, const Color4B& color) {
     const auto found = cardCatalog().find(data.artworkId);
     std::string line;
     if (found != cardCatalog().end()) {
@@ -46,6 +46,63 @@ Label* addCardText(Node* card, const CardViewData& data, bool battle, const Colo
         card->addChild(keywords, 3, "keyword-row");
     }
     return text;
+}
+
+void CardFace::build(Node* parent, const CardViewData& data, Style style) {
+    hand_ = style == Style::Hand;
+    // Card artwork, labels and hit geometry share the node's centered origin.
+    parent->setAnchorPoint(Vec2::ZERO);
+    parent->setCascadeColorEnabled(true);
+    parent->setCascadeOpacityEnabled(true);
+    const bool upgraded = !data.name.empty() && data.name.back() == '+';
+    auto path = AssetLibrary::cardArtworkById(data.artworkId);
+    if (path.empty()) path = AssetLibrary::cardArtwork(data.characterId, data.name);
+    if (path.empty() && hand_) path = AssetLibrary::cardArtwork(data.characterId, "打击");
+    const Size artSize(parent->getContentSize().width - (hand_ ? 24.f : 14.f), hand_ ? 126.f : 118.f);
+    artwork_ = AssetLibrary::createSprite(path, artSize);
+    if (artwork_) {
+        artwork_->setPosition(0.f, hand_ ? 26.f : 18.f);
+        parent->addChild(artwork_, 1);
+    }
+
+    const Vec2 costPosition = hand_ ? Vec2(-60, 107) : Vec2(-54, 90);
+    const float size = hand_ ? 44.f : 34.f;
+    auto* orb = AssetLibrary::createSprite(AssetLibrary::uiArtwork(
+        data.characterId == "silent" ? "card_energy_silent" : "card_energy_ironclad"), Size(size, size));
+    if (orb) {
+        orb->setPosition(costPosition);
+        parent->addChild(orb, 3);
+    }
+    cost_ = makeLabel(std::to_string(data.cost), hand_ ? 23.f : 22.f, Color4B::WHITE);
+    cost_->setPosition(costPosition);
+    parent->addChild(cost_, 4);
+
+    if (hand_) {
+        shadow_ = makeLabel(data.name, 18.f, Color4B(12, 15, 15, 225));
+        shadow_->setPosition(17.f, 105.f);
+        parent->addChild(shadow_, 3);
+    }
+    const auto titleColor = hand_ ? Color4B(249, 238, 214, 255) :
+        upgraded ? Color4B(105, 235, 121, 255) : Color4B(247, 238, 215, 255);
+    title_ = makeLabel(data.name, hand_ ? 18.f : 20.f, titleColor);
+    title_->setPosition(hand_ ? Vec2(16, 107) : Vec2(17, 90));
+    parent->addChild(title_, hand_ ? 4 : 2);
+    type_ = makeLabel(data.type, hand_ ? 14.f : 15.f,
+        hand_ ? Color4B(249, 237, 208, 255) : Color4B(225, 220, 196, 255));
+    type_->setPosition(0.f, hand_ ? -56.f : -53.f);
+    parent->addChild(type_, hand_ ? 4 : 2);
+    description_ = addCardText(parent, data, hand_, !hand_ && upgraded
+        ? Color4B(117, 238, 125, 255) : Color4B(236, 231, 207, 255));
+}
+
+void CardFace::refresh(bool affordable, uint8_t opacity) {
+    const auto normal = hand_ ? Color4B(251, 240, 206, 255) : Color4B(244, 235, 205, 255);
+    const auto warning = hand_ ? Color4B(255, 83, 66, 255) : Color4B(255, 92, 74, 255);
+    cost_->setTextColor(affordable ? normal : warning);
+    for (auto* label : {cost_, title_, shadow_, type_, description_}) {
+        if (label) label->setOpacity(opacity);
+    }
+    if (hand_ && artwork_) artwork_->setOpacity(opacity);
 }
 
 void showCardKeywords(Node* card, const std::string& id, bool visible) {
@@ -119,79 +176,18 @@ bool CardView::initWithData(const CardViewData& data) {
 
     data_ = data;
     setContentSize(Size(kCardWidth, kCardHeight));
-    // All card art, labels and hit geometry are centered on the node origin.
-    // A middle anchor would shift the entire visual left and down by half a
-    // card, which caused reward and grid cards to appear off-center.
-    setAnchorPoint(Vec2::ZERO);
-    setCascadeColorEnabled(true);
-    setCascadeOpacityEnabled(true);
+    face_.build(this, data_, CardFace::Style::Grid);
 
-    const Color4B frameColor =
-        characterCardFrame(data_.characterId);
-    background_ = makePanel(
-        Size(kCardWidth, kCardHeight),
-        characterCardBody(data_.characterId),
-        frameColor);
-    addChild(background_, 0);
-
-    std::string artPath =
-        AssetLibrary::cardArtworkById(data_.artworkId);
-    if (artPath.empty()) {
-        artPath = AssetLibrary::cardArtwork(
-            data_.characterId, data_.name);
-    }
-    artwork_ = AssetLibrary::createSprite(
-        artPath, Size(kCardWidth - 14.0f, 118.0f));
-    if (artwork_) {
-        artwork_->setPosition(Vec2(0.0f, 18.0f));
-        addChild(artwork_, 1);
-    }
-
-    energyOrb_ = AssetLibrary::createSprite(
-        AssetLibrary::uiArtwork(
-            data_.characterId == "silent"
-                ? "card_energy_silent"
-                : "card_energy_ironclad"),
-        Size(34.0f, 34.0f));
-    if (energyOrb_) {
-        energyOrb_->setPosition(Vec2(-54.0f, 90.0f));
-        addChild(energyOrb_, 3);
-    }
-
-    costLabel_ = makeLabel(
-        std::to_string(data_.cost),
-        22.0f,
-        Color4B(244, 235, 205, 255));
-    costLabel_->setPosition(Vec2(-54.0f, 90.0f));
-    addChild(costLabel_, 4);
-
-    nameLabel_ = makeLabel(
-        data_.name,
-        20.0f,
-        !data_.name.empty() && data_.name.back() == '+'
-            ? Color4B(105, 235, 121, 255)
-            : Color4B(247, 238, 215, 255));
-    nameLabel_->setPosition(Vec2(17.0f, 90.0f));
-    addChild(nameLabel_, 2);
-
-    typeLabel_ = makeLabel(
-        data_.type,
-        15.0f,
-        Color4B(225, 220, 196, 255));
-    typeLabel_->setPosition(Vec2(0.0f, -53.0f));
-    addChild(typeLabel_, 2);
-
-    descriptionLabel_ = addCardText(this, data_, false,
-        !data_.name.empty() && data_.name.back() == '+'
-            ? Color4B(117, 238, 125, 255)
-            : Color4B(236, 231, 207, 255));
-
-    refreshVisual();
+    face_.refresh(true, data_.playable ? 255 : 115);
+    refreshFrame();
 
     auto listener = EventListenerTouchOneByOne::create();
     listener->setSwallowTouches(true);
     listener->onTouchBegan = CC_CALLBACK_2(CardView::onTouchBegan, this);
-    listener->onTouchMoved = CC_CALLBACK_2(CardView::onTouchMoved, this);
+    listener->onTouchCancelled = [this](Touch*, Event*) {
+        pressed_ = false;
+        updateScale();
+    };
     listener->onTouchEnded = CC_CALLBACK_2(CardView::onTouchEnded, this);
     _eventDispatcher->addEventListenerWithSceneGraphPriority(listener, this);
 
@@ -201,69 +197,33 @@ bool CardView::initWithData(const CardViewData& data) {
         if (!mouse) {
             return;
         }
-        const Vec2 local =
-            convertToNodeSpace(mouse->getLocationInView());
-        const bool inside = Rect(
-                       -kCardWidth * 0.5f,
-                       -kCardHeight * 0.5f,
-                       kCardWidth,
-                       kCardHeight)
-                       .containsPoint(local);
+        const bool inside = containsPoint(mouse->getLocationInView());
         if (inside != hovered_) {
             hovered_ = inside;
-            if (interactionEnabled_) refreshVisual();
+            if (interactionEnabled_ && !pressed_) updateScale();
         }
         showCardKeywords(this, data_.artworkId, hovered_ && !pressed_);
     };
+    mouseListener->onMouseScroll = mouseListener->onMouseMove;
     _eventDispatcher->addEventListenerWithSceneGraphPriority(
         mouseListener, this);
     return true;
 }
 
 void CardView::setSelected(bool selected) {
+    if (selected_ == selected) return;
     selected_ = selected;
-    refreshVisual();
-}
-
-void CardView::setPlayable(bool playable) {
-    data_.playable = playable;
-    refreshVisual();
-}
-
-void CardView::setEnergyAvailable(int energy) {
-    energyAvailable_ = energy;
-    refreshVisual();
+    refreshFrame();
+    updateScale();
 }
 
 void CardView::setInteractionEnabled(bool enabled) {
     interactionEnabled_ = enabled;
 }
 
-void CardView::setTurnEnded(bool ended) {
-    interactionEnabled_ = !ended;
-    if (!ended) {
-        setScale(1.0f);
-        setOpacity(255);
-        setColor(Color3B::WHITE);
-        return;
-    }
-
-    setSelected(false);
-    runAction(Spawn::create(
-        MoveBy::create(0.24f, Vec2(0.0f, -48.0f)),
-        ScaleTo::create(0.24f, 0.86f),
-        FadeTo::create(0.24f, 130),
-        TintTo::create(0.24f, 145, 145, 145),
-        nullptr));
-}
-
 void CardView::setCardScale(float scale) {
     baseScale_ = scale;
-    refreshVisual();
-}
-
-const std::string& CardView::instanceId() const {
-    return data_.instanceId;
+    updateScale();
 }
 
 void CardView::setClickHandler(
@@ -271,39 +231,26 @@ void CardView::setClickHandler(
     clickHandler_ = std::move(handler);
 }
 
-void CardView::setDragHandler(
-    std::function<void(const std::string&, const Vec2&)> handler) {
-    dragHandler_ = std::move(handler);
+bool CardView::containsPoint(const Vec2& world) const {
+    for (const Node* node = this; node; node = node->getParent()) {
+        if (!node->isVisible()) return false;
+        const auto* clip = dynamic_cast<const ClippingRectangleNode*>(node);
+        if (clip && clip->isClippingEnabled() &&
+            !clip->getClippingRegion().containsPoint(clip->convertToNodeSpace(world))) return false;
+    }
+    return Rect(-kCardWidth / 2, -kCardHeight / 2, kCardWidth, kCardHeight)
+        .containsPoint(convertToNodeSpace(world));
 }
 
 bool CardView::onTouchBegan(Touch* touch, Event*) {
     if (!data_.playable || !interactionEnabled_) {
         return false;
     }
-    const Vec2 local = convertToNodeSpace(touch->getLocation());
-    if (!Rect(
-            -kCardWidth * 0.5f,
-            -kCardHeight * 0.5f,
-            kCardWidth,
-            kCardHeight)
-             .containsPoint(local)) {
-        return false;
-    }
+    if (!containsPoint(touch->getLocation())) return false;
     pressed_ = true;
     showCardKeywords(this, data_.artworkId, false);
-    dragged_ = false;
-    touchStartWorld_ = touch->getLocation();
     setScale(baseScale_ * 1.08f);
     return true;
-}
-
-void CardView::onTouchMoved(Touch* touch, Event*) {
-    if (!pressed_) {
-        return;
-    }
-    if (touch->getLocation().distance(touchStartWorld_) > 22.0f) {
-        dragged_ = true;
-    }
 }
 
 void CardView::onTouchEnded(Touch* touch, Event*) {
@@ -311,48 +258,26 @@ void CardView::onTouchEnded(Touch* touch, Event*) {
         return;
     }
     pressed_ = false;
-    refreshVisual();
-
-    if (dragged_ && dragHandler_) {
-        dragHandler_(data_.instanceId, touch->getLocation());
-        return;
-    }
-
-    const Vec2 local = convertToNodeSpace(touch->getLocation());
-    if (Rect(
-            -kCardWidth * 0.5f,
-            -kCardHeight * 0.5f,
-            kCardWidth,
-            kCardHeight)
-            .containsPoint(local) &&
-        clickHandler_) {
-        clickHandler_(data_.instanceId);
+    updateScale();
+    if (containsPoint(touch->getLocation()) && clickHandler_) {
+        // A purchase can rebuild the shop and release this card.
+        auto click = clickHandler_;
+        const auto id = data_.instanceId;
+        click(id);
     }
 }
 
-void CardView::refreshVisual() {
-    if (!background_) {
-        return;
-    }
-
-    removeChild(background_, true);
+void CardView::refreshFrame() {
+    if (background_) removeChild(background_, true);
     background_ = makePanel(
         Size(kCardWidth, kCardHeight),
         characterCardBody(data_.characterId),
         selected_ ? Color4B(231, 190, 94, 255)
                   : characterCardFrame(data_.characterId));
     addChild(background_, 0);
-    background_->setLocalZOrder(0);
+}
 
-    const uint8_t opacity = data_.playable ? 255 : 115;
-    costLabel_->setTextColor(
-        data_.cost > energyAvailable_
-            ? Color4B(255, 92, 74, 255)
-            : Color4B(244, 235, 205, 255));
-    costLabel_->setOpacity(opacity);
-    nameLabel_->setOpacity(opacity);
-    typeLabel_->setOpacity(opacity);
-    descriptionLabel_->setOpacity(opacity);
+void CardView::updateScale() {
     setScale(
         baseScale_ *
         (selected_ ? 1.04f : (hovered_ ? 1.06f : 1.0f)));

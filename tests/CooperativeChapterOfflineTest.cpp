@@ -166,9 +166,18 @@ int main() {
             for (const auto actor : {1u, 2u}) {
                 const auto rewards=game.chapterView(actor);
                 if (rewards.at("potionReward").at("present").get<bool>()) {
+                    const auto partner = actor == 1 ? 2u : 1u;
+                    const auto partnerBag = game.chapterView(partner).at("potionIds");
+                    auto expected = rewards.at("potionIds");
+                    if (rewards.at("potionSlotsFree").get<int>() > 0)
+                        expected.push_back(rewards.at("potionReward").at("potionId"));
                     const auto action=rewards.at("potionSlotsFree").get<int>()?"CLAIM_POTION_REWARD":"SKIP_POTION_REWARD";
                     require(game.chapterCommand("CHAPTER_ACTION_REQ",runId,actor,
                         {{"action",action},{"expectedRevision",rewards.at("revision")}},members).errorCode=="OK","Potion decision");
+                    const auto updated = game.chapterView(actor);
+                    require(updated.at("potionIds") == expected && !updated.at("potionReward").at("present").get<bool>() &&
+                            updated.at("phase") == rewards.at("phase") && game.chapterView(partner).at("potionIds") == partnerBag,
+                            "Potion decision changed partner bag or skipped an unclaimed reward");
                 }
                 const auto own = game.chapterView(actor);
                 const auto phase = own.at("phase").get<std::string>();

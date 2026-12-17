@@ -15,11 +15,12 @@ public:
     bool init() override;
 
     void setCards(const std::vector<CardViewData>& cards);
+    std::size_t cardCount() const { return cards_.size(); }
     void setEnergyAvailable(int energy);
     void select(const std::string& instanceId);
     void clearSelection();
     void removeCard(const std::string& instanceId);
-    void shatterCard(const std::string& instanceId);
+    void shatterCard();
     void setTurnEnded(bool ended);
     void setSelectionHandler(
         std::function<void(const std::string&)> handler);

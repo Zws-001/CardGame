@@ -38,6 +38,13 @@ bool HandView::init() {
 }
 
 void HandView::setCards(const std::vector<CardViewData>& data) {
+    // The submitted card has already left the hand. Preserve the remaining
+    // nodes and their motion when the confirmation arrives.
+    if (cards_.size() == data.size()) {
+        std::size_t i = 0;
+        while (i < data.size() && cards_[i]->refreshIfSameCard(data[i])) ++i;
+        if (i == data.size()) return;
+    }
     for (auto* card : cards_) {
         card->setHovered(false);
         card->stopAllActions();
@@ -45,9 +52,6 @@ void HandView::setCards(const std::vector<CardViewData>& data) {
         removeChild(card, false);
     }
     cards_.clear();
-    basePositions_.clear();
-    baseRotations_.clear();
-    baseZOrders_.clear();
     selectedId_.clear();
     hoveredId_.clear();
 
@@ -69,17 +73,6 @@ void HandView::setCards(const std::vector<CardViewData>& data) {
         cards_.push_back(card);
     }
     layoutCards();
-    if (!turnEnded_) {
-        for (auto* card : cards_) {
-            // A mouse-hover layout can call stopAllActions() immediately after
-            // a snapshot rebuild. Starting from opacity 0 would then leave every
-            // new card permanently invisible, so entry animation only changes
-            // scale while the cards remain fully opaque.
-            card->setOpacity(255);
-            card->setScale(0.9f);
-            card->runAction(ScaleTo::create(0.16f, 1.0f));
-        }
-    }
 }
 
 void HandView::setEnergyAvailable(int energy) {
@@ -118,12 +111,6 @@ void HandView::removeCard(const std::string& instanceId) {
         }
         auto* card = cards_[index];
         cards_.erase(cards_.begin() + static_cast<std::ptrdiff_t>(index));
-        basePositions_.erase(
-            basePositions_.begin() + static_cast<std::ptrdiff_t>(index));
-        baseRotations_.erase(
-            baseRotations_.begin() + static_cast<std::ptrdiff_t>(index));
-        baseZOrders_.erase(
-            baseZOrders_.begin() + static_cast<std::ptrdiff_t>(index));
         card->setHovered(false);
         card->stopAllActions();
         card->setVisible(false);
@@ -136,50 +123,19 @@ void HandView::removeCard(const std::string& instanceId) {
     }
 }
 
-void HandView::shatterCard(const std::string& instanceId) {
-    const auto found = std::find_if(cards_.begin(), cards_.end(),
-        [&](const auto* card) { return card->instanceId() == instanceId; });
-    if (found == cards_.end()) return;
-    auto* card = *found;
-    // Keep the animation outside the hand so the next snapshot can rebuild it.
+void HandView::shatterCard() {
+    // Exhaust leaves sparks above the hand, never the submitted card or its hitbox.
     auto* effect = Node::create();
-    getParent()->addChild(effect, getLocalZOrder() + 1);
-    effect->setPosition(getPosition() + card->getPosition());
-    effect->setRotation(card->getRotation());
-    effect->setScale(card->getScale());
-    const auto size = card->getContentSize();
-    auto* mask = DrawNode::create();
-    auto* clip = ClippingNode::create(mask);
-    effect->addChild(clip);
-    card->retain();
-    removeCard(instanceId);
-    clip->addChild(card);
-    card->release();
-    card->setInteractionEnabled(false);
-    card->setPosition(Vec2::ZERO);
-    card->setRotation(0);
-    card->setScale(1);
-    card->setVisible(true);
-
-    // A jagged edge sweeps up the card. Each fragment starts at that edge.
+    addChild(effect, -1);
+    effect->setPosition(0, 136);
+    const Size size(138, 126);
     const float bottom = -size.height * 0.5f - 16;
     const float top = -bottom;
-    constexpr float sweep = 0.52f;
-    constexpr int columns = 12;
+    constexpr float sweep = 0.26f;
+    constexpr int columns = 8;
     const float step = size.width / columns;
     const auto edge = [](int i) { return float((i * 17 + i * i * 3) % 23 - 11); };
-    const auto reveal = [=](float y) {
-        mask->clear();
-        for (int i = 0; i < columns; ++i) {
-            const float x = i * step - size.width * 0.5f;
-            const Vec2 a(x, y + edge(i)), b(x + step, y + edge(i + 1));
-            const Vec2 c(x + step, top + 16), d(x, top + 16);
-            mask->drawTriangle(a, b, c, Color4F::WHITE);
-            mask->drawTriangle(a, c, d, Color4F::WHITE);
-        }
-    };
-    reveal(bottom);
-    constexpr int rows = 14;
+    constexpr int rows = 6;
     for (int row = 0; row < rows; ++row) {
         for (int col = 0; col < columns; ++col) {
             const int n = row * columns + col;
@@ -200,11 +156,11 @@ void HandView::shatterCard(const std::string& instanceId) {
                     FadeOut::create(0.34f), nullptr), nullptr));
         }
     }
-    effect->runAction(Sequence::create(ActionFloat::create(sweep, bottom, top, reveal),
-        DelayTime::create(0.36f), RemoveSelf::create(), nullptr));
+    effect->runAction(Sequence::create(DelayTime::create(sweep + 0.36f), RemoveSelf::create(), nullptr));
 }
 
 void HandView::setTurnEnded(bool ended) {
+    if (turnEnded_ == ended && selectedId_.empty()) return;
     turnEnded_ = ended;
     selectedId_.clear();
     hoveredId_.clear();
@@ -225,12 +181,10 @@ void HandView::setDragHandler(
 }
 
 void HandView::layoutCards(bool animate) {
-    if (cards_.empty()) {
-        return;
-    }
     basePositions_.clear();
     baseRotations_.clear();
     baseZOrders_.clear();
+    if (cards_.empty()) return;
     const float availableWidth = 920.0f;
     const float spacing = std::min(
         154.0f,
@@ -274,6 +228,7 @@ void HandView::applyCardTransform(std::size_t index, bool animate) {
         return;
     }
     auto* card = cards_[index];
+    if (card->isDragging()) return;
     card->stopAllActions();
     const bool selected = card->instanceId() == selectedId_;
     const bool hovered =
@@ -305,9 +260,9 @@ void HandView::applyCardTransform(std::size_t index, bool animate) {
     card->setLocalZOrder(zOrder);
     if (animate) {
         card->runAction(Spawn::create(
-            MoveTo::create(0.18f, target),
-            RotateTo::create(0.18f, baseRotations_[index]),
-            ScaleTo::create(0.18f, scale),
+            MoveTo::create(0.12f, target),
+            RotateTo::create(0.12f, baseRotations_[index]),
+            ScaleTo::create(0.12f, scale),
             nullptr));
     } else {
         card->setPosition(target);

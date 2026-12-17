@@ -108,14 +108,19 @@ void BattleCardView::setEnergyAvailable(int energy) {
     refreshVisual();
 }
 
-void BattleCardView::setInteractionEnabled(bool enabled) {
-    if (!enabled) setHovered(false);
-    interactionEnabled_ = enabled;
+bool BattleCardView::refreshIfSameCard(const CardViewData& data) {
+    if (data.instanceId != data_.instanceId || data.artworkId != data_.artworkId ||
+        data.name != data_.name || data.cost != data_.cost || data.description != data_.description)
+        return false;
+    if (data.playable != data_.playable) {
+        data_.playable = data.playable;
+        refreshVisual();
+    }
+    return true;
 }
 
 void BattleCardView::setTurnEnded(bool ended) {
     if (ended) setHovered(false);
-    interactionEnabled_ = !ended;
     turnEnded_ = ended;
     selected_ = false;
     setColor(ended ? Color3B(130, 130, 130) : Color3B::WHITE);
@@ -138,7 +143,7 @@ void BattleCardView::setDragHandler(
 }
 
 bool BattleCardView::onTouchBegan(Touch* touch, Event*) {
-    if (!data_.playable || !interactionEnabled_) {
+    if (!data_.playable || turnEnded_) {
         return false;
     }
     const Vec2 local = convertToNodeSpace(touch->getLocation());
@@ -165,6 +170,7 @@ void BattleCardView::onTouchMoved(Touch* touch, Event*) {
     }
     const Vec2 delta = touch->getLocation() - touchStartWorld_;
     if (!dragged_ && delta.length() > 10.0f) {
+        stopAllActions();
         dragged_ = true;
         setLocalZOrder(100);
     }

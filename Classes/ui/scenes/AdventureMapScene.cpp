@@ -791,8 +791,7 @@ void AdventureMapScene::syncNetworkChapter() {
         return;
     }
     networkPhase_ = phase;
-    if (phase == "REWARD" ||
-        phase == "RELIC_REWARD" || phase == "POTION_REWARD") {
+    if (RewardScene::acceptsPhase(phase)) {
         ui::SceneNavigator::replace(
             RewardScene::createScene(true, localPlayerIsHost_));
         return;

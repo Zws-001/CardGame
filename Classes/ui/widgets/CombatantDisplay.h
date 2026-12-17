@@ -11,8 +11,12 @@ public:
     static CombatantDisplay* createEnemy(const EnemyView& enemy, bool boss);
     void refresh(const PlayerView& player);
     void refresh(const EnemyView& enemy);
-    void refreshVitals(int hp, int block);
-    int displayedHp() const { return hp_; }
+    void refreshIntent(const std::optional<IntentView>& intent);
+    void applyStatusEvent(const BattleEvent& event);
+    void refreshVitals(int hp, int block, bool statusesChanged = false);
+    void refreshBlock(int block) { refreshVitals(hp_, block); }
+    void refreshHealth(int hp) { refreshVitals(hp, displayedBlock_); }
+    void setHandCount(std::size_t count);
 
 private:
     CREATE_FUNC(CombatantDisplay);
@@ -21,13 +25,18 @@ private:
     void refreshStats(const std::string& name, int hp, int maxHp, int block,
                       const std::map<EffectType, int>& statuses);
     void showIntent(const IntentView& intent);
+    void refreshStatuses();
 
     struct HoverRegion {
         cocos2d::Rect area;
         std::string description;
     };
     std::vector<HoverRegion> hoverRegions_;
+    std::map<EffectType, int> statuses_;
+    const EnemyConfig* mechanic_ = nullptr;
+    std::string intentHelp_;
     int hp_ = 0;
+    int displayedBlock_ = 0;
     int maxHp_ = 0;
     bool local_ = false;
     cocos2d::Sprite* portrait_ = nullptr;
@@ -39,7 +48,8 @@ private:
     cocos2d::Sprite* blockIcon_ = nullptr;
     cocos2d::Label* block_ = nullptr;
     cocos2d::Label* details_ = nullptr;
-    cocos2d::Label* tooltip_ = nullptr;
+    cocos2d::Node* tooltip_ = nullptr;
+    cocos2d::Label* tooltipText_ = nullptr;
     cocos2d::DrawNode* healthLayer_ = nullptr;
 };
 

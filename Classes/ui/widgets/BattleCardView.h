@@ -14,9 +14,10 @@ public:
     bool initWithData(const CardViewData& data);
 
     void setSelected(bool selected);
+    bool isDragging() const { return dragged_; }
     void setHovered(bool hovered);
     void setEnergyAvailable(int energy);
-    void setInteractionEnabled(bool enabled);
+    bool refreshIfSameCard(const CardViewData& data);
     void setTurnEnded(bool ended);
     const std::string& instanceId() const;
     void setClickHandler(std::function<void(const std::string&)> handler);
@@ -40,7 +41,6 @@ private:
     bool pressed_ = false;
     bool hovered_ = false;
     bool dragged_ = false;
-    bool interactionEnabled_ = true;
     bool turnEnded_ = false;
     int energyAvailable_ = 99;
     cocos2d::Vec2 touchStartWorld_;

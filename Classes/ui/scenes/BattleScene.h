@@ -5,14 +5,12 @@
 #include <string>
 #include <vector>
 
-#include "common/BattleContracts.h"
+#include "ui/BattleFeedbackQueue.h"
 #include "ui/UiStateMachine.h"
 #include "cocos2d.h"
 
 class RemoteBattleGateway;
 struct CommandResponse;
-
-#include <memory>
 
 namespace frontend {
 namespace ui::runtime { struct ReplayCursor; }
@@ -30,7 +28,7 @@ public:
     static cocos2d::Scene* createScene(bool multiplayer = false, bool localPlayerIsHost = true);
     bool initWithOptions(bool multiplayer, bool localPlayerIsHost,
                          std::shared_ptr<const ui::runtime::ReplayCursor> replay = {});
-    bool playingFeedback() const { return coreFeedbackPlaying_; }
+    bool playingFeedback() const { return !feedback_.empty(); }
     void playReplayStep();
     void onEnter() override;
     void onExit() override;
@@ -39,6 +37,7 @@ public:
 private:
     std::shared_ptr<const ui::runtime::ReplayCursor> replay_;
     void returnToMap();
+    const CardDefinition* playableCard(const std::string& instanceId) const;
     void selectCard(const std::string& cardInstanceId);
     void onCardDragged(
         const std::string& cardInstanceId,
@@ -49,10 +48,9 @@ private:
         const BattleSnapshot& snapshot,
         const std::vector<BattleEvent>& events);
     void playCoreEventFeedback(const BattleEvent& event);
-    void applyStagedVitals(
-        const BattleEvent& event,
-        bool updateHp);
-    void finishCoreFeedback();
+    void refreshCombatants(const std::vector<PlayerView>& players,
+                           const std::vector<EnemyView>& enemies);
+    bool canTarget(EntityId id) const;
     void attachBattleHandlers();
     void handleCommandResult(const CommandResponse& response);
     void submitCoreCard(
@@ -94,7 +92,6 @@ private:
     std::string pileTitle_;
     cocos2d::Node* potionMenu_ = nullptr;
     std::string potionRequest_;
-    cocos2d::Label* handCountLabel_ = nullptr;
     cocos2d::MenuItemLabel* endTurnButton_ = nullptr;
     cocos2d::Label* hintLabel_ = nullptr;
     ui::UiStateMachine stateMachine_;
@@ -105,15 +102,11 @@ private:
     bool corePotionPending_ = false;
     bool coreFinishPending_ = false;
     bool coreSummaryHandled_ = false;
-    bool suppressCoreSnapshotFeedback_ = false;
-    bool coreFeedbackPlaying_ = false;
-    std::uint64_t coreFeedbackGeneration_ = 0;
-    int pendingTurnStartRound_ = 0;
+    ui::BattleFeedbackQueue feedback_;
+    std::string pendingCard_;
     std::string characterId_;
     BattleSnapshot coreSnapshot_{};
-    BattleSnapshot pendingCoreSnapshot_{};
     BattlePhase battleResult_ = BattlePhase::Initializing;
-    bool hasPendingCoreSnapshot_ = false;
 };
 
 }  // namespace frontend

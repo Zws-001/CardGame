@@ -3,6 +3,7 @@
 #include <algorithm>
 #include "ui/AdventurePresentation.h"
 #include "ui/CardPresentation.h"
+#include "ui/EnemyMechanic.h"
 #include "ui/UiFactory.h"
 #include "ui/UiTheme.h"
 #include "ui/assets/AssetLibrary.h"
@@ -11,22 +12,6 @@ USING_NS_CC;
 
 namespace frontend::ui {
 namespace {
-
-std::string coreMonsterArtwork(
-    const EnemyView& enemy,
-    bool boss) {
-    if (boss || enemy.name.find("仪式") != std::string::npos ||
-        enemy.name.find("塔") != std::string::npos) {
-        return "ceremonial_beast";
-    }
-    if (enemy.name.find("无人机") != std::string::npos) {
-        return "byrdonis";
-    }
-    if (enemy.name.find("守卫") != std::string::npos) {
-        return "frog_knight";
-    }
-    return enemy.id % 2 == 0 ? "byrdonis" : "frog_knight";
-}
 
 struct StatusIcon {
     EffectType type;
@@ -77,10 +62,10 @@ bool CombatantDisplay::init() {
     block_->setPosition(Vec2(88.0f, -129.0f));
     addChild(block_, 4);
 
-    tooltip_ = makeLabel("", 14.f, Color4B(244, 232, 208, 255), Size(265.f, 62.f));
-    tooltip_->setHorizontalAlignment(TextHAlignment::CENTER);
-    tooltip_->setVerticalAlignment(TextVAlignment::CENTER);
-    tooltip_->enableOutline(Color4B(7, 10, 10, 235), 2.0f);
+    tooltip_ = makePanel(Size(302, 102), Color4B(11, 20, 26, 246), Color4B(219, 179, 102, 255));
+    tooltipText_ = makeLabel("", 15.f, Color4B(250, 235, 209, 255), Size(288, 94));
+    tooltipText_->setAlignment(TextHAlignment::CENTER, TextVAlignment::CENTER);
+    tooltip_->addChild(tooltipText_);
     tooltip_->setVisible(false);
     addChild(tooltip_, 8);
 
@@ -91,19 +76,15 @@ bool CombatantDisplay::init() {
             return;
         }
         const Vec2 local = convertToNodeSpace(mouse->getLocationInView());
-        for (const auto& region : hoverRegions_) {
-            if (!region.area.containsPoint(local)) {
-                continue;
-            }
-            tooltip_->setString(region.description);
-            tooltip_->setPosition(
-                Vec2(
-                    0.0f,
-                    region.area.origin.y > 0 ? 244.f : (details_ ? -248.f : -211.f)));
-            tooltip_->setVisible(true);
-            return;
-        }
-        tooltip_->setVisible(false);
+        const bool intent = intentGroup_ && !intentHelp_.empty() &&
+            local.distanceSquared(intentGroup_->getPosition()) <= 29.f * 29.f;
+        const auto hit = std::find_if(hoverRegions_.begin(), hoverRegions_.end(),
+            [&](const HoverRegion& region) { return region.area.containsPoint(local); });
+        tooltip_->setVisible(intent || hit != hoverRegions_.end());
+        if (!tooltip_->isVisible()) return;
+        tooltipText_->setString(intent ? intentHelp_ : hit->description);
+        // Keep the tooltip clear of the hand, HUD and hovered icon.
+        tooltip_->setPosition(0, intent ? 90.f : -31.f);
     };
     _eventDispatcher->addEventListenerWithSceneGraphPriority(
         mouseListener, this);
@@ -112,7 +93,8 @@ bool CombatantDisplay::init() {
 
 void CombatantDisplay::setPortrait(const std::string& path, Size size, float y, float radius) {
     auto* shadow = DrawNode::create();
-    shadow->drawSolidCircle(Vec2(0, y - 107.f), radius, 0, 36, toColor4F(Color4B(9, 15, 14, 100)));
+    shadow->setPositionY(-53.f);
+    shadow->drawSolidCircle(Vec2::ZERO, radius, 0, 36, toColor4F(Color4B(9, 15, 14, 100)));
     shadow->setScaleY(.24f);
     addChild(shadow);
     portrait_ = AssetLibrary::createSprite(path, size);
@@ -142,15 +124,27 @@ CombatantDisplay* CombatantDisplay::createEnemy(const EnemyView& enemy, bool bos
     auto* panel = create();
     if (!panel) return nullptr;
     panel->setContentSize(Size(250, 350));
+    panel->mechanic_ = phaseMechanic(enemy.definitionId);
     panel->setCascadeColorEnabled(true);
     panel->setCascadeOpacityEnabled(true);
-    panel->setPortrait(AssetLibrary::monsterArtwork(coreMonsterArtwork(enemy, boss)),
-                       boss ? Size(292, 262) : Size(220, 210), 42.f, boss ? 98.f : 77.f);
+    panel->setPortrait(AssetLibrary::monsterArtwork(enemy.definitionId),
+                       boss ? Size(244, 244) : Size(218, 218), boss ? 53.f : 42.f, boss ? 98.f : 77.f);
+    const auto& id = enemy.definitionId;
+    if (panel->portrait_ && (id == "drone-yard-101" || id == "drone-yard-102" || id == "vault-warden-102")) {
+        const float duration = enemy.id % 2 ? 1.2f : .95f;
+        panel->portrait_->runAction(RepeatForever::create(Sequence::create(
+            EaseSineInOut::create(MoveBy::create(duration, Vec2(0, 9))),
+            EaseSineInOut::create(MoveBy::create(duration, Vec2(0, -9))), nullptr)));
+    }
     panel->intentGroup_ = Node::create();
-    panel->intentGroup_->setPosition(Vec2(0, 185));
+    panel->intentGroup_->setPosition(Vec2(0, boss ? 209.f : 185.f));
     panel->addChild(panel->intentGroup_, 3);
     panel->refresh(enemy);
     return panel;
+}
+
+void CombatantDisplay::setHandCount(std::size_t count) {
+    details_->setString("手牌 " + std::to_string(count) + (local_ ? "/10" : ""));
 }
 
 void CombatantDisplay::refresh(const PlayerView& player) {
@@ -161,14 +155,21 @@ void CombatantDisplay::refresh(const PlayerView& player) {
     std::string name = player.nickname;
     if (local_) name = characterArtworkId(player.characterId) == "silent" ? "你 · 静默猎手" : "你 · 铁甲战士";
     if (player.turnEnded) name += " · 已结束";
-    details_->setString("手牌 " + std::to_string(player.handCount));
+    // Local counts follow the interactive hand, never a delayed animation batch.
+    if (!local_) setHandCount(player.handCount);
     refreshStats(name, player.hp, player.maxHp, player.block, player.statuses);
 }
 
 void CombatantDisplay::refresh(const EnemyView& enemy) {
     refreshStats(enemy.name, enemy.hp, enemy.maxHp, enemy.block, enemy.statuses);
+    refreshIntent(enemy.intent);
+}
+
+void CombatantDisplay::refreshIntent(const std::optional<IntentView>& intent) {
     intentGroup_->removeAllChildren();
-    if (enemy.intent) showIntent(*enemy.intent);
+    intentHelp_.clear();
+    tooltip_->setVisible(false);
+    if (intent) showIntent(*intent);
 }
 
 void CombatantDisplay::refreshStats(const std::string& name, int hp, int maxHp, int block,
@@ -176,14 +177,40 @@ void CombatantDisplay::refreshStats(const std::string& name, int hp, int maxHp, 
     name_->setString(name);
     nameShadow_->setString(name);
     maxHp_ = maxHp;
-    refreshVitals(hp, block);
+    const bool changed = statuses_ != statuses;
+    if (changed) statuses_ = statuses;
+    refreshVitals(hp, block, changed);
+}
+
+void CombatantDisplay::applyStatusEvent(const BattleEvent& event) {
+    for (const auto& spec : statusIcons) {
+        if (event.statusId != spec.artwork) continue;
+        const int stacks = event.type == "STATUS_APPLIED" ? event.totalStacks : event.newValue;
+        if (stacks > 0) statuses_[spec.type] = stacks;
+        else statuses_.erase(spec.type);
+        refreshStatuses();
+        return;
+    }
+}
+
+void CombatantDisplay::refreshStatuses() {
     tooltip_->setVisible(false);
     hoverRegions_.clear();
     statusGroup_->removeAllChildren();
     float x = 0;
+    if (mechanic_ && hp_ > 0) {
+        const char* id = mechanic_->definitionId == "signal-tower-101" ? "signal_guard" : "furnace_guard";
+        if (auto* badge = AssetLibrary::createSprite(AssetLibrary::statusArtwork(id), Size(32, 32))) {
+            statusGroup_->addChild(badge);
+            if (hp_ <= mechanic_->phaseThreshold) badge->setOpacity(155);
+            hoverRegions_.push_back({Rect(-17, statusGroup_->getPositionY() - 17, 34, 34),
+                                     phaseHelp(*mechanic_, hp_)});
+            x += 34;
+        }
+    }
     for (const auto& spec : statusIcons) {
-        auto found = statuses.find(spec.type);
-        if (found == statuses.end() || found->second <= 0) continue;
+        auto found = statuses_.find(spec.type);
+        if (found == statuses_.end() || found->second <= 0) continue;
         auto* icon = AssetLibrary::createSprite(AssetLibrary::statusArtwork(spec.artwork), Size(29, 29));
         if (!icon) continue;
         icon->setPositionX(x);
@@ -203,8 +230,12 @@ void CombatantDisplay::refreshStats(const std::string& name, int hp, int maxHp, 
     for (auto& region : hoverRegions_) region.area.origin.x += start;
 }
 
-void CombatantDisplay::refreshVitals(int hp, int block) {
+void CombatantDisplay::refreshVitals(int hp, int block, bool statusesChanged) {
+    const bool badgeChanged = mechanic_ && (hp_ == 0 || hp == 0 ||
+        (hp_ <= mechanic_->phaseThreshold) != (hp <= mechanic_->phaseThreshold));
     hp_ = hp;
+    displayedBlock_ = block;
+    if (statusesChanged || badgeChanged) refreshStatuses();
     if (intentGroup_ && portrait_) {
         portrait_->setColor(hp <= 0 ? Color3B(105, 105, 105) : Color3B::WHITE);
         portrait_->setOpacity(hp <= 0 ? 105 : 255);
@@ -261,8 +292,7 @@ void CombatantDisplay::showIntent(const IntentView& intent) {
         label->setPosition(Vec2(16, -13));
         intentGroup_->addChild(label, 5);
     }
-    const auto center = intentGroup_->getPosition();
-    hoverRegions_.push_back({Rect(center.x - 29, center.y - 29, 58, 58), help});
+    intentHelp_ = help;
 }
 
 }  // namespace frontend::ui

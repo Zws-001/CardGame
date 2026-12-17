@@ -4,7 +4,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <functional>
 
 #include "ui/SceneNavigator.h"
 #include "ui/AdventurePresentation.h"
@@ -17,7 +16,6 @@
 #include "application/RemoteBattleGateway.h"
 #include "ui/scenes/AdventureMapScene.h"
 #include "ui/scenes/MainMenuScene.h"
-#include "ui/scenes/MultiplayerScene.h"
 #include "ui/scenes/ResultScene.h"
 #include "ui/scenes/RewardScene.h"
 #include "ui/widgets/EnergyOrb.h"
@@ -50,17 +48,70 @@ void showFloatingText(
     Scene* scene,
     const Vec2& position,
     const std::string& text,
-    const Color4B& color) {
+    const Color4B& color, float delay = 0.f) {
     auto label = ui::makeLabel(text, 28.0f, color);
+    label->setVisible(delay == 0.f);
+    label->enableOutline(Color4B(9, 16, 23, 230), 2);
     label->setPosition(position);
     scene->addChild(label, 9);
     label->runAction(Sequence::create(
+        DelayTime::create(delay), Show::create(),
         Spawn::create(
-            MoveBy::create(0.55f, Vec2(0.0f, 55.0f)),
-            FadeOut::create(0.55f),
+            MoveBy::create(0.46f, Vec2(0.0f, 86.0f)),
+            FadeOut::create(0.46f),
             nullptr),
         RemoveSelf::create(),
         nullptr));
+}
+
+constexpr float debuffTravel = .20f;
+
+void launchDebuff(Scene* scene, const Vec2& from, const Vec2& to) {
+    const Color4F violet(.76f, .46f, 1.f, .94f);
+    for (int i = 0; i < 6; ++i) {
+        auto* mote = DrawNode::create();
+        mote->drawSolidCircle(Vec2::ZERO, 10.f - i, 0, 16, violet);
+        mote->drawSolidCircle(Vec2::ZERO, 5.f - i * .6f, 0, 12, Color4F::WHITE);
+        mote->setPosition(from);
+        mote->setVisible(false);
+        scene->addChild(mote, 7);
+        mote->runAction(Sequence::create(DelayTime::create(i * .012f), Show::create(),
+            JumpTo::create(debuffTravel, to, 65.f, 1), RemoveSelf::create(), nullptr));
+    }
+}
+
+void showStatusPulse(Scene* scene, const Vec2& position, const std::string& artwork, bool hostile = false) {
+    const auto tint = hostile ? Color4F(.76f, .46f, 1.f, .94f) : Color4F(.46f, 1.f, .74f, .95f);
+    const float delay = hostile ? debuffTravel : 0.f;
+    auto* wave = DrawNode::create();
+    wave->drawCircle(Vec2::ZERO, 67, 0, 48, false, tint);
+    for (int i = 0; i < 8; ++i) {
+        const float angle = CC_DEGREES_TO_RADIANS(i * 45.f);
+        const Vec2 direction(std::cos(angle), std::sin(angle));
+        if (hostile) {
+            wave->drawSegment(direction * 52, direction * 78, 2.5f, tint);
+        } else {
+            const auto p = direction * 55;
+            wave->drawSegment(p - Vec2(6, 0), p + Vec2(6, 0), 2, Color4F::YELLOW);
+            wave->drawSegment(p - Vec2(0, 6), p + Vec2(0, 6), 2, Color4F::YELLOW);
+        }
+    }
+    wave->setPosition(position);
+    wave->setScale(.35f);
+    wave->setVisible(!hostile);
+    scene->addChild(wave, 7);
+    wave->runAction(Sequence::create(DelayTime::create(delay), Show::create(),
+        Spawn::create(ScaleTo::create(.27f, 1.5f), FadeOut::create(.27f), nullptr),
+        RemoveSelf::create(), nullptr));
+    auto* icon = ui::AssetLibrary::createSprite(artwork, Size(58, 58));
+    if (!icon) return;
+    icon->setPosition(position);
+    icon->setVisible(!hostile);
+    scene->addChild(icon, 8);
+    icon->runAction(Sequence::create(DelayTime::create(delay), Show::create(),
+        ScaleBy::create(.1f, 1.22f),
+        Spawn::create(MoveBy::create(.24f, Vec2(0, hostile ? -38 : 38)), FadeOut::create(.24f), nullptr),
+        RemoveSelf::create(), nullptr));
 }
 
 const PlayerView* localPlayer(const BattleSnapshot& snapshot) {
@@ -156,7 +207,12 @@ bool BattleScene::initWithOptions(bool multiplayer, bool localPlayerIsHost,
     }
     const auto hudData = replay_ ? ui::replayHud(*replay_, {}, {}, &coreSnapshot_)
                                  : ui::battleHud(multiplayer_, coreSnapshot_);
-    const bool boss = hudData.roomType == "map_chest_boss";
+    const auto& snapshotEnemies = coreSnapshot_.enemies;
+    const auto hasEnemy = [&](const char* id) {
+        return std::any_of(snapshotEnemies.begin(), snapshotEnemies.end(),
+                           [id](const EnemyView& enemy) { return enemy.definitionId == id; });
+    };
+    const bool boss = hudData.roomType == "map_chest_boss" || hasEnemy("signal-tower-101");
     characterId_ = hudData.characterId;
 
     const Size visible = Director::getInstance()->getVisibleSize();
@@ -165,7 +221,8 @@ bool BattleScene::initWithOptions(bool multiplayer, bool localPlayerIsHost,
     const float top = origin.y + visible.height;
     Director::getInstance()->setClearColor(ui::toColor4F(ui::background()));
 
-    const std::string sceneId = boss ? "ceremonial_beast_boss" : "overgrowth";
+    const std::string sceneId = boss ? "signal_summit" :
+        hasEnemy("furnace-sentinel-101") ? "signal_forge" : "relay_hall";
     auto background = Sprite::create(
         ui::AssetLibrary::sceneBackground(sceneId));
     if (background) {
@@ -174,40 +231,16 @@ bool BattleScene::initWithOptions(bool multiplayer, bool localPlayerIsHost,
             visible.height / background->getContentSize().height);
         background->setScale(scale);
         background->setPosition(centerX, origin.y + visible.height * 0.5f);
-        background->setOpacity(215);
         addChild(background, -5);
     }
 
-    auto vignette = DrawNode::create();
-    vignette->drawSolidRect(
-        Vec2(origin.x, origin.y),
-        Vec2(origin.x + 120.0f, origin.y + visible.height),
-        ui::toColor4F(Color4B(11, 20, 20, 45)));
-    vignette->drawSolidRect(
-        Vec2(origin.x + visible.width - 120.0f, origin.y),
-        Vec2(origin.x + visible.width, origin.y + visible.height),
-        ui::toColor4F(Color4B(11, 20, 20, 45)));
-    vignette->drawSolidRect(
-        Vec2(origin.x, origin.y),
-        Vec2(origin.x + visible.width, origin.y + 145.0f),
-        ui::toColor4F(Color4B(12, 19, 18, 70)));
-    addChild(vignette, -4);
-
-    auto handShade = DrawNode::create();
-    handShade->drawSolidRect(
-        Vec2(origin.x, origin.y),
-        Vec2(origin.x + visible.width, origin.y + 315.0f),
-        ui::toColor4F(Color4B(19, 26, 25, 82)));
-    addChild(handShade, 0);
-
-    const auto& snapshotEnemies = coreSnapshot_.enemies;
     for (std::size_t index = 0; index < snapshotEnemies.size(); ++index) {
         const auto& source = snapshotEnemies[index];
         EnemyDisplayState enemy;
         enemy.entityId = source.id;
         enemy.panel = ui::CombatantDisplay::createEnemy(source, boss);
-        const float offset = static_cast<float>(snapshotEnemies.size() - 1 - index) * 155.f;
-        enemy.panel->setPosition(origin + Vec2(1100.f - offset, boss ? 510.f : 515.f));
+        const float offset = (float(index) - .5f * (snapshotEnemies.size() - 1)) * 272.f;
+        enemy.panel->setPosition(origin + Vec2(visible.width * .71f + offset, 515.f));
         addChild(enemy.panel, 2);
 
         enemy.highlight = DrawNode::create();
@@ -247,6 +280,7 @@ bool BattleScene::initWithOptions(bool multiplayer, bool localPlayerIsHost,
         addChild(enemy.highlight, 3);
 
         auto listener = EventListenerTouchOneByOne::create();
+        listener->setSwallowTouches(true);
         listener->onTouchBegan = [this, panel = enemy.panel](Touch* touch, Event*) {
             return stateMachine_.state() == ui::BattleUiState::TargetSelecting &&
                    hitsPanel(panel, touch->getLocation());
@@ -324,11 +358,6 @@ bool BattleScene::initWithOptions(bool multiplayer, bool localPlayerIsHost,
         [this](const std::string& id, const Vec2& position) {
             onCardDragged(id, position);
         });
-    handCountLabel_ = ui::makeLabel(
-        "手牌 5/10", 14.0f, Color4B(212, 207, 186, 230));
-    handCountLabel_->setPosition(Vec2(centerX - 230.0f, origin.y + 333.0f));
-    addChild(handCountLabel_, 3);
-
     hintLabel_ = ui::makeLabel(
         "点击选牌 · 攻击牌点击敌人 · 能力牌再次点击释放",
         14.0f,
@@ -340,22 +369,24 @@ bool BattleScene::initWithOptions(bool multiplayer, bool localPlayerIsHost,
     toast_->setPosition(Vec2(centerX, origin.y + 74.0f));
     addChild(toast_, 8);
 
-    auto endTurnFrame = DrawNode::create();
-    endTurnFrame->drawSolidRect(
-        Vec2(origin.x + visible.width - 226.0f, origin.y + 220.0f),
-        Vec2(origin.x + visible.width - 28.0f, origin.y + 278.0f),
-        ui::toColor4F(Color4B(20, 36, 36, 225)));
-    endTurnFrame->drawRect(
-        Vec2(origin.x + visible.width - 226.0f, origin.y + 220.0f),
-        Vec2(origin.x + visible.width - 28.0f, origin.y + 278.0f),
-        ui::toColor4F(Color4B(201, 169, 102, 225)));
+    const Vec2 endTurnCenter(origin.x + visible.width - 127.f, origin.y + 249.f);
+    auto* endTurnFrame = DrawNode::create();
+    endTurnFrame->setPosition(endTurnCenter);
+    const Vec2 border[] = {{-103, 0}, {-83, -32}, {83, -32}, {103, 0},
+                           {83, 32}, {-83, 32}};
+    endTurnFrame->drawPolygon(border, 6, Color4F(.07f, .18f, .21f, .97f),
+                              1.6f, ui::toColor4F(ui::accent()));
+    endTurnFrame->drawSegment(Vec2(-80, 26), Vec2(80, 26), 1, Color4F(.62f, .83f, .78f, .6f));
+    for (float x : {-78.f, 78.f}) {
+        endTurnFrame->drawSolidCircle(Vec2(x, 0), 5, 0, 4, ui::toColor4F(ui::accent()));
+    }
     addChild(endTurnFrame, 5);
     auto* endTurnLabel = ui::makeLabel(
-        "结束回合", 23.0f, Color4B(244, 232, 207, 255));
+        "结束回合", 23.0f, Color4B(244, 232, 207, 255), Size(178, 60));
+    endTurnLabel->setAlignment(TextHAlignment::CENTER, TextVAlignment::CENTER);
     endTurnButton_ = MenuItemLabel::create(
         endTurnLabel, [this](Ref*) { endTurn(); });
-    endTurnButton_->setPosition(
-        Vec2(origin.x + visible.width - 127.0f, origin.y + 249.0f));
+    endTurnButton_->setPosition(endTurnCenter);
     auto bottomMenu = Menu::create(endTurnButton_, nullptr);
     bottomMenu->setPosition(Vec2::ZERO);
     addChild(bottomMenu, 6);
@@ -379,18 +410,18 @@ bool BattleScene::initWithOptions(bool multiplayer, bool localPlayerIsHost,
 }
 
 void BattleScene::playReplayStep() {
-    if (!replay_ || coreFeedbackPlaying_) return;
+    if (!replay_ || playingFeedback()) return;
     const auto& frame = replay_->frame();
     queueCoreFeedback(frame.battle.value(), frame.events);
 }
 
 void BattleScene::onEnter() {
     Scene::onEnter();
+    scheduleUpdate();
     if (replay_) {
         applyCoreSnapshot(coreSnapshot_);
         return;
     }
-    scheduleUpdate();
     if (multiplayer_) {
         auto& network = ui::runtime::CoopNetworkRuntime::instance();
         // The chapter may have advanced while the map covered this scene.
@@ -409,26 +440,18 @@ void BattleScene::onEnter() {
     } else {
         attachBattleHandlers();
         auto& runtime = ui::runtime::AdventureRuntime::instance();
-        if (runtime.battleActive() && !coreFeedbackPlaying_) applyCoreSnapshot(runtime.battleSnapshot());
+        if (runtime.battleActive() && !playingFeedback()) applyCoreSnapshot(runtime.battleSnapshot());
     }
 }
 
 void BattleScene::onExit() {
-    if (replay_) {
-        ++coreFeedbackGeneration_;
-        Scene::onExit();
-        return;
-    }
     unscheduleUpdate();
+    if (replay_) return Scene::onExit();
     if (!multiplayer_) {
         ui::runtime::AdventureRuntime::instance().detachBattleUi();
     } else {
-        // A map preview pauses actions. Invalidate old animation callbacks
-        // before resuming with the current snapshot in onEnter().
-        ++coreFeedbackGeneration_;
-        coreFeedbackPlaying_ = false;
-        hasPendingCoreSnapshot_ = false;
-        pendingTurnStartRound_ = 0;
+        feedback_ = {};
+        pendingCard_.clear();
         potionRequest_.clear();
         closePotionMenu();
         if (networkGateway_) networkGateway_->clearHandlers();
@@ -437,11 +460,16 @@ void BattleScene::onExit() {
     Scene::onExit();
 }
 
-void BattleScene::update(float) {
-    if (multiplayer_) ui::runtime::CoopNetworkRuntime::instance().pump();
-    else ui::runtime::AdventureRuntime::instance().pumpBattle();
+void BattleScene::update(float dt) {
+    if (!replay_) {
+        if (multiplayer_) ui::runtime::CoopNetworkRuntime::instance().pump();
+        else ui::runtime::AdventureRuntime::instance().pumpBattle();
+    }
+    feedback_.advance(dt,
+        [this](const BattleEvent& event) { playCoreEventFeedback(event); },
+        [this](const auto& players, const auto& enemies) { refreshCombatants(players, enemies); });
 
-    if (!coreFinishPending_ || coreSummaryHandled_ || coreFeedbackPlaying_) return;
+    if (replay_ || !coreFinishPending_ || coreSummaryHandled_ || playingFeedback()) return;
     if (!multiplayer_) {
         coreSummaryHandled_ = true;
         navigateAfterCoreBattle();
@@ -454,7 +482,7 @@ void BattleScene::update(float) {
 
     coreSummaryHandled_ = true;
     if (ui::leaveChapterRoom(this, phase, localPlayerIsHost_)) return;
-    if (phase == "REWARD" || phase == "RELIC_REWARD" || phase == "POTION_REWARD") {
+    if (RewardScene::acceptsPhase(phase)) {
         ui::SceneNavigator::replace(RewardScene::createScene(true, localPlayerIsHost_));
     } else {
         ui::SceneNavigator::replace(AdventureMapScene::createScene(true, localPlayerIsHost_));
@@ -491,24 +519,43 @@ void BattleScene::handleCommandResult(const CommandResponse& response) {
     }
     if (response.success || coreFinishPending_) return;
     toast_->show(response.message.empty() ? "本次操作未生效" : response.message);
-    // Do not unlock a turn that has already ended or interrupt combat feedback.
-    if (!coreFeedbackPlaying_) applyCoreSnapshot(coreSnapshot_);
+    pendingCard_.clear();
+    applyCoreSnapshot(coreSnapshot_);
 }
 
 void BattleScene::applyCoreSnapshot(const BattleSnapshot& snapshot) {
+    // A teammate can act between selecting a card and choosing its target.
+    const bool keepSelection = multiplayer_ && !replay_ && !coreFinishPending_ &&
+        !stateMachine_.selectedCardId().empty() && stateMachine_.canAcceptInput() &&
+        snapshot.round == coreSnapshot_.round && localTurnActive(snapshot) &&
+        std::equal(snapshot.selfHand.begin(), snapshot.selfHand.end(),
+                   coreSnapshot_.selfHand.begin(), coreSnapshot_.selfHand.end(),
+                   [](const CardInstance& a, const CardInstance& b) {
+                       return a.instanceId == b.instanceId && a.definitionId == b.definitionId &&
+                              a.playable == b.playable && a.currentCost == b.currentCost;
+                   });
+    if (&snapshot != &coreSnapshot_) coreSnapshot_ = snapshot;
+    if (keepSelection) {
+        for (auto& enemy : enemies_) {
+            if (!canTarget(enemy.entityId)) enemy.highlight->setVisible(false);
+        }
+        refreshResourceUI();
+        return;
+    }
     if (auto* picker = getChildByName("discard-picker")) {
         picker->removeFromParent();
         cancelSelection();
     }
-    if (&snapshot != &coreSnapshot_) coreSnapshot_ = snapshot;
     coreEndTurnPending_ = false;
     corePotionPending_ = false;
     for (auto& enemy : enemies_) enemy.highlight->setVisible(false);
-    const bool active = !coreFinishPending_ && localTurnActive(snapshot);
+    const bool active = !coreFinishPending_ && localTurnActive(snapshot) && pendingCard_.empty();
     hand_->setTurnEnded(!active);
     if (endTurnButton_) endTurnButton_->setEnabled(active);
     if (coreFinishPending_) {
         stateMachine_.finish();
+    } else if (!pendingCard_.empty()) {
+        updateHint("等待房主确认出牌");
     } else if (!active) {
         stateMachine_.endTurn();
         updateHint(snapshot.phase == BattlePhase::Enemy ? "敌人行动中，等待下一回合。"
@@ -521,93 +568,51 @@ void BattleScene::applyCoreSnapshot(const BattleSnapshot& snapshot) {
     }
     rebuildCoreHand();
     refreshResourceUI();
-    if (pileOverlay_ && (pileTitle_ == "抽牌堆" || pileTitle_ == "弃牌堆")) {
-        const auto title = pileTitle_;
-        showPileOverlay(title);
-    }
 }
 
 void BattleScene::queueCoreFeedback(
     const BattleSnapshot& snapshot,
     const std::vector<BattleEvent>& events) {
-    const auto isFeedbackEvent = [](const BattleEvent& event) {
-        return event.type == "DAMAGE_DEALT" ||
-               event.type == "STATUS_APPLIED" ||
-               event.type == "STATUS_CHANGED" ||
-               event.type == "STATUS_REMOVED" ||
-               event.type == "BLOCK_GAINED" ||
-               event.type == "HP_HEALED" ||
-               event.type == "ENTITY_DIED" ||
-               event.type == "TURN_STARTED" ||
-               event.type == "PHASE_CHANGED" ||
-               event.type == "RELIC_TRIGGERED";
-    };
+    if (!pendingCard_.empty() &&
+        (std::none_of(snapshot.selfHand.begin(), snapshot.selfHand.end(),
+                      [&](const auto& card) { return card.instanceId == pendingCard_; }) ||
+         std::any_of(events.begin(), events.end(), [&](const auto& event) {
+             return event.type == "CARD_PLAYED" && event.actor == snapshot.selfPlayerId;
+         }))) pendingCard_.clear();
 
-    std::vector<BattleEvent> feedback;
-    for (const auto& event : events) {
-        if (event.type == "CARD_EXHAUSTED" && event.actor == snapshot.selfPlayerId) {
-            for (const auto& id : event.cards) hand_->shatterCard(id);
-        }
-        if (isFeedbackEvent(event)) {
-            feedback.push_back(event);
-        }
-    }
-    if (feedback.empty()) {
-        // A sync or a later action can arrive before the animation ends.
-        // Never let the previous animation restore an older hand or bag.
-        if (multiplayer_ && coreFeedbackPlaying_) {
-            pendingCoreSnapshot_ = snapshot;
-            return;
-        }
-        applyCoreSnapshot(snapshot);
-        return;
-    }
-
-    pendingCoreSnapshot_ = snapshot;
-    hasPendingCoreSnapshot_ = true;
-    coreFeedbackPlaying_ = true;
-    const std::uint64_t generation = ++coreFeedbackGeneration_;
-    stateMachine_.disconnect();
-    if (endTurnButton_) {
-        endTurnButton_->setEnabled(false);
-    }
-    updateHint("正在逐步结算战斗事件……");
-
-    float delay = 0.32f;
-    for (const auto& event : feedback) {
-        runAction(Sequence::create(
-            DelayTime::create(delay),
-            CallFunc::create([this, generation, event] {
-                if (generation != coreFeedbackGeneration_) {
-                    return;
-                }
-                playCoreEventFeedback(event);
-            }),
-            nullptr));
-        delay += event.type == "DAMAGE_DEALT" ? 0.76f : 0.46f;
-    }
-    runAction(Sequence::create(
-        DelayTime::create(delay + 0.28f),
-        CallFunc::create([this, generation] {
-            if (generation == coreFeedbackGeneration_) {
-                finishCoreFeedback();
-            }
-        }),
-        nullptr));
+    feedback_.push(snapshot, events);
+    applyCoreSnapshot(snapshot);
 }
 
 void BattleScene::playCoreEventFeedback(const BattleEvent& event) {
-    const auto player = players_.find(event.target);
-    auto* targetPlayer = player == players_.end() ? localPlayerDisplay_ : player->second;
-    Vec2 position = targetPlayer ? targetPlayer->getPosition() : Vec2::ZERO;
-    ui::CombatantDisplay* targetDisplay = nullptr;
-    for (auto& enemy : enemies_) {
-        if (enemy.entityId == event.target) {
-            targetDisplay = enemy.panel;
-            position = enemy.panel->getPosition();
-            break;
-        }
+    if (event.type == "TURN_STARTED") {
+        toast_->show("第 " + std::to_string(event.amount) + " 回合开始");
+        return;
     }
+    if (event.type == "CARD_EXHAUSTED") {
+        hand_->shatterCard();
+        return;
+    }
+    if (event.type == "RELIC_TRIGGERED") {
+        toast_->show("遗物触发");
+        return;
+    }
+
+    const auto findEnemy = [&](EntityId id) -> EnemyDisplayState* {
+        for (auto& enemy : enemies_)
+            if (enemy.entityId == id) return &enemy;
+        return nullptr;
+    };
+    auto* sourceEnemy = findEnemy(event.actor);
+    if (event.type == "ENEMY_INTENT_CHANGED") {
+        if (sourceEnemy) sourceEnemy->panel->refreshIntent(event.intent);
+        return;
+    }
+    auto* targetEnemy = findEnemy(event.target);
+    const auto player = players_.find(event.target);
+    if (!targetEnemy && player == players_.end()) return;
+    auto* panel = targetEnemy ? targetEnemy->panel : player->second;
+    const auto position = panel->getPosition();
 
     if (event.type == "DAMAGE_DEALT") {
         std::string text;
@@ -628,25 +633,18 @@ void BattleScene::playCoreEventFeedback(const BattleEvent& event) {
             position + Vec2(0.0f, 42.0f),
             text,
             color);
-        if (event.damageType != "POISON" &&
-            event.actor >= 100) {
-            for (auto& enemy : enemies_) {
-                if (enemy.entityId != event.actor) {
-                    continue;
-                }
-                enemy.panel->stopAllActions();
-                enemy.panel->runAction(Sequence::create(
-                    MoveBy::create(0.12f, Vec2(-26.0f, -3.0f)),
-                    MoveBy::create(0.16f, Vec2(26.0f, 3.0f)),
-                    nullptr));
-                break;
-            }
+        if (sourceEnemy && event.damageType != "POISON") {
+            sourceEnemy->panel->stopAllActions();
+            sourceEnemy->panel->runAction(Sequence::create(
+                MoveBy::create(0.12f, Vec2(-26.0f, -3.0f)),
+                MoveBy::create(0.16f, Vec2(26.0f, 3.0f)),
+                nullptr));
         }
-        if (targetDisplay) {
-            playAttackFeedback(targetDisplay);
-        } else if (targetPlayer) {
-            targetPlayer->stopAllActions();
-            targetPlayer->runAction(Sequence::create(
+        if (targetEnemy) {
+            playAttackFeedback(panel);
+        } else {
+            panel->stopAllActions();
+            panel->runAction(Sequence::create(
                 TintTo::create(0.07f, 255, 105, 86),
                 TintTo::create(0.12f, 255, 255, 255),
                 MoveBy::create(0.04f, Vec2(13.0f, 0.0f)),
@@ -654,118 +652,61 @@ void BattleScene::playCoreEventFeedback(const BattleEvent& event) {
                 MoveBy::create(0.04f, Vec2(13.0f, 0.0f)),
                 nullptr));
         }
-        const BattleEvent stagedEvent = event;
-        runAction(Sequence::create(
-            DelayTime::create(0.24f),
-            CallFunc::create([this, stagedEvent] {
-                applyStagedVitals(stagedEvent, true);
-            }),
-            nullptr));
+        panel->refreshVitals(event.newHp, event.newBlock);
         return;
     }
 
-    if (event.type == "STATUS_APPLIED") {
-        showFloatingText(
-            this,
-            position + Vec2(0.0f, 58.0f),
-            "+" + std::to_string(event.amount) + " " +
-                statusDisplayName(event.statusId),
-            Color4B(202, 178, 90, 255));
-        return;
-    }
-    if (event.type == "STATUS_CHANGED" ||
+    if (event.type == "STATUS_APPLIED" || event.type == "STATUS_CHANGED" ||
         event.type == "STATUS_REMOVED") {
-        const int difference = event.newValue - event.oldValue;
-        if (difference != 0) {
-            showFloatingText(
-                this,
-                position + Vec2(0.0f, 58.0f),
-                statusDisplayName(event.statusId) + " " +
-                    (difference > 0 ? "+" : "") +
-                    std::to_string(difference),
-                difference > 0
-                    ? Color4B(205, 177, 84, 255)
-                    : Color4B(170, 166, 152, 255));
+        panel->applyStatusEvent(event);
+        const bool applied = event.type == "STATUS_APPLIED";
+        const bool hostile = applied && sourceEnemy && !targetEnemy;
+        const bool buff = applied && event.actor == event.target;
+        if (hostile || buff) {
+            const Vec2 impact = position + Vec2(0, 35);
+            if (hostile) launchDebuff(this, sourceEnemy->panel->getPosition() + Vec2(0, 52), impact);
+            auto artwork = ui::AssetLibrary::statusArtwork(event.statusId);
+            if (artwork.empty()) artwork = ui::AssetLibrary::uiArtwork(hostile ? "intent_debuff" : "intent_buff");
+            showStatusPulse(this, impact, artwork, hostile);
+        }
+        const int change = applied ? event.amount : event.newValue - event.oldValue;
+        if (change || event.type == "STATUS_REMOVED") {
+            const auto value = event.type == "STATUS_REMOVED" ? std::string(" 消失") :
+                (change > 0 ? " +" : " ") + std::to_string(change);
+            showFloatingText(this, position + Vec2(0, (hostile || buff) ? 96.f : 58.f),
+                statusDisplayName(event.statusId) + value,
+                hostile ? Color4B(232, 179, 255, 255) : change > 0 ?
+                    Color4B(236, 199, 96, 255) : Color4B(189, 186, 172, 255),
+                hostile ? debuffTravel : 0.f);
         }
         return;
     }
-    if (event.type == "BLOCK_GAINED") {
-        applyStagedVitals(event, false);
-        showFloatingText(
-            this,
-            position + Vec2(0.0f, 48.0f),
-            "+" + std::to_string(event.amount) + " 格挡",
-            Color4B(92, 177, 220, 255));
+    if (event.type == "BLOCK_REMOVED") {
+        panel->refreshBlock(event.newBlock);
         return;
     }
-    if (event.type == "HP_HEALED") {
-        applyStagedVitals(event, true);
-        showFloatingText(
-            this,
-            position + Vec2(0.0f, 48.0f),
-            "+" + std::to_string(event.amount) + " HP",
-            Color4B(91, 195, 111, 255));
+    if (event.type == "BLOCK_GAINED" || event.type == "HP_HEALED") {
+        const bool heal = event.type == "HP_HEALED";
+        if (heal) panel->refreshHealth(event.newHp);
+        else panel->refreshBlock(event.newBlock);
+        showStatusPulse(this, position + Vec2(0, 35),
+                        ui::AssetLibrary::uiArtwork(heal ? "intent_heal" : "intent_defend"));
+        showFloatingText(this, position + Vec2(0, 96), "+" + std::to_string(event.amount) + (heal ? " HP" : " 格挡"),
+                         heal ? Color4B(91, 195, 111, 255) : Color4B(92, 177, 220, 255));
         return;
     }
-    if (event.type == "ENTITY_DIED") {
-        for (auto& enemy : enemies_) {
-            if (enemy.entityId == event.target) {
-                animateEnemyDeath(enemy);
-                break;
-            }
-        }
-        return;
-    }
-    if (event.type == "TURN_STARTED") {
-        pendingTurnStartRound_ = event.amount;
-        return;
-    }
-    if (event.type == "PHASE_CHANGED") {
-        updateHint("敌人行动阶段……");
-        return;
-    }
-    if (event.type == "RELIC_TRIGGERED") {
-        toast_->show("遗物触发");
-    }
+    if (event.type == "ENTITY_DIED" && targetEnemy) animateEnemyDeath(*targetEnemy);
 }
 
-void BattleScene::applyStagedVitals(
-    const BattleEvent& event,
-    bool updateHp) {
-    // Show each hit in sequence without mutating the authoritative snapshot.
-    const auto apply = [&](ui::CombatantDisplay* panel) {
-        panel->refreshVitals(updateHp ? event.newHp : panel->displayedHp(), event.newBlock);
-    };
-    for (auto& enemy : enemies_) {
-        if (enemy.entityId == event.target) return apply(enemy.panel);
-    }
-    auto player = players_.find(event.target);
-    if (player != players_.end()) apply(player->second);
-}
-
-void BattleScene::finishCoreFeedback() {
-    if (hasPendingCoreSnapshot_) {
-        suppressCoreSnapshotFeedback_ = true;
-        applyCoreSnapshot(pendingCoreSnapshot_);
-        suppressCoreSnapshotFeedback_ = false;
-        hasPendingCoreSnapshot_ = false;
-        pendingCoreSnapshot_ = {};
-    }
-    coreFeedbackPlaying_ = false;
-    if (pendingTurnStartRound_ > 0) {
-        const int startedRound = pendingTurnStartRound_;
-        pendingTurnStartRound_ = 0;
-        toast_->show(
-            "第 " + std::to_string(startedRound) + " 回合开始");
-        updateHint(
-            "第 " + std::to_string(startedRound) +
-            " 回合开始，能量与手牌已刷新。");
-    }
+bool BattleScene::canTarget(EntityId id) const {
+    return std::any_of(coreSnapshot_.enemies.begin(), coreSnapshot_.enemies.end(),
+        [id](const auto& enemy) { return enemy.id == id && enemy.alive; });
 }
 
 void BattleScene::rebuildCoreHand() {
     std::vector<ui::CardViewData> views;
     for (const auto& card : coreSnapshot_.selfHand) {
+        if (card.instanceId == pendingCard_) continue;
         const auto definition =
             cardCatalog().find(card.definitionId);
         if (definition == cardCatalog().end()) {
@@ -774,6 +715,7 @@ void BattleScene::rebuildCoreHand() {
         views.push_back(ui::battleCardData(definition->second, characterId_, card));
     }
     hand_->setCards(views);
+    if (localPlayerDisplay_) localPlayerDisplay_->setHandCount(hand_->cardCount());
 }
 
 void BattleScene::submitCoreCard(
@@ -854,13 +796,11 @@ void BattleScene::submitCoreCard(
                 : "无法提交出牌请求");
         return;
     }
-    // Keep the card in place until the authoritative exhaust event arrives.
-    if (cardCatalog().at(played->definitionId).destination != Destination::Exhaust)
-        hand_->removeCard(cardInstanceId);
-    updateHint(
-        multiplayer_
-            ? "等待联机服务器结算并返回新快照。"
-            : "等待核心结算并返回新快照。");
+    pendingCard_ = cardInstanceId;
+    hand_->removeCard(pendingCard_);
+    if (localPlayerDisplay_) localPlayerDisplay_->setHandCount(hand_->cardCount());
+    if (endTurnButton_) endTurnButton_->setEnabled(false);
+    updateHint("");
 }
 
 void BattleScene::finishCoreBattle(const BattleSummary& summary) {
@@ -906,33 +846,26 @@ void BattleScene::navigateAfterCoreBattle() {
         nullptr));
 }
 
-void BattleScene::selectCard(const std::string& cardInstanceId) {
-    if (corePotionPending_ || !potionRequest_.empty() || !stateMachine_.canAcceptInput()) {
-        return;
-    }
-    const auto card = std::find_if(
-        coreSnapshot_.selfHand.begin(),
-        coreSnapshot_.selfHand.end(),
-        [&cardInstanceId](const CardInstance& item) {
-            return item.instanceId == cardInstanceId;
-        });
-    if (card == coreSnapshot_.selfHand.end()) {
-        return;
-    }
-    const auto definition =
-        cardCatalog().find(card->definitionId);
-    if (definition == cardCatalog().end()) {
-        toast_->show("核心返回了未知卡牌");
-        return;
-    }
+const CardDefinition* BattleScene::playableCard(const std::string& instanceId) const {
+    if (corePotionPending_ || !potionRequest_.empty() || !stateMachine_.canAcceptInput()) return nullptr;
+    const auto& hand = coreSnapshot_.selfHand;
+    const auto card = std::find_if(hand.begin(), hand.end(),
+        [&](const auto& item) { return item.instanceId == instanceId; });
+    if (card == hand.end()) return nullptr;
     if (!card->playable) {
-        toast_->show(
-            card->unplayableReason.value_or(
-                "这张牌当前无法打出"));
-        return;
+        toast_->show(card->unplayableReason.value_or("这张牌当前无法打出"));
+        return nullptr;
     }
-    const bool requiresTarget =
-        definition->second.target == TargetType::SingleEnemy;
+    const auto definition = cardCatalog().find(card->definitionId);
+    if (definition != cardCatalog().end()) return &definition->second;
+    toast_->show("核心返回了未知卡牌");
+    return nullptr;
+}
+
+void BattleScene::selectCard(const std::string& cardInstanceId) {
+    const auto* card = playableCard(cardInstanceId);
+    if (!card) return;
+    const bool requiresTarget = card->target == TargetType::SingleEnemy;
     if (!requiresTarget &&
         stateMachine_.state() == ui::BattleUiState::CardSelected &&
         stateMachine_.selectedCardId() == cardInstanceId) {
@@ -945,14 +878,13 @@ void BattleScene::selectCard(const std::string& cardInstanceId) {
         return;
     }
     hand_->select(cardInstanceId);
+    for (auto& enemy : enemies_)
+        enemy.highlight->setVisible(requiresTarget && canTarget(enemy.entityId));
     if (requiresTarget) {
         updateHint("选择敌人目标，或把牌拖到敌人身上。");
-        for (auto& enemy : enemies_) {
-            enemy.highlight->setVisible(true);
-        }
     } else {
         updateHint(
-            "再次点击「" + definition->second.name +
+            "再次点击「" + card->name +
             "」，或拖到自己身上释放。");
     }
 }
@@ -960,27 +892,9 @@ void BattleScene::selectCard(const std::string& cardInstanceId) {
 void BattleScene::onCardDragged(
     const std::string& cardInstanceId,
     const Vec2& worldPosition) {
-    if (corePotionPending_ || !potionRequest_.empty() || coreFeedbackPlaying_ ||
-        !stateMachine_.canAcceptInput()) {
-        return;
-    }
-    const auto card = std::find_if(
-        coreSnapshot_.selfHand.begin(),
-        coreSnapshot_.selfHand.end(),
-        [&cardInstanceId](const CardInstance& item) {
-            return item.instanceId == cardInstanceId;
-        });
-    if (card == coreSnapshot_.selfHand.end() || !card->playable) {
-        cancelSelection();
-        return;
-    }
-    const auto definition =
-        cardCatalog().find(card->definitionId);
-    if (definition == cardCatalog().end()) {
-        cancelSelection();
-        return;
-    }
-    const auto target = definition->second.target;
+    const auto* card = playableCard(cardInstanceId);
+    if (!card) return;
+    const auto target = card->target;
     const auto play = [&](std::vector<EntityId> targets) {
         stateMachine_.reset();
         stateMachine_.selectCard(cardInstanceId, !targets.empty(), true);
@@ -990,7 +904,7 @@ void BattleScene::onCardDragged(
     const bool aboveHand = worldPosition.y > Director::getInstance()->getVisibleOrigin().y + 350.f;
     if (target == TargetType::SingleEnemy || target == TargetType::AllEnemies) {
         for (const auto& enemy : enemies_) {
-            if (!hitsPanel(enemy.panel, worldPosition)) continue;
+            if (!canTarget(enemy.entityId) || !hitsPanel(enemy.panel, worldPosition)) continue;
             if (target == TargetType::SingleEnemy) return play({enemy.entityId});
             return play({});
         }
@@ -1002,7 +916,7 @@ void BattleScene::onCardDragged(
 }
 
 void BattleScene::chooseEnemyTarget(EntityId entityId) {
-    if (stateMachine_.state() != ui::BattleUiState::TargetSelecting) return;
+    if (!canTarget(entityId) || stateMachine_.state() != ui::BattleUiState::TargetSelecting) return;
     const std::string cardId = stateMachine_.selectedCardId();
     for (auto& enemy : enemies_) enemy.highlight->setVisible(false);
     submitCoreCard(cardId, {entityId});
@@ -1020,9 +934,6 @@ void BattleScene::cancelSelection() {
 void BattleScene::refreshResourceUI() {
     const auto& snapshot = coreSnapshot_;
     for (const auto& player : snapshot.players) {
-        const auto found = players_.find(player.id);
-        if (found == players_.end()) continue;
-        found->second->refresh(player);
         if (player.id != snapshot.selfPlayerId) continue;
         energyOrb_->setEnergy(player.energy, player.maxEnergy);
         energyOrb_->setHighlighted(player.energy == 0);
@@ -1030,33 +941,28 @@ void BattleScene::refreshResourceUI() {
         discardPile_->setCount(static_cast<int>(player.discardCount));
         hand_->setEnergyAvailable(player.energy);
     }
-    if (handCountLabel_) handCountLabel_->setString(
-        "手牌 " +
-        std::to_string(snapshot.selfHand.size()) + "/10");
 
-    for (auto& display : enemies_) {
-        const auto id = display.entityId;
-        const auto enemy = std::find_if(
-            snapshot.enemies.begin(),
-            snapshot.enemies.end(),
-            [id](const EnemyView& item) { return item.id == id; });
-        if (enemy == snapshot.enemies.end()) {
-            continue;
-        }
-        const int previousHp = display.panel->displayedHp();
-        display.panel->refresh(*enemy);
-        if (multiplayer_) display.panel->setVisible(enemy->alive);
-        if (suppressCoreSnapshotFeedback_ || previousHp <= 0) continue;
-        if (enemy->hp < previousHp) {
-            playAttackFeedback(display.panel);
-            if (!multiplayer_) {
-                showFloatingText(this, display.panel->getPosition() + Vec2(0, 35),
-                                 "-" + std::to_string(previousHp - enemy->hp), ui::danger());
-            }
-        }
-        if (enemy->hp <= 0) animateEnemyDeath(display);
-    }
     hud_->refresh(replay_ ? ui::replayHud(*replay_, {}, {}, &snapshot) : ui::battleHud(multiplayer_, snapshot));
+    if (!playingFeedback()) refreshCombatants(snapshot.players, snapshot.enemies);
+    if (pileOverlay_ && (pileTitle_ == "抽牌堆" || pileTitle_ == "弃牌堆")) {
+        const auto title = pileTitle_;
+        showPileOverlay(title);
+    }
+}
+
+void BattleScene::refreshCombatants(const std::vector<PlayerView>& players,
+                                    const std::vector<EnemyView>& enemies) {
+    for (const auto& player : players) {
+        const auto found = players_.find(player.id);
+        if (found != players_.end()) found->second->refresh(player);
+    }
+    for (auto& display : enemies_) {
+        const auto enemy = std::find_if(enemies.begin(), enemies.end(),
+            [&](const EnemyView& item) { return item.id == display.entityId; });
+        if (enemy == enemies.end()) continue;
+        display.panel->refresh(*enemy);
+        display.panel->setVisible(enemy->alive);
+    }
 }
 
 void BattleScene::playAttackFeedback(ui::CombatantDisplay* enemyDisplay) {
@@ -1083,11 +989,6 @@ void BattleScene::playAttackFeedback(ui::CombatantDisplay* enemyDisplay) {
         MoveBy::create(0.04f, Vec2(12.0f, 0.0f)),
         MoveBy::create(0.04f, Vec2(-24.0f, 0.0f)),
         MoveBy::create(0.04f, Vec2(12.0f, 0.0f)),
-        nullptr));
-    runAction(Sequence::create(
-        MoveBy::create(0.03f, Vec2(4.0f, 0.0f)),
-        MoveBy::create(0.03f, Vec2(-8.0f, 0.0f)),
-        MoveBy::create(0.03f, Vec2(4.0f, 0.0f)),
         nullptr));
 }
 
@@ -1195,7 +1096,7 @@ void BattleScene::closePileOverlay() {
 bool BattleScene::canUsePotion(std::size_t index) const {
     if ((multiplayer_ && !networkGateway_) || corePotionPending_ ||
         !potionRequest_.empty() || pileOverlay_ || getChildByName("discard-picker") ||
-        coreEndTurnPending_ || coreFinishPending_ || coreFeedbackPlaying_ ||
+        coreEndTurnPending_ || coreFinishPending_ || playingFeedback() ||
         !stateMachine_.canAcceptInput() || index >= coreSnapshot_.selfPotions.size()) return false;
     return localTurnActive(coreSnapshot_);
 }
@@ -1266,7 +1167,7 @@ void BattleScene::showPotionMenu(std::size_t index) {
 }
 
 void BattleScene::endTurn() {
-    if (!localTurnActive(coreSnapshot_) || coreEndTurnPending_ || coreFeedbackPlaying_ ||
+    if (!localTurnActive(coreSnapshot_) || coreEndTurnPending_ ||
         !stateMachine_.canAcceptInput() || getChildByName("discard-picker")) return;
     if (corePotionPending_ || !potionRequest_.empty()) return;
     stateMachine_.reset();

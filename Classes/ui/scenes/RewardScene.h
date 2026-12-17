@@ -12,6 +12,9 @@ namespace ui::runtime { struct ReplayCursor; }
 
 class RewardScene : public cocos2d::Scene {
 public:
+    static bool acceptsPhase(const std::string& phase) {
+        return phase == "REWARD" || phase == "RELIC_REWARD" || phase == "POTION_REWARD";
+    }
     static cocos2d::Scene* createScene(
         bool multiplayer = false,
         bool localPlayerIsHost = true);
@@ -23,10 +26,10 @@ private:
     std::shared_ptr<const ui::runtime::ReplayCursor> replay_;
     void takeReward(const std::string& id, bool relic);
     void skipReward();
-    void showPotionChoices();
+    void showPotionChoices(const std::string& reward, const std::vector<std::string>& bag);
     void showCardChoices(const std::vector<std::string>& choices);
     void showRelicChoices(const std::vector<std::string>& choices);
-    void claimPotion();
+    void takePotion(const std::string& action, std::size_t slot = 0);
     void continueSolo();
     void syncNetworkReward();
     void submitNetworkReward(const std::string& action, const std::string& id = {}, std::size_t slot = 0);
@@ -35,11 +38,12 @@ private:
 
     bool multiplayer_ = false;
     bool localPlayerIsHost_ = true;
-    bool networkActionPending_ = false;
+    bool actionPending_ = false;
+    std::string requestId_;
+    float requestElapsed_ = 0;
     bool networkPotionPresent_ = false;
-    std::string networkRewardError_;
-    cocos2d::Label* networkHint_ = nullptr;
-    std::string networkPhase_;
+    cocos2d::Label* hint_ = nullptr;
+    std::string rewardPhase_;
 };
 
 }  // namespace frontend

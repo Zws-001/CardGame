@@ -185,6 +185,14 @@ void drops() {
               game.getPotionReward().potionId==other.getPotionReward().potionId,"Drop mismatch");
         if (!game.getPotionReward().present) continue;
         ++drops;
+        auto cardFirst = game;
+        const auto chosen = cardFirst.getReward().choices.front();
+        const auto drop = cardFirst.getPotionReward().potionId;
+        check(cardFirst.chooseCardReward(chosen) && cardFirst.getSnapshot().phase == "POTION_REWARD" &&
+              cardFirst.claimPotionReward() == "OK" && cardFirst.getSnapshot().phase == "MAP" &&
+              cardFirst.getSnapshot().masterDeck.back() == chosen &&
+              cardFirst.getSnapshot().potionIds == std::vector<std::string>{drop} &&
+              !cardFirst.getPotionReward().present, "Card-first potion claim lost a reward");
         if (!fullBagVerified) {
             auto run=game;
             for (int step=0; step<AdventureController::FinalFloor*4 && !run.isFinished(); ++step) {
@@ -217,8 +225,9 @@ void drops() {
         check(game.skipReward() && game.getSnapshot().phase=="POTION_REWARD" &&
               game.claimPotionReward()=="OK" && game.claimPotionReward()=="NO_POTION_REWARD" &&
               game.getSnapshot().phase=="MAP" && game.discardPotion(0) && !game.discardPotion(0),"Reward order");
-        check(other.claimPotionReward()=="OK" && !other.getReward().choices.empty() &&
-              other.skipReward() && other.getSnapshot().potionIds.size()==1,"Potion before card");
+        check(other.claimPotionReward()=="OK" && other.chooseCardReward(chosen) &&
+              other.getSnapshot().potionIds == cardFirst.getSnapshot().potionIds &&
+              other.getSnapshot().masterDeck == cardFirst.getSnapshot().masterDeck, "Potion before card");
     }
     check(drops>0 && drops<128,"Constant drops");
     check(fullBagVerified,"No full-bag replacement tested");

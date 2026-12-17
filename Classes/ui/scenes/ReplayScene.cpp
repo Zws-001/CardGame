@@ -96,7 +96,7 @@ public:
         if (phase == "BATTLE" && frame.battle) scene = roomScene<BattleScene>(cursor);
         else if (phase == "SHOP") scene = roomScene<ShopScene>(cursor);
         else if (phase == "REST") scene = roomScene<RestSiteScene>(cursor);
-        else if (phase == "REWARD" || phase == "RELIC_REWARD" || phase == "POTION_REWARD")
+        else if (RewardScene::acceptsPhase(phase))
             scene = roomScene<RewardScene>(cursor);
         if (!scene) {
             scene = Scene::create();

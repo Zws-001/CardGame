@@ -1,4 +1,6 @@
 #include "ui/runtime/AdventureRuntime.h"
+#include "ui/BattleFeedbackQueue.h"
+#include "ui/EnemyMechanic.h"
 #include "ui/runtime/ReplayTimeline.h"
 #include "core/NetworkBattleBackend.h"
 #include "application/RemoteBattleGateway.h"
@@ -34,6 +36,123 @@ void checkPiles(const ReplayCursor& cursor, const BattleSnapshot& live) {
         [&](const auto& p) { return p.id == live.selfPlayerId; });
     check(self != shown.players.end() && self->drawCount == shown.selfDrawPile.size() &&
           self->discardCount == shown.selfDiscardPile.size(), "pile counts disagree");
+}
+
+void testEnemyFeedback() {
+    using namespace frontend::ui;
+    const auto& data = gameplayData();
+    int passives = 0;
+    for (const auto& encounter : data.encounters) {
+        for (const auto& enemy : encounter.second) {
+            const auto* mechanic = phaseMechanic(enemy.definitionId);
+            check(bool(mechanic) == (enemy.phaseThreshold > 0), "passive mapped by entity instead of definition");
+            if (!mechanic) continue;
+            ++passives;
+            check(phaseHelp(enemy, enemy.hp).find("每场一次") != std::string::npos &&
+                  phaseHelp(enemy, enemy.phaseThreshold).find("已触发") != std::string::npos,
+                  "phase tooltip did not switch at threshold");
+            // The second hit must be absorbed by the shield granted between hits.
+            BattleConfig config{"phase", encounter.first, 4, {data.players.front()}, {enemy}, data.cards};
+            config.players.front().deck = {"arc_pulse"};
+            config.players.front().relics.clear();
+            config.enemies.front().hp = enemy.phaseThreshold + 1;
+            config.cards.at("arc_pulse").effects = {{EffectType::Damage, 1, 2}};
+            BattleEngine engine;
+            engine.initialize(config);
+            const auto card = engine.snapshotFor(1).selfHand.front();
+            const auto result = engine.playCard({1, 1, card.instanceId, {enemy.id}, {}, 0});
+            const auto state = engine.snapshotFor(1);
+            BattleFeedbackQueue feedback;
+            feedback.push(state, result.events);
+            std::vector<std::string> order;
+            for (int i = 0; i < 8 && !feedback.empty(); ++i)
+                feedback.advance(.5f, [&](const BattleEvent& e) { order.push_back(e.type); },
+                                 [](const auto&, const auto&) {});
+            check(result.success && state.enemies.front().block == enemy.phaseBlock - 1 &&
+                  order == std::vector<std::string>{"DAMAGE_DEALT", "BLOCK_GAINED",
+                                                    "ENEMY_INTENT_CHANGED", "DAMAGE_DEALT"},
+                  "phase shield or intent appeared after the second hit");
+        }
+    }
+    check(passives == 2, "expected furnace and signal tower passives");
+    for (const auto* room : {"drone-yard", "signal-tower"}) {
+        BattleEngine engine;
+        engine.initialize({"duo", room, 2, data.players, data.encounters.at(room), data.cards});
+        const auto caster = engine.snapshotFor(1).enemies.back();
+        const auto target = caster.intent->targetIds.front();
+        check(engine.endTurn({1, 1, 0}).success, "first end turn");
+        const auto step = engine.endTurn({2, 1, 1});
+        check(std::any_of(step.events.begin(), step.events.end(), [&](const BattleEvent& event) {
+            return event.type == "STATUS_APPLIED" && event.actor == caster.id && event.target == target &&
+                   event.statusId == "weak" && event.totalStacks == 1;
+        }), "debuff did not reach the player identified in the intent");
+        BattleFeedbackQueue feedback;
+        feedback.push(engine.snapshotFor(1), step.events);
+        int starts = 0, debuffs = 0;
+        for (int i = 0; i < 20 && !feedback.empty(); ++i) {
+            feedback.advance(.5f, [&](const BattleEvent& event) {
+                if (event.type == "TURN_STARTED") ++starts;
+                if (event.type == "STATUS_APPLIED" && event.target == target &&
+                    event.actor == caster.id && event.statusId == "weak") ++debuffs;
+            }, [](const auto&, const auto&) {});
+        }
+        check(feedback.empty() && starts == 1 && debuffs == 1, "duplicate turn or debuff feedback");
+    }
+}
+
+void testBuffFeedback() {
+    const auto& data = gameplayData();
+    BattleConfig config{"buff", "furnace-sentinel", 42, {data.players.front()},
+                        data.encounters.at("furnace-sentinel"), data.cards};
+    config.players.front().deck = {"iron_shell"};
+    BattleEngine engine;
+    engine.initialize(config);
+    frontend::ui::BattleFeedbackQueue feedback;
+    const auto card = engine.snapshotFor(1).selfHand.front();
+    auto result = engine.playCard({1, 1, card.instanceId, {}, {}, 0});
+    check(result.success, "buff card rejected");
+    feedback.push(engine.snapshotFor(1), result.events);
+    result = engine.endTurn({1, 1, engine.getRevision()});
+    check(result.success, "enemy buff turn rejected");
+    feedback.push(engine.snapshotFor(1), result.events);
+    std::vector<std::string> buffs;
+    for (int i = 0; i < 16 && !feedback.empty(); ++i) {
+        feedback.advance(.5f, [&](const BattleEvent& event) {
+            if (event.type == "STATUS_APPLIED" && event.actor == event.target)
+                buffs.push_back(std::to_string(event.target) + "/" + event.statusId);
+        }, [](const auto&, const auto&) {});
+    }
+    check(buffs == std::vector<std::string>{"1/metallicize", "101/strength"}, "self buff order or target");
+}
+
+void testFeedbackOrder() {
+    frontend::ui::BattleFeedbackQueue queue;
+    BattleSnapshot state{};
+    state.enemies.push_back({});
+    state.enemies.front().hp = 14;
+    BattleEvent hit{}, block{}, exhaust{};
+    hit.type = "DAMAGE_DEALT";
+    block.type = "BLOCK_GAINED";
+    exhaust.type = "CARD_EXHAUSTED";
+    std::vector<std::string> seen;
+    auto advance = [&](float dt) {
+        queue.advance(dt, [&](const auto& event) { seen.push_back(event.type); },
+            [&](const auto&, const auto& enemies) { seen.push_back(std::to_string(enemies.front().hp)); });
+    };
+    queue.push(state, {});
+    check(queue.empty(), "sync delayed an idle hand");
+    queue.push(state, {hit, hit});
+    advance(0);
+    state.enemies.front().hp = 9;
+    queue.push(state, {block, exhaust});
+    state.enemies.front().hp = 7;
+    queue.push(state, {});
+    advance(.01f);
+    check(seen.size() == 1, "rapid commands interrupted the first hit");
+    for (int i = 0; i < 10; ++i) advance(.5f);
+    check(queue.empty() && seen == std::vector<std::string>{
+        "DAMAGE_DEALT", "DAMAGE_DEALT", "14", "BLOCK_GAINED", "CARD_EXHAUSTED", "7"},
+        "queued card effects or final sync out of order");
 }
 
 void testSolo() {
@@ -144,8 +263,21 @@ void testAbort() {
     auto& game = AdventureRuntime::instance();
     check(game.start("ironclad"), "start abort case");
     check(game.selectNode(game.adventure().availableNodeIds.front()) && game.beginBattle(), "start battle");
+    frontend::ui::BattleFeedbackQueue feedback;
+    game.attachBattleUi([&](Revision, const BattleSnapshot& state,
+                            const std::vector<BattleEvent>& events, std::uint64_t) {
+        feedback.push(state, events);
+    }, {}, {});
     const auto before = game.battleSnapshot();
-    const auto& card = before.selfHand.front();
+    // Exclude draw-only cards and damage conditional on previously accumulated block.
+    const auto feedbackCard = [](const auto& hand) -> const CardInstance& {
+        const auto it = std::find_if(hand.begin(), hand.end(), [](const CardInstance& c) {
+            return c.playable && c.definitionId != "signal_boost" && c.definitionId != "pressure_ram";
+        });
+        check(it != hand.end(), "missing starter card with visible feedback");
+        return *it;
+    };
+    const auto& card = feedbackCard(before.selfHand);
     const auto& definition = cardCatalog().at(card.definitionId);
     std::vector<EntityId> targets;
     if (definition.target == TargetType::SingleEnemy) targets.push_back(before.enemies.front().id);
@@ -153,6 +285,24 @@ void testAbort() {
     game.pumpBattle();
     check(game.revision() == 1, "accepted card");
     const auto after = game.battleSnapshot();
+    check(!feedback.empty() && after.selfHand.size() + 1 == before.selfHand.size(), "first card lingered");
+    const auto& second = feedbackCard(after.selfHand);
+    targets.clear();
+    if (cardCatalog().at(second.definitionId).target == TargetType::SingleEnemy)
+        targets.push_back(after.enemies.front().id);
+    game.playCard(second.instanceId, targets);
+    game.pumpBattle();
+    const auto latest = game.battleSnapshot();
+    check(game.revision() == 2 && latest.selfHand.size() + 2 == before.selfHand.size(),
+          "second play waited for feedback");
+    game.playCard(card.instanceId, targets);
+    game.pumpBattle();
+    check(game.revision() == 2 && !feedback.empty(), "rejected play changed battle");
+    int batches = 0;
+    for (int i = 0; i < 40 && !feedback.empty(); ++i)
+        feedback.advance(.5f, [](const auto&) {}, [&](const auto&, const auto&) { ++batches; });
+    check(batches == 2 && feedback.empty(), "lost card effects");
+    game.detachBattleUi();
     game.reset();
     const auto entries = listHistory();
     const auto found = std::find_if(entries.begin(), entries.end(),
@@ -163,6 +313,8 @@ void testAbort() {
     check(cursor.advance() && cursor.action().caption.find(definition.name) != std::string::npos &&
           cursor.frame().battle->selfHand.size() == after.selfHand.size(), "card");
     checkPiles(cursor, after);
+    check(cursor.advance() && cursor.frame().battle.has_value(), "second card missing");
+    checkPiles(cursor, latest);
     check(cursor.advance() && cursor.done(), "abort");
     std::ofstream(fs::path("history/solo") / found->id / "run.replay", std::ios::app) << "bad";
     try {
@@ -178,6 +330,9 @@ int main(int argc, char** argv) try {
     const auto dir = base / ("ReplayTimelineTest-" + std::to_string(newGameplaySeed()));
     check(fs::create_directory(dir), "isolated directory");
     fs::current_path(dir);
+    testEnemyFeedback();
+    testBuffFeedback();
+    testFeedbackOrder();
     testSolo();
     testCoop();
     if (argc > 1) testFullRun(argv[1]);

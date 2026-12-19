@@ -1,3 +1,4 @@
+#include "network/BattleViewCodec.h"
 #include "CoreBattleBackend.h"
 
 #include <algorithm>
@@ -39,28 +40,8 @@ const char* phaseName(BattlePhase phase)
     throw std::logic_error("Unknown battle phase");
 }
 
-const char* effectName(EffectType effect)
-{
-    static constexpr const char* names[] = {
-        "damage", "block", "draw", "poison", "strength", "weak", "vulnerable",
-        "discard", "dexterity", "metallicize", "barricade", "noxious_fumes",
-        "multiply_poison", "double_block", "block_damage", "conditional_damage"
-    };
-    const auto index = static_cast<std::size_t>(effect);
-    if (index >= sizeof(names) / sizeof(*names)) {
-        throw std::logic_error("Unknown battle effect");
-    }
-    return names[index];
-}
-
-Json statuses(const std::map<EffectType, int>& values)
-{
-    auto result = Json::array();
-    for (const auto& [effect, stacks] : values) {
-        result.push_back({{"statusId", effectName(effect)}, {"stacks", stacks}});
-    }
-    return result;
-}
+using cardgame::wire::intent;
+using cardgame::wire::statuses;
 
 Json cards(const std::vector<CardInstance>& hand)
 {
@@ -72,21 +53,6 @@ Json cards(const std::vector<CardInstance>& hand)
                 card.unplayableReason ? Json(*card.unplayableReason) : Json(nullptr)}});
     }
     return result;
-}
-
-Json intent(const std::optional<IntentView>& value)
-{
-    if (!value) {
-        return nullptr;
-    }
-    auto effects = Json::array();
-    for (const auto& effect : value->effects) {
-        effects.push_back({{"type", effectName(effect.type)}, {"amount", effect.amount},
-            {"hitCount", effect.hitCount}});
-    }
-    return {{"type", value->type}, {"damage", value->damage}, {"hitCount", value->hitCount},
-        {"targetIds", value->targetIds}, {"block", value->block}, {"effects", std::move(effects)},
-        {"description", value->description}};
 }
 
 Json snapshot(const BattleSnapshot& value)

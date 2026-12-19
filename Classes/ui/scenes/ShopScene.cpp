@@ -22,6 +22,7 @@
 USING_NS_CC;
 
 namespace frontend {
+using ui::runtime::Choice;
 namespace {
 
 constexpr float kSlotWidth = 168.0f;
@@ -31,46 +32,23 @@ constexpr float kShelfHeight = 660.f;
 constexpr float kMerchantWidth = 300.0f;
 constexpr float kMerchantHeight = 350.0f;
 
-std::string itemDisplayName(
-    const std::string& type,
-    const std::string& id) {
-    if (type == "CARD") {
-        const auto found = cardCatalog().find(id);
-        return found == cardCatalog().end()
-                   ? id
-                   : found->second.name;
-    }
-    if (type == "RELIC") {
-        return ui::relicPresentation(id).name;
-    }
-    if (type == "POTION") {
-        const auto found = gameplayData().potions.find(id);
-        return found == gameplayData().potions.end()
-                   ? id
-                   : found->second.name;
-    }
-    return id;
-}
+struct ItemText {
+    std::string name;
+    std::string description;
+};
 
-std::string itemDescription(
-    const std::string& type,
-    const std::string& id) {
-    if (type == "CARD") {
-        const auto found = cardCatalog().find(id);
-        return found == cardCatalog().end()
-                   ? "卡牌效果暂不可用"
-                   : ui::cardDescription(found->second);
+ItemText itemText(const ShopItemView& slot) {
+    if (slot.type == "RELIC") {
+        const auto relic = ui::relicPresentation(slot.itemId);
+        return {relic.name, relic.description};
     }
-    if (type == "RELIC") {
-        return ui::relicPresentation(id).description;
+    if (slot.type == "POTION") {
+        const auto& potions = gameplayData().potions;
+        const auto it = potions.find(slot.itemId);
+        if (it != potions.end()) return {it->second.name, it->second.description};
+        return {slot.itemId, "药水效果暂不可用"};
     }
-    if (type == "POTION") {
-        const auto found = gameplayData().potions.find(id);
-        return found == gameplayData().potions.end()
-                   ? "药水效果暂不可用"
-                   : found->second.description;
-    }
-    return {};
+    return {slot.itemId, {}};
 }
 
 std::string disabledReasonText(const std::string& reason) {
@@ -99,18 +77,8 @@ struct ShopPosition {
 
 }  // namespace
 
-Scene* ShopScene::createScene(
-    bool multiplayer,
-    bool localPlayerIsHost) {
-    auto scene = new (std::nothrow) ShopScene();
-    if (scene &&
-        scene->initWithOptions(
-            multiplayer, localPlayerIsHost)) {
-        scene->autorelease();
-        return scene;
-    }
-    delete scene;
-    return nullptr;
+Scene* ShopScene::createScene(bool multiplayer, bool localPlayerIsHost) {
+    return ui::makeNode(&ShopScene::initWithOptions, multiplayer, localPlayerIsHost, nullptr);
 }
 
 ui::BattleHudData ShopScene::makeHudData() const {
@@ -126,130 +94,51 @@ bool ShopScene::initWithOptions(bool multiplayer, bool localPlayerIsHost,
     }
     multiplayer_ = multiplayer;
     localPlayerIsHost_ = localPlayerIsHost;
+    if (!replay_) request_.bind(multiplayer_);
     const Size visible =
         Director::getInstance()->getVisibleSize();
     const Vec2 origin =
         Director::getInstance()->getVisibleOrigin();
-    const Vec2 center(
-        origin.x + visible.width * 0.5f,
-        origin.y + visible.height * 0.5f);
+    const Vec2 center = ui::visibleCenter();
     Director::getInstance()->setClearColor(
         ui::toColor4F(Color4B(8, 10, 11, 255)));
 
-    auto background = Sprite::create(
-        ui::AssetLibrary::sceneBackground(
-            "shop_merchant_room_hd"));
-    if (background) {
+    if (auto* background = ui::addSceneBackground(this, "shop_merchant_room_hd"))
         background->getTexture()->setAntiAliasTexParameters();
-        const float scale = std::max(
-            visible.width /
-                background->getContentSize().width,
-            visible.height /
-                background->getContentSize().height);
-        background->setScale(scale);
-        background->setPosition(center);
-        addChild(background, -5);
-    }
 
-    const std::string characterId = replay_ ? ui::characterArtworkId(replay_->frame().state.characterId)
-                                            : ui::adventureCharacter(multiplayer_);
-    auto currentCharacter = ui::AssetLibrary::createSprite(
-        ui::AssetLibrary::characterShop(characterId),
-        Size(250.0f, 310.0f));
-    if (currentCharacter) {
-        currentCharacter->setPosition(
-            Vec2(origin.x + 545.0f,
-                 origin.y + visible.height * 0.48f));
-        addChild(currentCharacter, 0);
-    }
+    const auto characterId = replay_ ? ui::characterArtworkId(replay_->frame().state.characterId)
+                                     : ui::adventureCharacter(multiplayer_);
+    const float floorY = origin.y + visible.height * .48f;
+    ui::addSprite(this, ui::AssetLibrary::characterShop(characterId), Size(250, 310), Vec2(origin.x + 545, floorY), 0);
 
-    auto merchantRoot = Node::create();
-    merchantRoot->setContentSize(
-        Size(kMerchantWidth, kMerchantHeight));
-    merchantRoot->setPosition(
-        Vec2(origin.x + visible.width * 0.66f,
-             origin.y + visible.height * 0.48f));
+    const Size merchantSize(kMerchantWidth, kMerchantHeight);
+    const Rect merchantHit = ui::centeredRect(Vec2::ZERO, merchantSize);
+    auto* merchantRoot = Node::create();
+    merchantRoot->setContentSize(merchantSize);
+    merchantRoot->setPosition(Vec2(origin.x + visible.width * .66f, floorY));
     addChild(merchantRoot, 2);
-    auto merchantOutline =
-        ui::AssetLibrary::createSprite(
-            "asset-library/characters/merchant.png",
-            Size(
-                kMerchantWidth + 14.0f,
-                kMerchantHeight + 14.0f));
-    if (merchantOutline) {
-        merchantOutline->setColor(Color3B::WHITE);
-        merchantOutline->setOpacity(235);
-        merchantOutline->setVisible(false);
-        merchantRoot->addChild(merchantOutline, 1);
+    const char* portrait = "asset-library/characters/merchant.png";
+    auto* outline = ui::addSprite(merchantRoot, portrait, Size(kMerchantWidth + 14, kMerchantHeight + 14), Vec2::ZERO, 1);
+    if (outline) {
+        outline->setColor(Color3B::WHITE);
+        outline->setOpacity(235);
+        outline->setVisible(false);
     }
-    auto merchant = ui::AssetLibrary::createSprite(
-        "asset-library/characters/merchant.png",
-        Size(kMerchantWidth, kMerchantHeight));
-    if (merchant) {
-        merchantRoot->addChild(merchant, 2);
-    }
-    const Rect merchantHitArea(
-        -kMerchantWidth * 0.5f,
-        -kMerchantHeight * 0.5f,
-        kMerchantWidth,
-        kMerchantHeight);
-    auto merchantHover = EventListenerMouse::create();
-    merchantHover->onMouseMove =
-        [merchantRoot, merchantOutline, merchantHitArea](Event* event) {
-            auto* mouse = dynamic_cast<EventMouse*>(event);
-            if (!mouse || !merchantRoot) {
-                return;
-            }
-            const Vec2 local =
-                merchantRoot->convertToNodeSpace(
-                    mouse->getLocationInView());
-            const bool inside =
-                merchantHitArea.containsPoint(local);
-            if (merchantOutline) {
-                merchantOutline->setVisible(inside);
-            }
-        };
-    merchantHover->onMouseDown =
-        [this, merchantRoot, merchantHitArea](Event* event) {
-            auto* mouse = dynamic_cast<EventMouse*>(event);
-            if (!mouse || inventoryBoard_->isVisible()) {
-                return;
-            }
-            if (merchantHitArea.containsPoint(
-                    merchantRoot->convertToNodeSpace(
-                        mouse->getLocationInView()))) {
-                setInventoryOpen(true);
-            }
-        };
-    _eventDispatcher->addEventListenerWithSceneGraphPriority(
-        merchantHover, merchantRoot);
-    auto merchantClick =
-        EventListenerTouchOneByOne::create();
-    merchantClick->setSwallowTouches(true);
-    merchantClick->onTouchBegan =
-        [this, merchantRoot, merchantHitArea](Touch* touch, Event*) {
-            return !inventoryBoard_->isVisible() && merchantHitArea.containsPoint(
-                    merchantRoot->convertToNodeSpace(
-                        touch->getLocation()));
-        };
-    merchantClick->onTouchEnded =
-        [this, merchantRoot, merchantHitArea](Touch* touch, Event*) {
-            if (merchantHitArea.containsPoint(
-                        merchantRoot->convertToNodeSpace(
-                            touch->getLocation()))) {
-                setInventoryOpen(true);
-            }
-        };
-    _eventDispatcher->addEventListenerWithSceneGraphPriority(
-        merchantClick, merchantRoot);
+    ui::addSprite(merchantRoot, portrait, merchantSize, Vec2::ZERO, 2);
+    const auto overMerchant = [merchantRoot, merchantHit](Event* event) {
+        const auto point = static_cast<EventMouse*>(event)->getLocationInView();
+        return merchantHit.containsPoint(merchantRoot->convertToNodeSpace(point));
+    };
+    const auto closed = [this] { return !inventoryBoard_->isVisible(); };
+    auto* mouse = EventListenerMouse::create();
+    mouse->onMouseMove = [outline, overMerchant](Event* event) {
+        if (outline) outline->setVisible(overMerchant(event));
+    };
+    _eventDispatcher->addEventListenerWithSceneGraphPriority(mouse, merchantRoot);
+    ui::bindTap(merchantRoot, merchantHit, [this] { setInventoryOpen(true); }, closed);
 
     const ui::BattleHudData hudData = makeHudData();
-    hud_ = replay_ ? ReplayScene::makeHud(this, hudData) : ui::BattleHud::create(
-        hudData,
-        [this] { openMap(); },
-        [this] { openDeck(); },
-        [] {});
-    addChild(hud_, replay_ ? ReplayScene::Hud : 100);
+    hud_ = ui::attachRoomHud(this, hudData, localPlayerIsHost_, "商店", 120);
 
     inventoryBoard_ = Node::create();
     inventoryBoard_->setVisible(false);
@@ -282,16 +171,9 @@ bool ShopScene::initWithOptions(bool multiplayer, bool localPlayerIsHost,
     itemLayer_ = Node::create();
     inventoryBoard_->addChild(itemLayer_, 1);
 
-    hint_ = ui::makeLabel(
-        "",
-        17.0f,
-        Color4B(238, 229, 207, 245),
-        Size(1040.0f, 82.0f));
-    hint_->setHorizontalAlignment(TextHAlignment::CENTER);
-    hint_->enableOutline(Color4B(8, 10, 10, 230), 2.0f);
-    hint_->setPosition(
-        Vec2(center.x, origin.y + 150.0f));
-    inventoryBoard_->addChild(hint_, 2);
+    hint_ = ui::addCenteredLabel(inventoryBoard_, "", 17, Vec2(center.x, origin.y + 150),
+                                 Color4B(238, 229, 207, 245), Size(1040, 82), 2, TextVAlignment::TOP);
+    hint_->enableOutline(Color4B(8, 10, 10, 230), 2);
     if (replay_) {
         inventoryBoard_->setVisible(true);
         slots_ = replay_->frame().shop;
@@ -305,16 +187,16 @@ bool ShopScene::initWithOptions(bool multiplayer, bool localPlayerIsHost,
     if (multiplayer_) {
         menu->addChild(ui::makeMenuButton("撤回本轮选择",
             Vec2(origin.x + 295.f, origin.y + 70.f),
-            [this] { submitShopAction("CLEAR_SHOP_SELECTION"); }, 18.f));
+            [this] { submitShopAction(Choice::ClearSelection); }, 18.f));
         menu->addChild(ui::makeMenuButton("跳过本轮",
             Vec2(origin.x + 465.f, origin.y + 70.f),
-            [this] { submitShopAction("SKIP_SHOP_PURCHASE"); }, 18.f));
+            [this] { submitShopAction(Choice::SkipPurchase); }, 18.f));
     }
     auto leave = ui::makeMenuButton(
         "前进",
         Vec2(origin.x + visible.width - 120.0f,
              origin.y + 70.0f),
-        [this] { leaveShop(); },
+        [this] { submitShopAction(Choice::LeaveShop); },
         20.0f);
     menu->addChild(leave);
     inventoryBoard_->addChild(menu, 3);
@@ -322,7 +204,7 @@ bool ShopScene::initWithOptions(bool multiplayer, bool localPlayerIsHost,
     roomMenu_ = ui::makeRibbonProceedButton(
         Vec2(origin.x + visible.width - 130.0f,
              origin.y + 120.0f),
-        [this] { leaveShop(); });
+        [this] { submitShopAction(Choice::LeaveShop); });
     addChild(roomMenu_, 16);
 
     inventoryBack_ = ui::makeRibbonBackButton(
@@ -344,18 +226,6 @@ void ShopScene::setInventoryOpen(bool open) {
     inventoryBoard_->setVisible(open);
     inventoryBack_->setVisible(open);
     roomMenu_->setVisible(!open);
-}
-
-void ShopScene::openMap() {
-    ui::SceneNavigator::push(
-        AdventureMapScene::createScene(
-            multiplayer_,
-            localPlayerIsHost_,
-            "返回商店"));
-}
-
-void ShopScene::openDeck() {
-    ui::showAdventureDeck(this, multiplayer_, "商店", 120);
 }
 
 void ShopScene::refreshShop() {
@@ -438,60 +308,42 @@ void ShopScene::rebuildItems() {
         root->setPosition(Vec2(x, y));
         itemLayer_->addChild(root, 2);
 
+        ItemText text;
+        const auto select = [this, index = slot.slotIndex] { selectSlot(index); };
         if (cardSlot) {
-            const auto found =
-                cardCatalog().find(slot.itemId);
-            if (found == cardCatalog().end()) {
-                continue;
-            }
+            const auto found = cardCatalog().find(slot.itemId);
+            if (found == cardCatalog().end()) continue;
             auto view = ui::cardViewData(found->second, characterId, "shop-" + std::to_string(slot.slotIndex));
             view.playable = slot.available;
-            auto* cardView = ui::CardView::create(view);
-            if (cardView) {
-                cardView->setCardScale(1.08f);
-                if (!replay_) cardView->setClickHandler(
-                    [this, slotIndex = slot.slotIndex](
-                        const std::string&) {
-                        selectSlot(slotIndex);
-                    });
-                root->addChild(cardView, 2);
+            if (auto* card = ui::CardView::create(view)) {
+                card->setCardScale(1.08f);
+                if (!replay_) card->setClickHandler([select](const std::string&) { select(); });
+                root->addChild(card, 2);
             }
+            text = {view.name, view.description};
         } else {
+            text = itemText(slot);
             const auto path = relic ? ui::AssetLibrary::relicArtwork(slot.itemId)
                                     : ui::AssetLibrary::potionArtwork(slot.itemId);
             const float side = relic ? 78.f : 66.f;
-            auto* icon = ui::AssetLibrary::createSprite(path, Size(side, side));
-            if (icon) {
+            if (auto* icon = ui::addSprite(root, path, Size(side, side), Vec2::ZERO, 2))
                 icon->setOpacity(slot.available ? 255 : 135);
-                root->addChild(icon, 2);
-            } else {
-                root->addChild(ui::makeLabel(itemDisplayName(slot.type, slot.itemId),
-                    16.f, Color4B::WHITE), 2);
-            }
+            else
+                ui::addLabel(root, text.name, 16, Vec2::ZERO, Color4B::WHITE);
         }
 
         auto* priceLabel = ui::makeLabel(std::to_string(slot.price), 21.f,
             slot.available ? Color4B(255, 246, 215, 255) : Color4B(244, 139, 116, 255));
         priceLabel->enableOutline(Color4B(24, 30, 26, 245), 2.f);
-        auto* coin = ui::AssetLibrary::createSprite(
-            ui::AssetLibrary::uiArtwork("top_bar_gold"), Size(23.f, 23.f));
-        if (coin) {
-            coin->setPosition(x - priceLabel->getContentSize().width * .5f - 3.f, priceY);
-            itemLayer_->addChild(coin, 1);
-        }
+        const Vec2 coinPosition(x - priceLabel->getContentSize().width * .5f - 3.f, priceY);
+        auto* coin = ui::addSprite(itemLayer_, ui::AssetLibrary::uiArtwork("top_bar_gold"), Size(23, 23), coinPosition, 1);
         priceLabel->setPosition(x + (coin ? 14.f : 0.f), priceY);
         itemLayer_->addChild(priceLabel, 1);
 
         if (replay_) continue;
         const auto unavailable = disabledReasonText(slot.disabledReason);
-
-        const std::string detail =
-            itemDisplayName(slot.type, slot.itemId) +
-            "\n" + itemDescription(slot.type, slot.itemId) +
-            "\n价格：" + std::to_string(slot.price) +
-            (unavailable.empty()
-                 ? ""
-                 : " · " + unavailable);
+        const auto detail = text.name + "\n" + text.description + "\n价格：" + std::to_string(slot.price) +
+                            (unavailable.empty() ? "" : " · " + unavailable);
         auto hover = EventListenerMouse::create();
         hover->onMouseMove =
             [this, root, detail, cardSlot, hit, hovered = false](Event* event) mutable {
@@ -502,36 +354,17 @@ void ShopScene::rebuildItems() {
                 if (inside == hovered) return;
                 hovered = inside;
                 if (!cardSlot) root->setScale(inside ? 1.075f : 1.f);
-                if (networkActionPending_) return;
+                if (request_.pending()) return;
                 if (inside) hint_->setString(detail);
                 else if (hint_->getString() == detail) refreshHint();
             };
         _eventDispatcher->addEventListenerWithSceneGraphPriority(
             hover, root);
 
-        if (!cardSlot) {
-            auto listener =
-                EventListenerTouchOneByOne::create();
-            listener->setSwallowTouches(true);
-            listener->onTouchBegan =
-                [this, root, hit](Touch* touch, Event*) {
-                    return inventoryBoard_->isVisible() && hit.containsPoint(
-                        root->convertToNodeSpace(touch->getLocation()));
-                };
-            listener->onTouchEnded =
-                [this, root, hit, slotIndex = slot.slotIndex](Touch* touch, Event*) {
-                    if (hit.containsPoint(root->convertToNodeSpace(touch->getLocation()))) {
-                        selectSlot(slotIndex);
-                    }
-                };
-            _eventDispatcher->addEventListenerWithSceneGraphPriority(
-                listener, root);
-        }
+        if (!cardSlot) ui::bindTap(root, hit, select, [this] { return inventoryBoard_->isVisible(); });
     }
 
-    if (!multiplayer_) {
-        return;
-    }
+    if (!multiplayer_) return;
     const auto* network = replay_ ? nullptr : &ui::runtime::CoopNetworkRuntime::instance();
     const auto selections = replay_ ? replay_->frame().selections
         : ui::runtime::shopSelections(network->chapter().at("shopView"));
@@ -553,21 +386,11 @@ void ShopScene::rebuildItems() {
         const float markY = position.priceY - 31.f;
         const bool mine = playerId == local;
         const float markX = x + (mine ? -40.f : 40.f);
-        auto avatar = ui::AssetLibrary::createSprite(
-            ui::AssetLibrary::characterIcon(character),
-            Size(32.f, 32.f));
-        if (avatar) {
-            avatar->setPosition(
-                Vec2(markX - 16.f, markY));
-            itemLayer_->addChild(avatar, 3);
-            auto name = ui::makeLabel(
-                mine ? "你" : "队友",
-                12.0f,
-                Color4B(245, 233, 207, 255));
-            name->setPosition(
-                Vec2(markX + 17.f, markY));
-            name->enableOutline(Color4B(8, 9, 9, 220), 2.0f);
-            itemLayer_->addChild(name, 4);
+        if (ui::addSprite(itemLayer_, ui::AssetLibrary::characterIcon(character), Size(32, 32),
+                          Vec2(markX - 16, markY), 3)) {
+            auto* name = ui::addLabel(itemLayer_, mine ? "你" : "队友", 12, Vec2(markX + 17, markY),
+                                      Color4B(245, 233, 207, 255), Size::ZERO, 4);
+            name->enableOutline(Color4B(8, 9, 9, 220), 2);
         }
     }
 }
@@ -583,49 +406,25 @@ void ShopScene::selectSlot(std::size_t index) {
     if (index >= slots_.size() || slots_[index].sold) {
         return;
     }
-    if (multiplayer_) {
-        submitShopAction("SELECT_SHOP_ITEM", index);
-        return;
-    }
-
-    auto& runtime =
-        ui::runtime::AdventureRuntime::instance();
-    const auto result =
-        runtime.tryBuyShopItem(index);
-    if (result == "OK") {
-        refreshShop();
-    } else if (hint_) {
-        hint_->setString(
-            disabledReasonText(result).empty()
-                ? result
-                : disabledReasonText(result));
-    }
+    submitShopAction(Choice::BuyItem, index);
 }
 
-void ShopScene::submitShopAction(const std::string& action, std::size_t index) {
-    if (networkActionPending_ || !ui::runtime::CoopNetworkRuntime::instance().chapter().contains("shopView")) return;
-    auto& network = ui::runtime::CoopNetworkRuntime::instance();
+void ShopScene::submitShopAction(Choice kind, std::size_t index) {
+    if (replay_ || request_.pending()) return;
     networkError_.clear();
-    network.clearError();
-    const auto shopId = network.chapter().at("shopView").value("shopId", std::string{});
-    networkRequestId_ = network.chapterAction(action, shopId, index, true);
-    networkActionPending_ = !networkRequestId_.empty();
-    networkRequestElapsed_ = 0;
-    if (!networkActionPending_) networkError_ = "无法发送商店操作，请重试。";
-    refreshHint();
-}
-
-void ShopScene::leaveShop() {
-    if (multiplayer_) {
-        submitShopAction("LEAVE_SHOP");
+    if (!request_.submit({kind, index})) {
+        if (multiplayer_) {
+            networkError_ = "无法发送商店操作，请重试。";
+            refreshHint();
+        } else if (hint_ && kind == Choice::BuyItem) {
+            hint_->setString(disabledReasonText(request_.errorCode()));
+        }
         return;
     }
-    auto& runtime =
-        ui::runtime::AdventureRuntime::instance();
-    if (runtime.leaveShop()) {
-        ui::SceneNavigator::replace(
-            AdventureMapScene::createScene(false, true));
-    }
+    if (request_.pending()) refreshHint();
+    else if (kind == Choice::LeaveShop)
+        ui::SceneNavigator::replace(AdventureMapScene::createScene(false, true));
+    else refreshShop();
 }
 
 void ShopScene::refreshHint() {
@@ -636,7 +435,7 @@ void ShopScene::refreshHint() {
         hint_->setString(networkError_);
         return;
     }
-    if (multiplayer_ && networkActionPending_) {
+    if (multiplayer_ && request_.pending()) {
         hint_->setString("正在等待房主确认。");
         return;
     }
@@ -666,30 +465,15 @@ void ShopScene::refreshHint() {
 }
 
 void ShopScene::update(float delta) {
-    if (!multiplayer_) {
-        return;
-    }
-    auto& network =
-        ui::runtime::CoopNetworkRuntime::instance();
-    network.pump();
-    if (networkActionPending_) {
-        networkRequestElapsed_ += delta;
-        const auto response = network.takeChapterActionResult(networkRequestId_);
-        if (response) {
-            networkActionPending_ = false;
-            networkRequestId_.clear();
-            if (!response->success) {
-                networkError_ = response->errorCode == "STALE_STATE"
-                    ? "队友刚完成操作，请重新选择。" : disabledReasonText(response->errorCode);
-                if (networkError_.empty()) networkError_ = "商店操作未成功，请重试。";
-                network.requestChapterSnapshot();
-            }
-        } else if (networkRequestElapsed_ >= 6.0f) {
-            networkActionPending_ = false;
-            networkError_ = "正在重新同步商店，请稍后重试。";
-            network.requestChapterSnapshot();
+    if (!multiplayer_ || Director::getInstance()->getRunningScene() != this) return;
+    ui::runtime::CoopNetworkRuntime::instance().pump();
+    if (const auto response = request_.poll(delta)) {
+        if (!response->success) {
+            networkError_ = response->errorCode == "STALE_STATE"
+                ? "队友刚完成操作，请重新选择。" : disabledReasonText(response->errorCode);
+            if (networkError_.empty()) networkError_ = "商店操作未成功，请重试。";
         }
-        if (!networkActionPending_) refreshHint();
+        refreshHint();
     }
     refreshShop();
 }

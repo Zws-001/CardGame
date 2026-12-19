@@ -14,6 +14,13 @@ class BattleEngine {
 public:
     static constexpr const char* RulesVersion = "core-0.6-shop";
     static constexpr const char* CooperativeRulesVersion = "core-coop-0.7-shop";
+    static constexpr int HandLimit = 10;
+    static constexpr int WeakReductionPercent = 25;
+    static constexpr int VulnerableIncreasePercent = 50;
+    static constexpr int PoisonDecay = 1;
+    static constexpr Effect Strengthen{EffectType::Strength, 2};
+    static constexpr Effect Weaken{EffectType::Weak, 1};
+
     void initialize(const BattleConfig& config);
     CommandResult playCard(const PlayCardCommand& command);
     CommandResult usePotion(const PotionCommand&);

@@ -1,12 +1,68 @@
 #pragma once
 
 #include <functional>
+#include <new>
+#include <utility>
 #include <string>
+#include <vector>
 
 #include "ui/UiTheme.h"
 #include "cocos2d.h"
 
+namespace cocos2d::ui { class TextField; }
+
 namespace frontend::ui {
+
+// Same lifetime as cocos2d CREATE_FUNC, with arguments for custom initializers.
+template<class T, class... Params, class... Args>
+T* makeNode(bool (T::*init)(Params...), Args&&... args) {
+    auto* node = new (std::nothrow) T();
+    if (node && (node->*init)(std::forward<Args>(args)...)) {
+        node->autorelease();
+        return node;
+    }
+    delete node;
+    return nullptr;
+}
+
+cocos2d::Vec2 visibleCenter();
+cocos2d::ui::TextField* makeTextField(const std::string& placeholder, const cocos2d::Size& size,
+                                       int maxLength, cocos2d::TextHAlignment alignment);
+
+// Menu items use their parent's coordinates, including nonzero visible origins.
+template<class... Items>
+cocos2d::Menu* addMenu(cocos2d::Node* parent, int layer, Items*... items) {
+    auto* menu = cocos2d::Menu::create(items..., nullptr);
+    menu->setPosition(cocos2d::Vec2::ZERO);
+    parent->addChild(menu, layer);
+    return menu;
+}
+
+cocos2d::Rect centeredRect(const cocos2d::Vec2& center, const cocos2d::Size& size);
+
+// Both press and release must hit the same local region. The optional gate only claims the press.
+void bindTap(cocos2d::Node* node, std::function<bool(cocos2d::Vec2)> hit,
+             std::function<void()> action, std::function<bool()> canPress = {});
+void bindTap(cocos2d::Node* node, const cocos2d::Rect& bounds,
+             std::function<void()> action, std::function<bool()> canPress = {});
+
+cocos2d::Sprite* addSprite(cocos2d::Node* parent, const std::string& path,
+                           const cocos2d::Size& maxSize, const cocos2d::Vec2& position, int layer);
+cocos2d::Sprite* addSceneBackground(cocos2d::Node* scene, const std::string& asset, int layer = -5);
+
+struct Border {
+    cocos2d::Color4B color;
+    float width;
+};
+void drawCutPanel(cocos2d::DrawNode* node, const cocos2d::Vec2& center, const cocos2d::Size& size,
+                  float corner, const cocos2d::Color4B& fill, Border edge, float innerScale = 0,
+                  Border inner = {});
+void fillPolygon(cocos2d::DrawNode* node, const std::vector<cocos2d::Vec2>& points,
+                 const cocos2d::Color4B& color);
+
+void bindVerticalScroll(cocos2d::Node* owner, bool& dragging, float wheelStep,
+                        std::function<bool(cocos2d::Vec2)> canDrag,
+                        std::function<void(float)> scrollBy);
 
 cocos2d::Label* makeLabel(
     const std::string& text,
@@ -18,7 +74,7 @@ cocos2d::MenuItemLabel* makeMenuButton(
     const std::string& text,
     const cocos2d::Vec2& position,
     const std::function<void()>& onClick,
-    float fontSize = 28.0f);
+    float fontSize = 28.0f, const cocos2d::Color4B& color = ink());
 
 cocos2d::Node* makeRibbonBackButton(
     const cocos2d::Vec2& position,
@@ -50,6 +106,11 @@ cocos2d::Label* addLabel(
     float fontSize,
     const cocos2d::Vec2& position,
     const cocos2d::Color4B& color = ink(),
-    const cocos2d::Size& dimensions = cocos2d::Size::ZERO);
+    const cocos2d::Size& dimensions = cocos2d::Size::ZERO, int layer = 2);
+
+cocos2d::Label* addCenteredLabel(cocos2d::Node* parent, const std::string& text, float fontSize,
+                                 const cocos2d::Vec2& position, const cocos2d::Color4B& color,
+                                 const cocos2d::Size& dimensions, int layer,
+                                 cocos2d::TextVAlignment vertical = cocos2d::TextVAlignment::CENTER);
 
 }  // namespace frontend::ui

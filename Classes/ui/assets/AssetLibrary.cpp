@@ -68,30 +68,11 @@ std::string AssetLibrary::cardArtworkById(const std::string& cardId) {
 }
 
 std::string AssetLibrary::relicArtwork(const std::string& relicId) {
-    std::string id = relicId;
-    if (!id.empty() && id.back() == '+') {
-        id.pop_back();
+    auto path = resolve("relics", relicId);
+    if (path.empty() && !relicId.empty() && relicId.back() == '+') {
+        return resolve("relics", relicId.substr(0, relicId.size() - 1));
     }
-    if (id == "recovery_patch") {
-        return resolve("relics", "blood_vial");
-    }
-    if (id == "shock_lining" ||
-        id == "reserve_plating") {
-        return resolve("relics", "orichalcum");
-    }
-    if (id == "reserve_cell") {
-        return resolve("relics", "lantern");
-    }
-    if (id == "precision_badge") {
-        return resolve("relics", "kunai");
-    }
-    if (id == "reinforced_brace") {
-        return resolve("relics", "vajra");
-    }
-    if (id == "momentum_coil") {
-        return resolve("relics", "ornamental_fan");
-    }
-    return resolve("relics", id);
+    return path;
 }
 
 std::string AssetLibrary::characterCombat(const std::string& characterId) {

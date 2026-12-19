@@ -10,16 +10,6 @@ USING_NS_CC;
 
 namespace frontend::ui {
 
-HandView* HandView::create() {
-    auto view = new (std::nothrow) HandView();
-    if (view && view->init()) {
-        view->autorelease();
-        return view;
-    }
-    delete view;
-    return nullptr;
-}
-
 bool HandView::init() {
     if (!Node::init()) {
         return false;
@@ -181,46 +171,24 @@ void HandView::setDragHandler(
 }
 
 void HandView::layoutCards(bool animate) {
-    basePositions_.clear();
-    baseRotations_.clear();
-    baseZOrders_.clear();
-    if (cards_.empty()) return;
-    const float availableWidth = 920.0f;
-    const float spacing = std::min(
-        154.0f,
-        cards_.size() > 1
-            ? availableWidth / static_cast<float>(cards_.size() - 1)
-            : 0.0f);
-    const float totalWidth =
-        spacing * static_cast<float>(cards_.size() - 1);
-    const float startX = -totalWidth * 0.5f;
-    const bool hasSingleCenter = cards_.size() % 2 == 1;
-    const float centerIndex = hasSingleCenter
-                                  ? static_cast<float>(cards_.size() / 2)
-                                  : static_cast<float>(cards_.size() - 1) * 0.5f;
-    basePositions_.reserve(cards_.size());
-    baseRotations_.reserve(cards_.size());
-    baseZOrders_.reserve(cards_.size());
-    for (std::size_t index = 0; index < cards_.size(); ++index) {
-        const Vec2 position(
-            startX + spacing * static_cast<float>(index),
-            -34.0f * std::pow(
-                         (static_cast<float>(index) - centerIndex) /
-                             std::max(centerIndex, 1.0f),
-                         2.0f));
-        const float rotation =
-            9.0f * (static_cast<float>(index) - centerIndex) /
-            std::max(centerIndex, 1.0f);
-        basePositions_.push_back(position);
-        baseRotations_.push_back(rotation);
-        const float distanceFromCenter =
-            std::abs(static_cast<float>(index) - centerIndex);
-        const int zOrder =
-            static_cast<int>(cards_.size() * 2) -
-            static_cast<int>(distanceFromCenter * 2.0f);
-        baseZOrders_.push_back(zOrder);
-        applyCardTransform(index, animate);
+    // Geometry depends only on hand size. Selection and hover use the same base poses.
+    if (poses_.size() != cards_.size()) {
+        poses_.clear();
+        if (cards_.empty()) return;
+        const float gaps = static_cast<float>(cards_.size() - 1);
+        const float spacing = gaps > 0 ? std::min(154.f, 920.f / gaps) : 0.f;
+        const float startX = -spacing * gaps * .5f;
+        const float center = gaps * .5f;
+        for (std::size_t i = 0; i < cards_.size(); ++i) {
+            const float offset = static_cast<float>(i) - center;
+            const float horizontal = offset / std::max(center, 1.f);
+            const Vec2 position(startX + spacing * i, -34.f * std::pow(horizontal, 2.f));
+            const float rotation = 9.f * offset / std::max(center, 1.f);
+            const int z = static_cast<int>(cards_.size() * 2) - static_cast<int>(std::abs(offset) * 2);
+            poses_.push_back({position, rotation, z, horizontal});
+        }
     }
+    for (std::size_t i = 0; i < cards_.size(); ++i) applyCardTransform(i, animate);
 }
 
 void HandView::applyCardTransform(std::size_t index, bool animate) {
@@ -234,21 +202,14 @@ void HandView::applyCardTransform(std::size_t index, bool animate) {
     const bool hovered =
         !selected && !turnEnded_ &&
         card->instanceId() == hoveredId_;
-    Vec2 target = basePositions_[index];
+    Vec2 target = poses_[index].position;
     float scale = turnEnded_ ? 0.92f : 1.0f;
-    int zOrder = baseZOrders_[index];
+    int zOrder = poses_[index].z;
 
     if (turnEnded_) {
         target.y -= 12.0f;
     } else if (selected) {
-        const float centerIndex =
-            cards_.size() % 2 == 1
-                ? static_cast<float>(cards_.size() / 2)
-                : static_cast<float>(cards_.size() - 1) * 0.5f;
-        const float horizontal =
-            (static_cast<float>(index) - centerIndex) /
-            std::max(centerIndex, 1.0f);
-        target += Vec2(horizontal * 48.0f, 58.0f);
+        target += Vec2(poses_[index].horizontal * 48.f, 58.f);
         scale = 1.1f;
         zOrder = 120;
     } else if (hovered) {
@@ -261,12 +222,12 @@ void HandView::applyCardTransform(std::size_t index, bool animate) {
     if (animate) {
         card->runAction(Spawn::create(
             MoveTo::create(0.12f, target),
-            RotateTo::create(0.12f, baseRotations_[index]),
+            RotateTo::create(0.12f, poses_[index].rotation),
             ScaleTo::create(0.12f, scale),
             nullptr));
     } else {
         card->setPosition(target);
-        card->setRotation(baseRotations_[index]);
+        card->setRotation(poses_[index].rotation);
         card->setScale(scale);
     }
 }
@@ -289,16 +250,16 @@ void HandView::updateHoverState(const Vec2& localPosition) {
     std::string nextHovered;
     int bestZOrder = std::numeric_limits<int>::min();
     for (std::size_t index = 0; index < cards_.size(); ++index) {
-        Vec2 local = localPosition - basePositions_[index];
+        Vec2 local = localPosition - poses_[index].position;
         local = local.rotateByAngle(
             Vec2::ZERO,
-            -CC_DEGREES_TO_RADIANS(baseRotations_[index]));
+            -CC_DEGREES_TO_RADIANS(poses_[index].rotation));
         if (!Rect(-81.0f, -117.0f, 162.0f, 234.0f)
                  .containsPoint(local)) {
             continue;
         }
-        if (baseZOrders_[index] > bestZOrder) {
-            bestZOrder = baseZOrders_[index];
+        if (poses_[index].z > bestZOrder) {
+            bestZOrder = poses_[index].z;
             nextHovered = cards_[index]->instanceId();
         }
     }

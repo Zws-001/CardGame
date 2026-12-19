@@ -23,9 +23,7 @@ bool MultiplayerScene::init() {
     }
     const Size visible = Director::getInstance()->getVisibleSize();
     const Vec2 origin = Director::getInstance()->getVisibleOrigin();
-    const Vec2 center(
-        origin.x + visible.width * 0.5f,
-        origin.y + visible.height * 0.5f);
+    const Vec2 center = ui::visibleCenter();
     Director::getInstance()->setClearColor(ui::toColor4F(ui::background()));
     auto paper = LayerColor::create(ui::background(), visible.width, visible.height);
     paper->setPosition(origin);
@@ -51,26 +49,8 @@ bool MultiplayerScene::init() {
     auto* addressPanel = ui::makePanel(addressSize);
     addressPanel->setPosition(addressPosition);
     addChild(addressPanel, 2);
-    addressField_ = cocos2d::ui::TextField::create(
-        "例如 192.168.1.20:7777",
-        ui::fontPath(),
-        22);
-    addressField_->setMaxLengthEnabled(true);
-    addressField_->setMaxLength(64);
-    addressField_->ignoreContentAdaptWithSize(false);
-    addressField_->setTouchEnabled(true);
-    addressField_->setTouchAreaEnabled(true);
-    addressField_->setTouchSize(Size(460, 58));
-    addressField_->setTextColor(ui::ink());
-    addressField_->setPlaceHolderColor(ui::inkMuted());
-    addressField_->setCursorEnabled(true);
-    addressField_->setTextHorizontalAlignment(
-        cocos2d::TextHAlignment::CENTER);
-    addressField_->setContentSize(Size(460, 58));
-    addressField_->setTextAreaSize(Size(460, 58));
-    addressField_->setTextVerticalAlignment(TextVAlignment::CENTER);
-    addressField_->setPosition(
-        Vec2(center.x, center.y - 72.0f));
+    addressField_ = ui::makeTextField("例如 192.168.1.20:7777", Size(460, 58), 64, TextHAlignment::CENTER);
+    addressField_->setPosition(addressPosition);
     addChild(addressField_, 3);
     auto fieldFrame = ui::makePanel(Size(460,58), ui::panel(), ui::border());
     fieldFrame->setPosition(addressField_->getPosition());
@@ -91,14 +71,8 @@ bool MultiplayerScene::init() {
             Vec2(center.x, center.y - 205.0f),
             [this] { returnToMenu(); },
             Size(230,46), 21.0f), 3);
-    hint_ = ui::makeLabel(
-        "",
-        17.0f,
-        ui::inkMuted(),
-        Size(640.0f, 44.0f));
-    hint_->setHorizontalAlignment(cocos2d::TextHAlignment::CENTER);
-    hint_->setPosition(Vec2(center.x, center.y - 265.0f));
-    addChild(hint_, 3);
+    hint_ = ui::addCenteredLabel(this, "", 17, center + Vec2(0, -265), ui::inkMuted(),
+                                 Size(640, 44), 3, TextVAlignment::TOP);
     return true;
 }
 

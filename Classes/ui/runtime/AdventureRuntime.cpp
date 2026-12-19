@@ -1,6 +1,7 @@
 #include "ui/runtime/AdventureRuntime.h"
 
 #include "application/LocalBattleGateway.h"
+#include "core/CooperativeAdventure.h"
 #include "core/replay/AdventureHistory.h"
 
 #include <algorithm>
@@ -44,9 +45,6 @@ void AdventureRuntime::reset() {
     saveFailed_ = false;
     controller_ = AdventureController{};
     map_ = {};
-    battleSnapshot_ = {};
-    revision_ = 0;
-    summaryCommitted_ = false;
 }
 
 bool AdventureRuntime::active() const {
@@ -115,71 +113,18 @@ bool AdventureRuntime::beginBattle() {
     gateway_ = std::make_unique<LocalBattleGateway>(
         config,
         config.players.front().id);
-    battleActive_ = true;
-    summaryCommitted_ = false;
-
-    gateway_->setUpdateHandler(
-        [this]
-        (Revision revision,
-         const BattleSnapshot& snapshot,
-         const std::vector<BattleEvent>& events,
-         std::uint64_t lastEventId) {
-            revision_ = revision;
-            battleSnapshot_ = snapshot;
-            if (updateHandler_) {
-                updateHandler_(revision, snapshot, events, lastEventId);
-            }
-        });
-    gateway_->setResultHandler(
-        [this](const CommandResponse& response) {
-            auto pending = pending_.extract(response.requestId);
-            if (pending && response.success) actions_.push_back(std::move(pending.mapped()));
-            if (resultHandler_) {
-                resultHandler_(response);
-            }
-        });
-    gateway_->setFinishHandler(
-        [this](const BattleSummary& summary) {
-            if (!summaryCommitted_) {
-                summaryCommitted_ =
-                    controller_.completeBattle(summary);
-                if (summaryCommitted_ && controller_.isFinished()) saveHistory();
-            }
-            if (finishHandler_) {
-                finishHandler_(summary);
-            }
-        });
-
+    bindBattle(*gateway_, &actions_, [this](const BattleSummary& summary) {
+        if (summaryCommitted_) return;
+        summaryCommitted_ = controller_.completeBattle(summary);
+        if (summaryCommitted_ && controller_.isFinished()) saveHistory();
+    });
     gateway_->requestSnapshot();
     gateway_->pumpCallbacks();
     return true;
 }
 
 bool AdventureRuntime::battleActive() const {
-    return battleActive_ && gateway_ != nullptr;
-}
-
-const BattleSnapshot& AdventureRuntime::battleSnapshot() const {
-    return battleSnapshot_;
-}
-
-Revision AdventureRuntime::revision() const {
-    return revision_;
-}
-
-void AdventureRuntime::attachBattleUi(
-    IBattleGateway::UpdateHandler update,
-    IBattleGateway::ResultHandler result,
-    IBattleGateway::FinishHandler finish) {
-    updateHandler_ = std::move(update);
-    resultHandler_ = std::move(result);
-    finishHandler_ = std::move(finish);
-}
-
-void AdventureRuntime::detachBattleUi() {
-    updateHandler_ = {};
-    resultHandler_ = {};
-    finishHandler_ = {};
+    return gateway_ != nullptr;
 }
 
 void AdventureRuntime::pumpBattle() {
@@ -188,100 +133,31 @@ void AdventureRuntime::pumpBattle() {
     }
 }
 
-std::string AdventureRuntime::playCard(
-    const CardInstanceId& cardInstanceId,
-    std::vector<EntityId> targetIds, std::vector<CardInstanceId> discards) {
-    if (!gateway_) {
-        return {};
-    }
-    const auto request = gateway_->playCard({
-        battleSnapshot_.selfPlayerId,
-        battleSnapshot_.round,
-        cardInstanceId,
-        targetIds,
-        discards,
-        revision_,
-    });
-    pending_[request] = {Kind::Play, 0, cardInstanceId, std::move(targetIds), std::move(discards)};
-    return request;
-}
-
-std::string AdventureRuntime::endTurn() {
-    if (!gateway_) {
-        return {};
-    }
-    const auto request = gateway_->endTurn({
-        battleSnapshot_.selfPlayerId,
-        battleSnapshot_.round,
-        revision_,
-    });
-    pending_[request] = {Kind::EndTurn};
-    return request;
-}
-
-std::string AdventureRuntime::usePotion(std::size_t index, bool discard) {
-    if (!gateway_) return {};
-    const auto request = gateway_->usePotion({
-        battleSnapshot_.selfPlayerId, battleSnapshot_.round, index, revision_, discard,
-    });
-    pending_[request] = {discard ? Kind::DiscardPotion : Kind::UsePotion, int(index)};
-    return request;
-}
-
 void AdventureRuntime::stopBattle() {
-    pending_.clear();
-    detachBattleUi();
-    if (gateway_) {
-        gateway_->clearHandlers();
-        gateway_.reset();
-    }
-    battleActive_ = false;
-    battleSnapshot_ = {};
-    revision_ = 0;
+    resetBattle();
+    if (gateway_) gateway_->clearHandlers();
+    gateway_.reset();
     summaryCommitted_ = false;
 }
 
-bool AdventureRuntime::chooseCardReward(
-    const CardDefinitionId& cardId) {
-    return record(controller_.chooseCardReward(cardId), {Kind::CardReward, 0, cardId});
-}
-
-bool AdventureRuntime::chooseRelicReward(const std::string& relicId) {
-    return record(controller_.chooseRelicReward(relicId), {Kind::RelicReward, 0, relicId});
-}
-
-bool AdventureRuntime::skipReward() {
-    return record(controller_.skipReward(), {Kind::Skip});
-}
-
-bool AdventureRuntime::rest() {
-    return record(controller_.rest(), {Kind::Rest});
-}
-
-bool AdventureRuntime::upgradeCard(std::size_t slot) {
-    return record(controller_.upgradeCard(slot), {Kind::UpgradeCard, int(slot)});
-}
-
-std::string AdventureRuntime::tryBuyShopItem(std::size_t slot) {
-    const auto result = controller_.tryBuyShopItem(slot);
-    record(result == "OK", {Kind::Buy, int(slot)});
-    return result;
-}
-
-bool AdventureRuntime::leaveShop() {
-    return record(controller_.leaveShop(), {Kind::LeaveShop});
-}
-
-bool AdventureRuntime::claimPotionReward() {
-    return record(controller_.claimPotionReward() == "OK", {Kind::ClaimPotion});
-}
-
-bool AdventureRuntime::replacePotionReward(std::size_t slot) {
-    return record(controller_.replacePotionReward(slot) == "OK", {Kind::ReplacePotion, int(slot)});
-}
-
-bool AdventureRuntime::skipPotionReward() {
-    return record(controller_.skipPotionReward(), {Kind::SkipPotion});
+std::string AdventureRuntime::act(const CooperativeRoomAction& action) {
+    using Room = CooperativeRoomAction::Kind;
+    // Only actions with a solo replay equivalent may mutate the run.
+    static const std::map<Room, Kind> historyKinds{
+        {Room::ChooseCard, Kind::CardReward}, {Room::ChooseRelic, Kind::RelicReward},
+        {Room::SkipReward, Kind::Skip}, {Room::Rest, Kind::Rest}, {Room::UpgradeCard, Kind::UpgradeCard},
+        {Room::BuyItem, Kind::Buy}, {Room::LeaveShop, Kind::LeaveShop},
+        {Room::ClaimPotion, Kind::ClaimPotion}, {Room::ReplacePotion, Kind::ReplacePotion},
+        {Room::SkipPotion, Kind::SkipPotion}
+    };
+    const auto event = historyKinds.find(action.kind);
+    if (event == historyKinds.end()) return "INVALID_PARAMETER";
+    std::string code;
+    if (action.kind == Room::BuyItem) code = controller_.tryBuyShopItem(action.index);
+    else if (action.kind == Room::LeaveShop) code = controller_.leaveShop() ? "OK" : "INVALID_PARAMETER";
+    else code = action.applyPersonal(controller_);
+    record(code == "OK", {event->second, static_cast<int>(action.index), action.id});
+    return code;
 }
 
 }  // namespace frontend::ui::runtime

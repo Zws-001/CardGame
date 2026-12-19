@@ -18,15 +18,7 @@ Scene* ResultScene::createScene(
     bool multiplayer,
     bool localPlayerIsHost,
     bool floorComplete) {
-    auto scene = new (std::nothrow) ResultScene();
-    if (scene &&
-        scene->initWithOptions(
-            victory, multiplayer, localPlayerIsHost, floorComplete)) {
-        scene->autorelease();
-        return scene;
-    }
-    delete scene;
-    return nullptr;
+    return ui::makeNode(&ResultScene::initWithOptions, victory, multiplayer, localPlayerIsHost, floorComplete);
 }
 
 bool ResultScene::initWithOptions(
@@ -41,11 +33,7 @@ bool ResultScene::initWithOptions(
     multiplayer_ = multiplayer;
     localPlayerIsHost_ = localPlayerIsHost;
     floorComplete_ = floorComplete;
-    const Size visible = Director::getInstance()->getVisibleSize();
-    const Vec2 origin = Director::getInstance()->getVisibleOrigin();
-    const Vec2 center(
-        origin.x + visible.width * 0.5f,
-        origin.y + visible.height * 0.5f);
+    const Vec2 center = ui::visibleCenter();
     Director::getInstance()->setClearColor(ui::toColor4F(ui::background()));
 
     ui::addLabel(
@@ -77,46 +65,20 @@ bool ResultScene::initWithOptions(
         ui::addLabel(this, "本场结束后可返回房间或联机大厅", 19.0f, center, ui::inkMuted());
     }
 
-    auto menu = floorComplete_ && multiplayer_
-                    ? Menu::create(
-                          ui::makeMenuButton(
-                              "返回联机大厅",
-                              Vec2(center.x, center.y - 90.0f),
-                              [this] { returnToMultiplayerLobby(); },
-                              24.0f),
-                          ui::makeMenuButton(
-                              "返回主菜单",
-                              Vec2(center.x, center.y - 155.0f),
-                              [this] { returnToMenu(); },
-                              22.0f),
-                          nullptr)
-                    : multiplayer_
-                    ? Menu::create(
-                          ui::makeMenuButton(
-                              "返回联机房间",
-                              Vec2(center.x, center.y - 90.0f),
-                              [this] { returnToRoom(); },
-                              24.0f),
-                          ui::makeMenuButton(
-                              "返回联机大厅",
-                              Vec2(center.x, center.y - 155.0f),
-                              [this] { returnToMultiplayerLobby(); },
-                              22.0f),
-                          nullptr)
-                    : Menu::create(
-                          ui::makeMenuButton(
-                              "重新开始",
-                              Vec2(center.x, center.y - 90.0f),
-                              [this] { restart(); },
-                              24.0f),
-                          ui::makeMenuButton(
-                              "返回主菜单",
-                              Vec2(center.x, center.y - 155.0f),
-                              [this] { returnToMenu(); },
-                              22.0f),
-                          nullptr);
-    menu->setPosition(Vec2::ZERO);
-    addChild(menu, 3);
+    const bool returnToLobby = multiplayer_ && floorComplete_;
+    auto* primary = ui::makeMenuButton(!multiplayer_ ? "重新开始" : returnToLobby ? "返回联机大厅" : "返回联机房间",
+        center + Vec2(0, -90), [this, returnToLobby] {
+            if (!multiplayer_) restart();
+            else if (returnToLobby) returnToMultiplayerLobby();
+            else returnToRoom();
+        }, 24);
+    const bool showLobby = multiplayer_ && !floorComplete_;
+    auto* secondary = ui::makeMenuButton(showLobby ? "返回联机大厅" : "返回主菜单", center + Vec2(0, -155),
+        [this, showLobby] {
+            if (showLobby) returnToMultiplayerLobby();
+            else returnToMenu();
+        }, 22);
+    ui::addMenu(this, 3, primary, secondary);
     return true;
 }
 

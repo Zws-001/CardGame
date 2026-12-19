@@ -35,7 +35,7 @@ void BattleEngine::initialize(const BattleConfig& config) {
         if (!playerConfig.id || !ids.insert(playerConfig.id).second ||
             playerConfig.hp < 1 || playerConfig.hp > playerConfig.maxHp ||
             playerConfig.maxHp > 1000000 || playerConfig.energy < 0 ||
-            playerConfig.energy > 10000 || playerConfig.draw < 0 || playerConfig.draw > 10)
+            playerConfig.energy > 10000 || playerConfig.draw < 0 || playerConfig.draw > HandLimit)
             throw std::invalid_argument("Invalid player configuration");
         if (!playerConfig.potionIds.empty()) {
             const auto& data=gameplayData();
@@ -67,7 +67,7 @@ void BattleEngine::initialize(const BattleConfig& config) {
                     effect.type == EffectType::ConditionalDamage;
                 if (needsEnemy && card.target != TargetType::SingleEnemy && card.target != TargetType::AllEnemies)
                     throw std::invalid_argument("Enemy effect requires an enemy target");
-                if (effect.type == EffectType::Discard && effect.amount > 9)
+                if (effect.type == EffectType::Discard && effect.amount >= HandLimit)
                     throw std::invalid_argument("Discard count exceeds available hand slots");
                 if (effect.type == EffectType::MultiplyPoison && effect.amount < 1)
                     throw std::invalid_argument("Poison multiplier must be positive");
@@ -362,7 +362,7 @@ void BattleEngine::startRound() {
             if (hasRelic(player, "spare_pouch+")) bonus = 2;
             else if (hasRelic(player, "spare_pouch")) bonus = 1;
         }
-        draw(player, std::min(10, player.config.draw) + bonus);
+        draw(player, std::min(HandLimit, player.config.draw) + bonus);
     }
     checkOutcome();
 }
@@ -514,9 +514,11 @@ void BattleEngine::updateEnemyPhase(Enemy& enemy) {
 }
 
 int BattleEngine::attackAmount(const Unit& attacker, const Unit& target, int base) {
-    const int weak = status(attacker, EffectType::Weak) ? 3 : 4;
-    const int vulnerable = status(target, EffectType::Vulnerable) ? 3 : 2;
-    return (base + status(attacker, EffectType::Strength)) * weak * vulnerable / 8;
+    const int weak = status(attacker, EffectType::Weak) ? 100 - WeakReductionPercent : 100;
+    const int vulnerable = status(target, EffectType::Vulnerable) ? 100 + VulnerableIncreasePercent : 100;
+    // Apply both modifiers before rounding, including for weak attackers hitting vulnerable targets.
+    const std::int64_t damage = base + status(attacker, EffectType::Strength);
+    return static_cast<int>(damage * weak * vulnerable / (100 * 100));
 }
 
 int BattleEngine::damage(Unit& unit, const Unit& attacker, int base, EntityId source, EntityId target) {
@@ -552,7 +554,7 @@ void BattleEngine::poisonTick(Unit& unit, EntityId id) {
     event.oldHp = unit.hp + lost;
     event.newHp = unit.hp;
     event.oldBlock = event.newBlock = unit.block;
-    changeStatus(unit, id, EffectType::Poison, poison - 1);
+    changeStatus(unit, id, EffectType::Poison, std::max(0, poison - PoisonDecay));
     if (!unit.hp) addEvent("ENTITY_DIED", 0, id);
 }
 
@@ -578,7 +580,7 @@ void BattleEngine::shuffle(std::vector<CardInstance>& cards) {
 }
 
 void BattleEngine::draw(Player& player, int count) {
-    constexpr std::size_t handLimit = 10;
+    constexpr std::size_t handLimit = HandLimit;
     if (count <= 0 || player.hand.size() >= handLimit) return;
 
     auto remaining = std::min(static_cast<std::size_t>(count), handLimit - player.hand.size());
@@ -641,9 +643,11 @@ std::optional<IntentView> BattleEngine::intentFor(const Enemy& enemy) const {
     const int base = attacks(enemy)[enemy.action];
     const int slot = static_cast<int>(enemy.action);
     if (slot == enemy.config.strengthenAt)
-        return IntentView{"BUFF",0,0,{enemy.config.id},0,{{EffectType::Strength,2}},"Gain 2 Strength"};
+        return IntentView{"BUFF",0,0,{enemy.config.id},0,{Strengthen},
+                          "Gain " + std::to_string(Strengthen.amount) + " Strength"};
     if (slot == enemy.config.weakenAt)
-        return IntentView{"DEBUFF",0,0,{target->config.id},0,{{EffectType::Weak,1}},"Apply 1 Weak"};
+        return IntentView{"DEBUFF",0,0,{target->config.id},0,{Weaken},
+                          "Apply " + std::to_string(Weaken.amount) + " Weak"};
     if (slot == enemy.config.defendAt)
         return IntentView{"BLOCK", 0, 0, {enemy.config.id}, base, {}, "Gain block"};
     const int hits = slot == enemy.config.doubleHitAt ? 2 : 1;

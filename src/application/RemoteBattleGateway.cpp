@@ -1,4 +1,6 @@
 #include "application/RemoteBattleGateway.h"
+#include "core/BattleEngine.h"
+#include "network/BattleViewCodec.h"
 
 #include <algorithm>
 #include <stdexcept>
@@ -25,20 +27,24 @@ CardInstance card(const Json& j) {
 }
 
 std::map<EffectType, int> statuses(const Json& items) {
-    static const std::map<std::string, EffectType> types{
-        {"poison", EffectType::Poison}, {"strength", EffectType::Strength}, {"weak", EffectType::Weak},
-        {"vulnerable", EffectType::Vulnerable}, {"dexterity", EffectType::Dexterity},
-        {"metallicize", EffectType::Metallicize}, {"barricade", EffectType::Barricade},
-        {"noxious_fumes", EffectType::NoxiousFumes}};
     std::map<EffectType, int> result;
-    for (const auto& j : items) result.emplace(types.at(j.at("statusId").get<std::string>()), j.at("stacks"));
+    for (const auto& j : items) result.emplace(cardgame::wire::effectType(j.at("statusId").get<std::string>()), j.at("stacks"));
     return result;
 }
 
 std::optional<IntentView> intent(const Json& j) {
     if (j.is_null()) return std::nullopt;
-    return IntentView{j.at("type"), j.at("damage"), j.at("hitCount"),
-                      j.at("targetIds"), j.at("block"), {}, j.at("description")};
+    IntentView view{j.at("type"), j.at("damage"), j.at("hitCount"),
+                    j.at("targetIds"), j.at("block"), {}, j.at("description")};
+    if (j.contains("effects")) {
+        for (const auto& effect : j.at("effects"))
+            view.effects.push_back({cardgame::wire::effectType(effect.at("type").get<std::string>()),
+                                    effect.at("amount").get<int>(), effect.value("hitCount", 1)});
+    }
+    // Older chapter hosts sent empty effect lists for these two intents.
+    if (view.effects.empty() && view.type == "BUFF") view.effects.push_back(BattleEngine::Strengthen);
+    if (view.effects.empty() && view.type == "DEBUFF") view.effects.push_back(BattleEngine::Weaken);
+    return view;
 }
 
 }

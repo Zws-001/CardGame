@@ -19,16 +19,8 @@ constexpr std::size_t pageSize = 6;
 const Color4B gold(243, 204, 125, 255);
 const Color4B cream(245, 234, 211, 255);
 
-Vec2 center() {
-    auto* director = Director::getInstance();
-    const auto size = director->getVisibleSize();
-    return director->getVisibleOrigin() + Vec2(size.width / 2, size.height / 2);
-}
-
 Label* caption(Node* parent, const std::string& text, Vec2 pos, float width, float font, Color4B color) {
-    auto* label = ui::addLabel(parent, text, font, pos, color, Size(width, font * 1.8f));
-    label->setHorizontalAlignment(TextHAlignment::CENTER);
-    label->setVerticalAlignment(TextVAlignment::CENTER);
+    auto* label = ui::addCenteredLabel(parent, text, font, pos, color, Size(width, font * 1.8f), 2);
     label->setOverflow(Label::Overflow::SHRINK);
     return label;
 }
@@ -48,13 +40,7 @@ using Cursor = std::shared_ptr<ReplayCursor>;
 
 template<class T>
 T* roomScene(const Cursor& cursor) {
-    auto* scene = new (std::nothrow) T();
-    if (scene && scene->initWithOptions(cursor->run->entry.cooperative(), cursor->viewer == 0, cursor)) {
-        scene->autorelease();
-        return scene;
-    }
-    delete scene;
-    return nullptr;
+    return ui::makeNode(&T::initWithOptions, cursor->run->entry.cooperative(), cursor->viewer == 0, cursor);
 }
 
 // Only this overlay can advance the recording. Room scenes receive a const cursor.
@@ -104,8 +90,8 @@ public:
             auto* hud = ReplayScene::makeHud(scene, ui::replayHud(*cursor, "种子复盘"));
             scene->addChild(hud, ReplayScene::Hud);
             const auto title = cursor->done() ? resultName(phase) : "等待队友";
-            ui::addLabel(scene, title, 42.f, center() + Vec2(0, 48), gold);
-            caption(scene, cursor->action().caption, center() - Vec2(0, 34), 960.f, 26.f, cream);
+            ui::addLabel(scene, title, 42.f, ui::visibleCenter() + Vec2(0, 48), gold);
+            caption(scene, cursor->action().caption, ui::visibleCenter() - Vec2(0, 34), 960.f, 26.f, cream);
         }
         const auto size = Director::getInstance()->getVisibleSize();
         const auto origin = Director::getInstance()->getVisibleOrigin();
@@ -116,7 +102,7 @@ public:
         scene->addChild(bar, ReplayScene::Controls, "replay-controls");
         // Share the row below the HUD with the relics, clear of enemy intents.
         const float width = bar->battle_ ? std::min(1040.f, size.width * .68f) : std::min(1120.f, size.width - 28.f);
-        bar->setPosition(bar->battle_ ? origin.x + size.width - width / 2 - 14.f : center().x,
+        bar->setPosition(bar->battle_ ? origin.x + size.width - width / 2 - 14.f : ui::visibleCenter().x,
                          origin.y + (bar->battle_ ? size.height - 125.f : 55.f));
         bar->build(width);
         return scene;
@@ -197,8 +183,7 @@ private:
 ui::BattleHud* ReplayScene::makeHud(Scene* scene, const ui::BattleHudData& data) {
     return ui::BattleHud::create(data,
         [scene] { if (auto* bar = PlaybackBar::find(scene)) bar->previewMap(); },
-        [scene] { if (auto* bar = PlaybackBar::find(scene)) bar->previewDeck(); },
-        {});
+        [scene] { if (auto* bar = PlaybackBar::find(scene)) bar->previewDeck(); });
 }
 
 void ReplayScene::showCards(Scene* scene, ui::CardGridPanel* panel) {
@@ -218,7 +203,7 @@ bool ReplayScene::init() {
     const auto size = Director::getInstance()->getVisibleSize();
     auto* sheet = Node::create();
     addChild(LayerColor::create(ui::background()), -1);
-    sheet->setPosition(center());
+    sheet->setPosition(ui::visibleCenter());
     sheet->setScale(std::min({1.f, size.width / 1350.f, size.height / 850.f}));
     addChild(sheet);
     ui::addLabel(sheet, "种子复盘", 46, Vec2(0, 366), ui::ink());
@@ -285,22 +270,10 @@ void ReplayScene::editName(std::size_t index) {
     modal->addChild(LayerColor::create(Color4B(0, 0, 0, 154)));
     modal->addChild(ui::makeInputBlocker(Director::getInstance()->getVisibleSize()), 1);
     auto* panel = ui::makePanel(Size(670, 344));
-    panel->setPosition(center());
+    panel->setPosition(ui::visibleCenter());
     modal->addChild(panel, 2);
     ui::addLabel(panel, "修改复盘名称", 28, Vec2(0, 115));
-    auto* field = cocos2d::ui::TextField::create("输入名称", ui::fontPath(), 22);
-    field->setMaxLengthEnabled(true);
-    field->setMaxLength(32);
-    field->ignoreContentAdaptWithSize(false);
-    field->setTouchEnabled(true);
-    field->setTouchAreaEnabled(true);
-    field->setTouchSize(Size(566, 56));
-    field->setCursorEnabled(true);
-    field->setContentSize(Size(566, 56));
-    field->setTextAreaSize(Size(566, 56));
-    field->setTextVerticalAlignment(TextVAlignment::CENTER);
-    field->setTextColor(ui::ink());
-    field->setPlaceHolderColor(ui::inkMuted());
+    auto* field = ui::makeTextField("输入名称", Size(566, 56), 32, TextHAlignment::LEFT);
     field->setString(entries_[index].name);
     field->setPosition(Vec2(0, 31));
     auto* border = ui::makePanel(Size(590, 62), ui::background());

@@ -1,4 +1,6 @@
 #include "ui/runtime/AdventureRuntime.h"
+#include "ui/runtime/ChapterRequest.h"
+#include "network/BattleViewCodec.h"
 #include "ui/BattleFeedbackQueue.h"
 #include "ui/EnemyMechanic.h"
 #include "ui/runtime/ReplayTimeline.h"
@@ -155,11 +157,35 @@ void testFeedbackOrder() {
         "queued card effects or final sync out of order");
 }
 
+void testIntentEffects() {
+    for (const auto& type : {"BUFF", "DEBUFF"}) {
+        const auto base = std::string(type) == "BUFF" ? BattleEngine::Strengthen : BattleEngine::Weaken;
+        auto effect = base;
+        effect.amount += 5; // Must survive both encoders, not be replaced by the legacy default.
+        auto data = cardgame::wire::intent(IntentView{type, 0, 0, {1}, 0, {effect}, ""});
+        const auto decode = [&] {
+            return RemoteBattleGateway::decodeEvent(
+                {{"eventId", 1}, {"type", "ENEMY_INTENT_CHANGED"}, {"data", {{"intent", data}}}}, 1);
+        };
+        const auto event = decode();
+        check(event.intent && event.intent->effects.size() == 1 &&
+              event.intent->effects.front().type == effect.type &&
+              event.intent->effects.front().amount == effect.amount, "intent effect lost in transit");
+        data["effects"] = Json::array();
+        check(decode().intent->effects.at(0).amount == base.amount, "legacy intent lost its default");
+    }
+}
+
 void testSolo() {
     auto& game = AdventureRuntime::instance();
     check(game.start("silent"), "start");
     const auto id = game.adventure().availableNodeIds.front();
-    check(!game.selectNode(-1) && game.selectNode(id) && game.beginBattle(), "enter");
+    ChapterRequest request;
+    check(!request.selectNode(id) && !request.submit({Choice::Rest}), "read-only scene submitted a command");
+    request.bind(false);
+    check(!request.submit({Choice::ClearSelection}) && !request.submit({Choice::BuyItem, 1}) &&
+          !request.pending() && game.adventure().phase == "MAP", "invalid room action changed run");
+    check(!request.selectNode(-1) && request.selectNode(id) && !request.pending() && game.beginBattle(), "enter");
     game.playCard("invalid", {});
     game.pumpBattle();
     int turns = 0;
@@ -181,6 +207,52 @@ void testSolo() {
     game.reset();
 }
 
+void testPendingBattleAction(const Json& view) {
+    struct Session : BattleSession { using BattleSession::bindBattle; } session;
+    int sent = 0, receipts = 0;
+    Json command;
+    RemoteBattleGateway gateway([&](std::string, Json body) {
+        command = std::move(body);
+        return std::to_string(++sent);
+    });
+    session.bindBattle(gateway);
+    session.attachBattleUi({}, [&](const CommandResponse&) { ++receipts; }, {});
+    auto snapshot = [&](int version) {
+        gateway.receive({{"type", version ? "BATTLE_UPDATE" : "BATTLE_START"}, {"battleId", "test"},
+            {"payload", {{"revision", version}, {"snapshot", view}, {"events", Json::array()}, {"lastEventId", 0}}}});
+        gateway.pumpCallbacks();
+    };
+    auto reply = [&](const std::string& id, bool ok, int version) {
+        gateway.receive({{"type", "COMMAND_RES"}, {"requestId", id}, {"payload", {{"ok", ok},
+            {"errorCode", ok ? "OK" : "STALE_STATE"}, {"message", ""}, {"revision", version}}}});
+        gateway.pumpCallbacks();
+    };
+    snapshot(0);
+    const auto card = session.battleSnapshot().selfHand.at(0).instanceId;
+    const auto end = session.endTurn();
+    snapshot(1); // Teammate acted before our command reached the host.
+    reply("unrelated", false, 1);
+    check(session.busy() && session.playCard(card, {}).empty() && session.usePotion(0).empty() &&
+          session.endTurn().empty() && sent == 1, "teammate update unlocked turn");
+    reply(end, false, 1);
+    check(!session.busy() && receipts == 1, "stale turn not released");
+    const auto play = session.playCard(card, {});
+    check(command.at("expectedRevision") == 1 && session.pendingCard() == card, "stale play");
+    reply(play, true, 3);
+    snapshot(2);
+    check(session.busy() && session.pendingCard() == card && receipts == 2, "early acknowledgement unlocked play");
+    snapshot(3);
+    check(!session.busy() && session.pendingCard().empty(), "acknowledged play still pending");
+    const auto potion = session.usePotion(0);
+    session.detachBattleUi();
+    snapshot(4);
+    check(session.busy(), "map reset pending request");
+    reply(potion, true, 4);
+    check(!session.busy() && receipts == 2, "late receipt leaked into detached scene");
+    reply(session.playCard(card, {}), false, 4);
+    check(!session.busy() && session.pendingCard().empty(), "rejected card remained hidden");
+}
+
 void testCoop() {
     NetworkBattleBackend game(55, "history/cooperative");
     std::vector<RoomMemberSnapshot> members{
@@ -189,6 +261,7 @@ void testCoop() {
     const auto state = game.chapterView(1);
     check(game.chapterCommand("CHAPTER_SELECT_NODE_REQ", "offline", 1,
         {{"nodeId",state.at("availableNodeIds").front()}, {"expectedRevision",state.at("revision")}}, members).errorCode == "OK", "enter coop");
+    testPendingBattleAction(game.view(1).snapshot);
     check(game.apply(2, {BattleAction::Kind::EndTurn, 1, 0, {}, {}, {}}).errorCode == "OK", "guest end");
     const auto host = RemoteBattleGateway::decodeSnapshot(game.view(1).snapshot);
     const auto guest = RemoteBattleGateway::decodeSnapshot(game.view(2).snapshot);
@@ -222,6 +295,30 @@ void testCoop() {
 void testFullRun(const fs::path& path) {
     using namespace cardgame::replay;
     const auto recording = AdventureReplay::loadAndVerify(path);
+    // Use the recorded states as fixtures, including rooms with more than one outstanding reward.
+    AdventurePlayback playback(recording);
+    while (playback.position() < playback.size()) {
+        const auto action = playback.nextAction();
+        auto player = playback.current().adventure();
+        check(playback.step(), "recording failed to advance");
+        using K = AdventureReplay::Kind;
+        static const std::map<K, Choice> personal{
+            {K::CardReward, Choice::ChooseCard}, {K::RelicReward, Choice::ChooseRelic},
+            {K::Rest, Choice::Rest}, {K::UpgradeCard, Choice::UpgradeCard}, {K::Skip, Choice::SkipReward},
+            {K::ClaimPotion, Choice::ClaimPotion}, {K::SkipPotion, Choice::SkipPotion},
+            {K::ReplacePotion, Choice::ReplacePotion}
+        };
+        const auto choice = personal.find(action.kind);
+        if (choice == personal.end()) continue;
+        const RoomAction command{choice->second, std::size_t(action.index), action.id};
+        check(command.applyPersonal(player) == "OK", "room command rejected");
+        const auto actual = player.getSnapshot();
+        const auto expected = playback.current().adventure().getSnapshot();
+        check(actual.phase == expected.phase && actual.hp == expected.hp &&
+              actual.masterDeck == expected.masterDeck && actual.relicIds == expected.relicIds &&
+              actual.potionIds == expected.potionIds && actual.potionReward == expected.potionReward,
+              "room decision diverged from verified replay");
+    }
     const AdventureHistory history("history/solo");
     const auto original = history.saveCompleted(recording);
     const auto copy = history.saveCompleted(recording);
@@ -330,6 +427,7 @@ int main(int argc, char** argv) try {
     const auto dir = base / ("ReplayTimelineTest-" + std::to_string(newGameplaySeed()));
     check(fs::create_directory(dir), "isolated directory");
     fs::current_path(dir);
+    testIntentEffects();
     testEnemyFeedback();
     testBuffFeedback();
     testFeedbackOrder();

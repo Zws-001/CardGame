@@ -26,6 +26,9 @@ public:
         Mode mode);
 
     void setCards(const std::vector<CardViewData>& cards);
+    const std::string& cardId(std::size_t i) const { return cards_.at(i).instanceId; }
+    void refreshBrowse(const std::string& title, const std::string& subtitle,
+                       const std::vector<CardViewData>& cards);
     void setSelectionHandler(
         std::function<void(std::size_t)> handler);
     void setCloseHandler(std::function<void()> handler);
@@ -33,14 +36,15 @@ public:
 
 private:
     void focusCard(std::size_t index);
+    void showConfirmation(bool visible);
     void confirmFocusedCard();
     void rebuildSelectionPreview();
     void clearSelectionPreview();
     void scrollBy(float delta);
 
     Mode mode_ = Mode::Browse;
-    std::string title_;
-    std::string subtitle_;
+    cocos2d::Label* title_ = nullptr;
+    cocos2d::Label* subtitle_ = nullptr;
     std::vector<CardViewData> cards_;
     std::vector<CardView*> cardViews_;
     cocos2d::Node* cardLayer_ = nullptr;
@@ -55,7 +59,6 @@ private:
     cocos2d::Label* detailLabel_ = nullptr;
     cocos2d::DrawNode* confirmBanner_ = nullptr;
     cocos2d::Node* confirmHit_ = nullptr;
-    cocos2d::Label* confirmGlyph_ = nullptr;
     std::function<void(std::size_t)> selectionHandler_;
     std::function<void()> closeHandler_;
     float maxGridOffset_ = 0.0f;

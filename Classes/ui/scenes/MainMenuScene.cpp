@@ -8,7 +8,6 @@
 #include "ui/scenes/ReplayScene.h"
 
 #include <algorithm>
-#include <vector>
 
 USING_NS_CC;
 
@@ -30,9 +29,7 @@ bool MainMenuScene::init() {
 
     const Size visibleSize = Director::getInstance()->getVisibleSize();
     const Vec2 origin = Director::getInstance()->getVisibleOrigin();
-    const Vec2 center(
-        origin.x + visibleSize.width * 0.5f,
-        origin.y + visibleSize.height * 0.5f);
+    const Vec2 center = ui::visibleCenter();
 
     Director::getInstance()->setClearColor(
         ui::toColor4F(ui::background()));
@@ -81,52 +78,18 @@ bool MainMenuScene::init() {
     const Vec2 noteCenter(
         origin.x + visibleSize.width - noteWidth * 0.5f - 48.0f,
         origin.y + visibleSize.height * 0.52f);
-    const float left = noteCenter.x - noteWidth * 0.5f;
-    const float right = noteCenter.x + noteWidth * 0.5f;
     const float bottom = noteCenter.y - noteHeight * 0.5f;
     const float top = noteCenter.y + noteHeight * 0.5f;
 
     auto notePaper = DrawNode::create();
-    std::vector<Vec2> noteOutline{
-        Vec2(left + 24.0f, bottom),
-        Vec2(right - 24.0f, bottom),
-        Vec2(right, bottom + 24.0f),
-        Vec2(right, top - 24.0f),
-        Vec2(right - 24.0f, top),
-        Vec2(left + 24.0f, top),
-        Vec2(left, top - 24.0f),
-        Vec2(left, bottom + 24.0f),
-    };
-    notePaper->drawPolygon(
-        noteOutline.data(),
-        static_cast<int>(noteOutline.size()),
-        ui::toColor4F(Color4B(238, 226, 200, 244)),
-        2.5f,
-        ui::toColor4F(Color4B(105, 76, 47, 245)));
-    std::vector<Vec2> noteInner;
-    noteInner.reserve(noteOutline.size());
-    for (const auto& point : noteOutline) {
-        noteInner.push_back(
-            noteCenter + (point - noteCenter) * 0.955f);
-    }
-    notePaper->drawPolygon(
-        noteInner.data(),
-        static_cast<int>(noteInner.size()),
-        ui::toColor4F(Color4B(0, 0, 0, 0)),
-        1.5f,
-        ui::toColor4F(Color4B(160, 127, 79, 180)));
+    ui::drawCutPanel(notePaper, noteCenter, Size(noteWidth, noteHeight), 24, Color4B(238, 226, 200, 244),
+                     {Color4B(105, 76, 47, 245), 2.5f}, .955f, {Color4B(160, 127, 79, 180), 1.5f});
     addChild(notePaper, 1);
 
     const float ruleY = top - 88.0f;
-    auto noteTitle = ui::makeLabel(
-        "开发者的话",
-        22.0f,
-        Color4B(83, 56, 34, 255),
-        Size(noteWidth - 48.0f, 38.0f));
-    noteTitle->setAlignment(TextHAlignment::CENTER, TextVAlignment::CENTER);
+    auto* noteTitle = ui::addCenteredLabel(this, "开发者的话", 22, Vec2(noteCenter.x, ruleY + 14),
+                                           Color4B(83, 56, 34, 255), Size(noteWidth - 48, 38), 2);
     noteTitle->setAnchorPoint(Vec2::ANCHOR_MIDDLE_BOTTOM);
-    noteTitle->setPosition(noteCenter.x, ruleY + 14.0f);
-    addChild(noteTitle, 2);
 
     auto noteRule = DrawNode::create();
     noteRule->drawLine(
@@ -136,15 +99,9 @@ bool MainMenuScene::init() {
     addChild(noteRule, 2);
 
     const float textTop = ruleY - 22.0f;
-    auto noteText = ui::makeLabel(
-        kDeveloperNote,
-        17.0f,
-        Color4B(73, 51, 34, 242),
-        Size(noteWidth - 50.0f, textTop - bottom - 34.0f));
-    noteText->setAlignment(TextHAlignment::CENTER, TextVAlignment::TOP);
+    auto* noteText = ui::addCenteredLabel(this, kDeveloperNote, 17, Vec2(noteCenter.x, textTop),
+        Color4B(73, 51, 34, 242), Size(noteWidth - 50, textTop - bottom - 34), 2, TextVAlignment::TOP);
     noteText->setAnchorPoint(Vec2::ANCHOR_MIDDLE_TOP);
-    noteText->setPosition(noteCenter.x, textTop);
-    addChild(noteText, 2);
 
     ui::addLabel(
         this,

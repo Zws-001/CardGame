@@ -23,8 +23,9 @@ struct BattleHudData {
     std::string roomName;
     std::vector<std::string> relicIds;
     std::vector<std::string> potionIds;
-    int potionCapacity = 3;
+    int potionCapacity = 0;
     bool readOnly = false;
+    bool multiplayer = false;
 };
 
 class BattleHud : public cocos2d::Node {
@@ -32,16 +33,13 @@ public:
     static BattleHud* create(
         const BattleHudData& data,
         std::function<void()> mapHandler,
-        std::function<void()> deckHandler,
-        std::function<void()> settingsHandler,
-        std::function<void()> mainMenuHandler = {});
+        std::function<void()> deckHandler);
     bool initWithData(
         const BattleHudData& data,
         std::function<void()> mapHandler,
-        std::function<void()> deckHandler,
-        std::function<void()> settingsHandler,
-        std::function<void()> mainMenuHandler = {});
+        std::function<void()> deckHandler);
     void refresh(const BattleHudData& data);
+    bool settingsOpen() const { return settingsOverlay_ != nullptr; }
     void setPotionHandler(std::function<void(std::size_t)> handler);
 
 private:
@@ -57,7 +55,7 @@ private:
         int potionCapacity);
     void showTooltip(const std::string& text);
     void hideTooltip();
-    void openSettings();
+    void openSettings(bool multiplayer);
     void closeSettings();
 
     cocos2d::Label* hpLabel_ = nullptr;
@@ -72,7 +70,6 @@ private:
     cocos2d::Node* relicLayer_ = nullptr;
     cocos2d::Node* potionLayer_ = nullptr;
     cocos2d::Node* settingsOverlay_ = nullptr;
-    std::function<void()> mainMenuHandler_;
     std::function<void(std::size_t)> potionHandler_;
     std::vector<std::string> renderedRelicIds_;
     std::vector<std::string> renderedPotionIds_;

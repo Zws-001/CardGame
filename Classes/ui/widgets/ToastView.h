@@ -8,7 +8,7 @@ namespace frontend::ui {
 
 class ToastView : public cocos2d::Node {
 public:
-    static ToastView* create();
+    CREATE_FUNC(ToastView);
     bool init() override;
     void show(const std::string& message);
 

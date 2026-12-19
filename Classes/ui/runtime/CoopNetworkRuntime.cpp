@@ -73,132 +73,6 @@ std::string describeJoinAddresses([[maybe_unused]] asio::io_context& io, std::ui
     return display;
 }
 
-BattlePhase battlePhase(const std::string& name) {
-    if (name == "INITIALIZING") return BattlePhase::Initializing;
-    if (name == "PLAYER") return BattlePhase::Player;
-    if (name == "ENEMY") return BattlePhase::Enemy;
-    if (name == "VICTORY") return BattlePhase::Victory;
-    if (name == "DEFEAT") return BattlePhase::Defeat;
-    return BattlePhase::Aborted;
-}
-
-CardInstance battleCard(const Json& value) {
-    CardInstance card{
-        value.at("instanceId"),
-        value.at("definitionId"),
-        value.at("ownerId"),
-        value.at("upgraded"),
-        value.at("currentCost"),
-        value.at("playable")};
-    if (!value.at("unplayableReason").is_null()) {
-        card.unplayableReason =
-            value.at("unplayableReason").get<std::string>();
-    }
-    return card;
-}
-
-std::map<EffectType, int> battleStatuses(const Json& items) {
-    static const std::map<std::string, EffectType> types{
-        {"poison", EffectType::Poison},
-        {"strength", EffectType::Strength},
-        {"weak", EffectType::Weak},
-        {"vulnerable", EffectType::Vulnerable},
-        {"dexterity", EffectType::Dexterity},
-        {"metallicize", EffectType::Metallicize},
-        {"barricade", EffectType::Barricade},
-        {"noxious_fumes", EffectType::NoxiousFumes}};
-    std::map<EffectType, int> result;
-    for (const auto& item : items) {
-        const auto found =
-            types.find(item.at("statusId").get<std::string>());
-        if (found != types.end()) {
-            result.emplace(found->second, item.at("stacks"));
-        }
-    }
-    return result;
-}
-
-std::optional<IntentView> battleIntent(const Json& value) {
-    if (value.is_null()) {
-        return std::nullopt;
-    }
-    return IntentView{
-        value.at("type"),
-        value.at("damage"),
-        value.at("hitCount"),
-        value.at("targetIds"),
-        value.at("block"),
-        {},
-        value.at("description")};
-}
-
-BattleSnapshot parseBattleSnapshot(const Json& value) {
-    BattleSnapshot snapshot{
-        value.at("round"),
-        battlePhase(value.at("phase")),
-        value.at("selfPlayerId"),
-        {},
-        {},
-        {}};
-    for (const auto& item : value.at("players")) {
-        PlayerView player{
-            item.at("playerId"),
-            item.at("hp"),
-            item.at("maxHp"),
-            item.at("block"),
-            item.at("energy"),
-            item.at("turnEnded"),
-            item.at("handCount"),
-            item.at("drawCount"),
-            item.at("discardCount"),
-            item.at("exhaustCount"),
-            item.at("powerCount"),
-            battleStatuses(item.at("statuses")),
-            item.at("characterId"),
-            item.at("nickname"),
-            item.at("maxEnergy"),
-            item.at("alive"),
-            item.at("connected")};
-        for (const auto& relic : item.at("relics")) {
-            player.relics.push_back({
-                relic.at("relicId"),
-                relic.at("counter"),
-                relic.at("active")});
-        }
-        snapshot.players.push_back(std::move(player));
-    }
-    for (const auto& item : value.at("enemies")) {
-        const auto intent = battleIntent(item.at("intent"));
-        snapshot.enemies.push_back({
-            item.at("entityId"),
-            item.at("hp"),
-            item.at("maxHp"),
-            item.at("block"),
-            intent ? intent->damage : 0,
-            intent && !intent->targetIds.empty()
-                ? intent->targetIds.front()
-                : 0,
-            battleStatuses(item.at("statuses")),
-            item.at("definitionId"),
-            item.at("name"),
-            item.at("alive"),
-            intent});
-    }
-    for (const auto& item : value.at("selfHand")) {
-        snapshot.selfHand.push_back(battleCard(item));
-    }
-    if (value.contains("selfDrawPile"))
-        for (const auto& item : value.at("selfDrawPile")) snapshot.selfDrawPile.push_back(battleCard(item));
-    if (value.contains("selfDiscardPile"))
-        for (const auto& item : value.at("selfDiscardPile")) snapshot.selfDiscardPile.push_back(battleCard(item));
-    if (value.contains("potionIds") &&
-        value["potionIds"].is_array()) {
-        snapshot.selfPotions =
-            value["potionIds"].get<std::vector<std::string>>();
-    }
-    return snapshot;
-}
-
 std::uint64_t unsignedValue(const Json& value) {
     if (!value.is_number_integer()) {
         return 0;
@@ -377,12 +251,10 @@ void CoopNetworkRuntime::enqueue(Json message) {
 }
 
 void CoopNetworkRuntime::processMessage(const Json& message) {
-    if (!message.is_object()) {
-        return;
-    }
+    const auto body = message.find("payload");
+    if (body == message.end() || !body->is_object()) return;
     const auto type = message.value("type", std::string{});
-    const auto payload = message.value(
-        "payload", Json::object());
+    const auto& payload = *body;
     if ((type == "COMMAND_RES" || type == "LOCAL_ERROR" || type == "ERROR") &&
         !trackedChapterRequestId_.empty() &&
         message.value("requestId", std::string{}) == trackedChapterRequestId_) {
@@ -413,15 +285,6 @@ void CoopNetworkRuntime::processMessage(const Json& message) {
             payload["chapter"].is_object()) {
             chapter_ = payload["chapter"];
             hasChapter_ = true;
-            chapterChanged_ = true;
-        }
-        battleGateway_->receive(message);
-        return;
-    }
-    if (type == "SYNC_RES") {
-        if (payload.contains("snapshot") &&
-            payload["snapshot"].is_object()) {
-            readBattleSnapshot(message);
         }
         battleGateway_->receive(message);
         return;
@@ -485,34 +348,13 @@ void CoopNetworkRuntime::processMessage(const Json& message) {
     if (type == "CHAPTER_STATE") {
         chapter_ = payload;
         hasChapter_ = true;
-        chapterChanged_ = true;
         return;
     }
-    if (type == "BATTLE_START" ||
-        type == "BATTLE_UPDATE" ||
-        type == "BATTLE_END") {
-        if (type != "BATTLE_END") {
-            readBattleSnapshot(message);
-        } else if (message.value("battleId", std::string{}) == battleSnapshotId_) {
-            battleSnapshotId_.clear();
-        }
+    if (type == "BATTLE_START" || type == "BATTLE_UPDATE" || type == "SYNC_RES" || type == "BATTLE_END") {
+        const auto view = payload.find("snapshot");
+        if (view != payload.end() && (!view->is_object() ||
+            !view->contains("selfPlayerId") || view->at("selfPlayerId") != localPlayerId_)) return;
         battleGateway_->receive(message);
-    }
-}
-
-void CoopNetworkRuntime::readBattleSnapshot(const Json& message) {
-    try {
-        const auto& payload = message.at("payload");
-        auto snapshot = parseBattleSnapshot(payload.at("snapshot"));
-        auto id = message.at("battleId").get<std::string>();
-        if (snapshot.selfPlayerId != localPlayerId_) return;
-        if (id == battleSnapshotId_ &&
-            payload.value("revision", Revision{}) < latestBattle_.value("revision", Revision{})) return;
-        latestBattle_ = payload;
-        latestBattleSnapshot_ = std::move(snapshot);
-        battleSnapshotId_ = std::move(id);
-    } catch (const std::exception&) {
-        localError_ = "无法解析后端战斗快照";
     }
 }
 
@@ -534,12 +376,6 @@ bool CoopNetworkRuntime::hasRoom() const {
 
 bool CoopNetworkRuntime::hasChapter() const {
     return hasChapter_;
-}
-
-bool CoopNetworkRuntime::chapterChanged() {
-    const bool changed = chapterChanged_;
-    chapterChanged_ = false;
-    return changed;
 }
 
 std::string CoopNetworkRuntime::localError() const {
@@ -587,22 +423,13 @@ const Json& CoopNetworkRuntime::chapter() const {
     return chapter_;
 }
 
-const Json& CoopNetworkRuntime::latestBattle() const {
-    return latestBattle_;
-}
-
-const BattleSnapshot&
-CoopNetworkRuntime::latestBattleSnapshot() const {
-    return latestBattleSnapshot_;
-}
-
 bool CoopNetworkRuntime::hasCurrentChapterBattleSnapshot() const {
     const auto expected = chapter_.value("battleId", std::string{});
-    const auto phase = latestBattleSnapshot_.phase;
-    return !battleSnapshotId_.empty() && !latestBattleSnapshot_.players.empty() &&
-        latestBattleSnapshot_.selfPlayerId == localPlayerId_ &&
-        (phase == BattlePhase::Initializing || phase == BattlePhase::Player || phase == BattlePhase::Enemy) &&
-        (expected.empty() || expected == battleSnapshotId_);
+    const auto id = battleGateway_->activeBattleId();
+    const auto& state = battleSnapshot();
+    return !id.empty() && !state.players.empty() && state.selfPlayerId == localPlayerId_ &&
+        (state.phase == BattlePhase::Initializing || state.phase == BattlePhase::Player ||
+         state.phase == BattlePhase::Enemy) && (expected.empty() || expected == id);
 }
 
 std::string CoopNetworkRuntime::selectCharacter(
@@ -628,30 +455,23 @@ std::string CoopNetworkRuntime::selectChapterNode(int nodeId) {
     if (!hostMode_ || !hasChapter_) {
         return {};
     }
-    return chapterGateway_->selectChapterNode(
-        nodeId, unsignedValue(chapter_.value(
-                     "revision", Json(0))));
+    return trackChapterRequest(chapterGateway_->selectChapterNode(
+        nodeId, chapter_.value("revision", std::uint64_t{})));
 }
 
-std::string CoopNetworkRuntime::chapterAction(
-    const std::string& action,
-    const std::string& id,
-    std::size_t index,
-    bool trackResult) {
-    if (!hasChapter_) {
-        return {};
-    }
-    auto requestId = chapterGateway_->chapterAction(
-        action,
-        unsignedValue(chapter_.value(
-            "revision", Json(0))),
-        id,
-        index);
-    if (trackResult) {
-        trackedChapterRequestId_ = requestId;
-        chapterActionResult_.reset();
-    }
-    return requestId;
+std::string CoopNetworkRuntime::chapterAction(const CooperativeRoomAction& action) {
+    const auto name = NetworkBattleBackend::actionName(action.kind);
+    if (!hasChapter_ || !name) return {};
+    if (action.isShop() && !chapter_.contains("shopView")) return {};
+    const auto id = action.isShop() ? chapter_.at("shopView").value("shopId", std::string{}) : action.id;
+    return trackChapterRequest(chapterGateway_->chapterAction(
+        name, chapter_.value("revision", std::uint64_t{}), id, action.index));
+}
+
+std::string CoopNetworkRuntime::trackChapterRequest(std::string id) {
+    trackedChapterRequestId_ = id;
+    chapterActionResult_.reset();
+    return id;
 }
 
 std::optional<CommandResponse> CoopNetworkRuntime::takeChapterActionResult(const std::string& requestId) {
@@ -662,15 +482,6 @@ std::optional<CommandResponse> CoopNetworkRuntime::takeChapterActionResult(const
 
 std::string CoopNetworkRuntime::requestChapterSnapshot() {
     return chapterGateway_->requestChapterSnapshot();
-}
-
-std::shared_ptr<RemoteBattleGateway>
-CoopNetworkRuntime::battleGateway() const {
-    return battleGateway_;
-}
-
-void CoopNetworkRuntime::pumpBattleCallbacks() {
-    battleGateway_->pumpCallbacks();
 }
 
 std::string CoopNetworkRuntime::submitNetwork(
@@ -703,7 +514,6 @@ void CoopNetworkRuntime::resetUiState() {
     connected_ = false;
     hasRoom_ = false;
     hasChapter_ = false;
-    chapterChanged_ = false;
     roomRevision_ = 0;
     localPlayerId_ = 0;
     hostPlayerId_ = 0;
@@ -713,9 +523,7 @@ void CoopNetworkRuntime::resetUiState() {
     chapterActionResult_.reset();
     roomMembers_.clear();
     chapter_ = Json::object();
-    latestBattle_ = Json::object();
-    battleSnapshotId_.clear();
-    latestBattleSnapshot_ = {};
+    bindBattle(*battleGateway_);
 }
 
 }  // namespace frontend::ui::runtime

@@ -5,6 +5,8 @@
 #include <vector>
 
 #include "cocos2d.h"
+#include "ui/AdventurePresentation.h"
+#include "ui/runtime/ChapterRequest.h"
 #include "core/AdventureController.h"
 #include "ui/widgets/BattleHud.h"
 
@@ -26,21 +28,16 @@ private:
     std::shared_ptr<const ui::runtime::ReplayCursor> replay_;
     void refreshShop();
     void setInventoryOpen(bool open);
-    void openMap();
-    void openDeck();
     void rebuildItems();
     void selectSlot(std::size_t index);
-    void leaveShop();
     void refreshHint();
-    void submitShopAction(const std::string& action, std::size_t index = 0);
+    void submitShopAction(ui::runtime::Choice kind, std::size_t index = 0);
     ui::BattleHudData makeHudData() const;
 
     bool multiplayer_ = false;
     bool localPlayerIsHost_ = true;
-    bool networkActionPending_ = false;
-    std::string networkRequestId_;
+    ui::runtime::ChapterRequest request_;
     std::string networkError_;
-    float networkRequestElapsed_ = 0.0f;
     std::chrono::steady_clock::time_point inventoryInputLockUntil_{};
     std::uint64_t renderedRevision_ =
         static_cast<std::uint64_t>(-1);

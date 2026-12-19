@@ -166,6 +166,7 @@ set(GAME_SOURCE
     Classes/ui/assets/AssetLibrary.cpp
     Classes/ui/AdventurePresentation.cpp
     Classes/ui/runtime/AdventureRuntime.cpp
+    Classes/ui/runtime/ChapterRequest.cpp
     Classes/ui/scenes/ReplayScene.cpp
     Classes/ui/runtime/CoopNetworkRuntime.cpp
     Classes/ui/widgets/CardView.cpp
@@ -203,6 +204,8 @@ set(GAME_HEADER
     Classes/ui/assets/AssetLibrary.h
     Classes/ui/AdventurePresentation.h
     Classes/ui/runtime/AdventureRuntime.h
+    Classes/ui/runtime/ChapterRequest.h
+    Classes/ui/runtime/BattleSession.h
     Classes/ui/runtime/ReplayTimeline.h
     Classes/ui/scenes/ReplayScene.h
     Classes/ui/runtime/CoopNetworkRuntime.h
@@ -355,7 +358,13 @@ if(BUILD_TESTING)
         cardgame_require_cxx17(NetworkFlowTest)
 
         if(TARGET CardGameBattleBackend)
-            add_executable(ReplayTimelineTest tests/ReplayTimelineTest.cpp Classes/ui/runtime/AdventureRuntime.cpp)
+            add_executable(ReplayTimelineTest tests/ReplayTimelineTest.cpp
+                Classes/ui/runtime/AdventureRuntime.cpp
+                Classes/ui/runtime/CoopNetworkRuntime.cpp
+                Classes/ui/runtime/ChapterRequest.cpp)
+            if(WIN32)
+                target_link_libraries(ReplayTimelineTest PRIVATE iphlpapi)
+            endif()
             target_link_libraries(ReplayTimelineTest PRIVATE ReplayTimeline)
             add_dependencies(ReplayTimelineTest CardGameCoreDemo)
             cardgame_require_cxx17(ReplayTimelineTest)

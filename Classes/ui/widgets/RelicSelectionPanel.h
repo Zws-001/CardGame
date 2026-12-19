@@ -5,16 +5,9 @@
 #include <vector>
 
 #include "cocos2d.h"
+#include "ui/RelicPresentation.h"
 
 namespace frontend::ui {
-
-struct RelicSelectionData {
-    std::string id;
-    std::string name;
-    std::string description;
-    std::string iconId;
-    std::string classification;
-};
 
 class RelicSelectionPanel : public cocos2d::Node {
 public:
@@ -22,7 +15,8 @@ public:
         const std::string& title,
         const std::string& subtitle);
 
-    void setRelics(const std::vector<RelicSelectionData>& relics);
+    void setRelics(const std::vector<RelicPresentationData>& relics);
+    void resetSelection(const std::string& message);
     void setSelectionHandler(
         std::function<void(const std::string&)> handler);
     void setCloseHandler(std::function<void()> handler);
@@ -40,7 +34,7 @@ private:
         cocos2d::DrawNode* frame = nullptr;
     };
 
-    std::vector<RelicSelectionData> relics_;
+    std::vector<RelicPresentationData> relics_;
     std::vector<RelicCard> cards_;
     cocos2d::Node* relicLayer_ = nullptr;
     cocos2d::Label* hint_ = nullptr;

@@ -17,50 +17,12 @@ constexpr float kPersistentHudHeight = 112.0f;
 constexpr float kCardWidth = 286.0f;
 constexpr float kCardHeight = 382.0f;
 
-std::vector<Vec2> cardOutline() {
-    return {
-        Vec2(-kCardWidth * 0.5f + 18.0f, -kCardHeight * 0.5f),
-        Vec2(kCardWidth * 0.5f - 18.0f, -kCardHeight * 0.5f),
-        Vec2(kCardWidth * 0.5f, -kCardHeight * 0.5f + 18.0f),
-        Vec2(kCardWidth * 0.5f, kCardHeight * 0.5f - 18.0f),
-        Vec2(kCardWidth * 0.5f - 18.0f, kCardHeight * 0.5f),
-        Vec2(-kCardWidth * 0.5f + 18.0f, kCardHeight * 0.5f),
-        Vec2(-kCardWidth * 0.5f, kCardHeight * 0.5f - 18.0f),
-        Vec2(-kCardWidth * 0.5f, -kCardHeight * 0.5f + 18.0f),
-    };
-}
-
-void drawCardFrame(
-    DrawNode* frame,
-    bool selected,
-    bool pending) {
+void drawCardFrame(DrawNode* frame, bool selected, bool pending) {
     frame->clear();
-    const auto points = cardOutline();
-    const auto fill = selected
-                          ? Color4B(68, 47, 30, 248)
-                          : Color4B(35, 29, 24, 244);
-    const auto border = selected
-                            ? Color4B(232, 190, 98, 255)
-                            : Color4B(151, 119, 77, 230);
-    frame->drawPolygon(
-        points.data(),
-        static_cast<int>(points.size()),
-        toColor4F(fill),
-        3.0f,
-        toColor4F(border));
-    if (selected) {
-        auto inner = std::vector<Vec2>();
-        inner.reserve(points.size());
-        for (const auto& point : points) {
-            inner.push_back(point * 0.94f);
-        }
-        frame->drawPolygon(
-            inner.data(),
-            static_cast<int>(inner.size()),
-            toColor4F(Color4B(0, 0, 0, 0)),
-            2.0f,
-            toColor4F(Color4B(242, 211, 131, 235)));
-    }
+    const auto fill = selected ? Color4B(68, 47, 30, 248) : Color4B(35, 29, 24, 244);
+    const auto border = selected ? Color4B(232, 190, 98, 255) : Color4B(151, 119, 77, 230);
+    drawCutPanel(frame, Vec2::ZERO, Size(kCardWidth, kCardHeight), 18, fill, {border, 3},
+                 selected ? .94f : 0.f, {Color4B(242, 211, 131, 235), 2});
     if (pending) {
         frame->drawSolidCircle(
             Vec2(0.0f, -kCardHeight * 0.5f + 24.0f),
@@ -76,13 +38,7 @@ void drawCardFrame(
 RelicSelectionPanel* RelicSelectionPanel::create(
     const std::string& title,
     const std::string& subtitle) {
-    auto panel = new (std::nothrow) RelicSelectionPanel();
-    if (panel && panel->initWithOptions(title, subtitle)) {
-        panel->autorelease();
-        return panel;
-    }
-    delete panel;
-    return nullptr;
+    return makeNode(&RelicSelectionPanel::initWithOptions, title, subtitle);
 }
 
 bool RelicSelectionPanel::initWithOptions(
@@ -94,7 +50,6 @@ bool RelicSelectionPanel::initWithOptions(
     const Size visible = Director::getInstance()->getVisibleSize();
     const Vec2 origin = Director::getInstance()->getVisibleOrigin();
     setContentSize(visible);
-    setPosition(origin);
 
     auto shade = LayerColor::create(
         Color4B(3, 6, 7, 150),
@@ -102,72 +57,36 @@ bool RelicSelectionPanel::initWithOptions(
         std::max(0.0f, visible.height - kPersistentHudHeight));
     shade->setPosition(origin);
     addChild(shade, -4);
+    addChild(makeInputBlocker(visible, origin), -3);
 
     addChild(
         makeRibbonBackButton(
             Vec2(origin.x + 90.0f, origin.y + 72.0f),
             [this] {
-                if (closeHandler_) {
-                    closeHandler_();
-                }
+                if (auto close = closeHandler_) close();
             }),
         12);
 
-    auto banner = AssetLibrary::createSprite(
-        AssetLibrary::uiArtwork("reward_banner"),
-        Size(720.0f, 176.0f));
-    if (banner) {
-        banner->setPosition(
-            Vec2(origin.x + visible.width * 0.5f,
-                 origin.y + visible.height - 170.0f));
-        addChild(banner, 2);
-    }
-    auto titleLabel = makeLabel(
-        title,
-        34.0f,
-        Color4B(61, 42, 28, 255),
-        Size(560.0f, 54.0f));
-    titleLabel->setHorizontalAlignment(TextHAlignment::CENTER);
-    titleLabel->setPosition(
-        Vec2(origin.x + visible.width * 0.5f,
-             origin.y + visible.height - 167.0f));
-    addChild(titleLabel, 3);
-
-    auto subtitleLabel = makeLabel(
-        subtitle,
-        18.0f,
-        Color4B(224, 216, 197, 238),
-        Size(780.0f, 46.0f));
-    subtitleLabel->setHorizontalAlignment(TextHAlignment::CENTER);
-    subtitleLabel->enableOutline(Color4B(6, 10, 11, 230), 2.0f);
-    subtitleLabel->setPosition(
-        Vec2(origin.x + visible.width * 0.5f,
-             origin.y + visible.height - 274.0f));
-    addChild(subtitleLabel, 3);
-
+    const float centerX = origin.x + visible.width * .5f;
+    const float top = origin.y + visible.height;
+    addSprite(this, AssetLibrary::uiArtwork("reward_banner"), Size(720, 176), Vec2(centerX, top - 170), 2);
+    addCenteredLabel(this, title, 34, Vec2(centerX, top - 167), Color4B(61, 42, 28, 255),
+                     Size(560, 54), 3, TextVAlignment::TOP);
+    auto* caption = addCenteredLabel(this, subtitle, 18, Vec2(centerX, top - 274), Color4B(224, 216, 197, 238),
+                                     Size(780, 46), 3, TextVAlignment::TOP);
+    caption->enableOutline(Color4B(6, 10, 11, 230), 2);
     relicLayer_ = Node::create();
     addChild(relicLayer_, 4);
-
-    hint_ = makeLabel(
-        "点击一件遗物以选取；返回不会领取任何奖励。",
-        19.0f,
-        Color4B(230, 221, 199, 240),
-        Size(860.0f, 52.0f));
-    hint_->setHorizontalAlignment(TextHAlignment::CENTER);
-    hint_->enableOutline(Color4B(4, 7, 8, 230), 2.0f);
-    hint_->setPosition(
-        Vec2(origin.x + visible.width * 0.5f,
-             origin.y + 78.0f));
-    addChild(hint_, 8);
+    hint_ = addCenteredLabel(this, "点击一件遗物以选取；返回不会领取任何奖励。", 19, Vec2(centerX, origin.y + 78),
+                             Color4B(230, 221, 199, 240), Size(860, 52), 8, TextVAlignment::TOP);
+    hint_->enableOutline(Color4B(4, 7, 8, 230), 2);
 
     auto skip = makeRectangleButton(
         "跳过遗物奖励",
         Vec2(origin.x + visible.width - 164.0f,
              origin.y + 93.0f),
         [this] {
-            if (skipHandler_) {
-                skipHandler_();
-            }
+            if (auto skip = skipHandler_) skip();
         },
         Size(208.0f, 53.0f),
         20.0f);
@@ -176,7 +95,7 @@ bool RelicSelectionPanel::initWithOptions(
 }
 
 void RelicSelectionPanel::setRelics(
-    const std::vector<RelicSelectionData>& relics) {
+    const std::vector<RelicPresentationData>& relics) {
     relics_ = relics;
     cards_.clear();
     selectedIndex_ = static_cast<std::size_t>(-1);
@@ -209,83 +128,21 @@ void RelicSelectionPanel::setRelics(
         drawCardFrame(frame, false, false);
         root->addChild(frame, 0);
 
-        auto icon = AssetLibrary::createSprite(
-            AssetLibrary::relicArtwork(relics_[index].iconId),
-            Size(142.0f, 142.0f));
-        if (icon) {
-            icon->setPosition(Vec2(0.0f, 58.0f));
-            root->addChild(icon, 2);
-        }
+        const auto& relic = relics_[index];
+        addSprite(root, AssetLibrary::relicArtwork(relic.id), Size(142, 142), Vec2(0, 58), 2);
+        addLabel(root, relic.classification, 16, Vec2(0, 148), Color4B(205, 169, 102, 255), Size::ZERO, 3);
+        addCenteredLabel(root, relic.name, 25, Vec2(0, -36), Color4B(242, 231, 205, 255),
+                         Size(240, 42), 3, TextVAlignment::TOP);
+        addCenteredLabel(root, relic.description, 16, Vec2(0, -108), Color4B(220, 211, 191, 240), Size(236, 108), 3);
 
-        auto classification = makeLabel(
-            relics_[index].classification,
-            16.0f,
-            Color4B(205, 169, 102, 255));
-        classification->setPosition(Vec2(0.0f, 148.0f));
-        root->addChild(classification, 3);
-
-        auto name = makeLabel(
-            relics_[index].name,
-            25.0f,
-            Color4B(242, 231, 205, 255),
-            Size(240.0f, 42.0f));
-        name->setHorizontalAlignment(TextHAlignment::CENTER);
-        name->setPosition(Vec2(0.0f, -36.0f));
-        root->addChild(name, 3);
-
-        auto description = makeLabel(
-            relics_[index].description,
-            16.0f,
-            Color4B(220, 211, 191, 240),
-            Size(236.0f, 108.0f));
-        description->setHorizontalAlignment(TextHAlignment::CENTER);
-        description->setVerticalAlignment(TextVAlignment::CENTER);
-        description->setPosition(Vec2(0.0f, -108.0f));
-        root->addChild(description, 3);
-
-        auto hover = EventListenerMouse::create();
-        hover->onMouseMove = [root](Event* event) {
-            auto* mouse = dynamic_cast<EventMouse*>(event);
-            if (!mouse || !root) {
-                return;
-            }
-            const Vec2 local =
-                root->convertToNodeSpace(mouse->getLocationInView());
-            const bool inside = Rect(
-                -kCardWidth * 0.5f,
-                -kCardHeight * 0.5f,
-                kCardWidth,
-                kCardHeight).containsPoint(local);
-            root->setScale(inside ? 1.035f : 1.0f);
+        const auto bounds = centeredRect(Vec2::ZERO, root->getContentSize());
+        auto* hover = EventListenerMouse::create();
+        hover->onMouseMove = [root, bounds](Event* event) {
+            const auto local = root->convertToNodeSpace(static_cast<EventMouse*>(event)->getLocationInView());
+            root->setScale(bounds.containsPoint(local) ? 1.035f : 1.f);
         };
-        _eventDispatcher->addEventListenerWithSceneGraphPriority(
-            hover, root);
-
-        auto listener = EventListenerTouchOneByOne::create();
-        listener->setSwallowTouches(true);
-        listener->onTouchBegan = [root](Touch* touch, Event*) {
-            const Vec2 local =
-                root->convertToNodeSpace(touch->getLocation());
-            return Rect(
-                -kCardWidth * 0.5f,
-                -kCardHeight * 0.5f,
-                kCardWidth,
-                kCardHeight).containsPoint(local);
-        };
-        listener->onTouchEnded =
-            [this, index, root](Touch* touch, Event*) {
-                const Vec2 local =
-                    root->convertToNodeSpace(touch->getLocation());
-                if (Rect(
-                        -kCardWidth * 0.5f,
-                        -kCardHeight * 0.5f,
-                        kCardWidth,
-                        kCardHeight).containsPoint(local)) {
-                    selectRelic(index);
-                }
-            };
-        _eventDispatcher->addEventListenerWithSceneGraphPriority(
-            listener, root);
+        _eventDispatcher->addEventListenerWithSceneGraphPriority(hover, root);
+        bindTap(root, bounds, [this, index] { selectRelic(index); });
         cards_.push_back({root, frame});
     }
     refreshSelection();
@@ -304,6 +161,13 @@ void RelicSelectionPanel::setCloseHandler(
 void RelicSelectionPanel::setSkipHandler(
     std::function<void()> handler) {
     skipHandler_ = std::move(handler);
+}
+
+void RelicSelectionPanel::resetSelection(const std::string& message) {
+    selectionSent_ = false;
+    selectedIndex_ = static_cast<std::size_t>(-1);
+    refreshSelection();
+    hint_->setString(message);
 }
 
 void RelicSelectionPanel::selectRelic(std::size_t index) {

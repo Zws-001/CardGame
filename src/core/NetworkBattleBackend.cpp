@@ -1,5 +1,8 @@
 #include "core/NetworkBattleBackend.h"
+#include "network/BattleViewCodec.h"
 
+#include <algorithm>
+#include <iterator>
 #include <type_traits>
 #include "core/AdventureController.h"
 #include "core/GameplaySeed.h"
@@ -28,22 +31,8 @@ Json card(const CardInstance& c) {
         {"playable", c.playable}, {"unplayableReason", c.unplayableReason ? Json(*c.unplayableReason) : Json(nullptr)}};
 }
 
-Json statuses(const std::map<EffectType, int>& values) {
-    static const std::map<EffectType, std::string> names{
-        {EffectType::Poison,"poison"}, {EffectType::Strength,"strength"}, {EffectType::Weak,"weak"},
-        {EffectType::Vulnerable,"vulnerable"}, {EffectType::Dexterity,"dexterity"},
-        {EffectType::Metallicize,"metallicize"}, {EffectType::Barricade,"barricade"}, {EffectType::NoxiousFumes,"noxious_fumes"}};
-    auto items = Json::array();
-    for (const auto& [type, stacks] : values) items.push_back({{"statusId", names.at(type)}, {"stacks", stacks}});
-    return items;
-}
-
-Json intent(const std::optional<IntentView>& value) {
-    if (!value) return nullptr;
-    return {{"type", value->type}, {"damage", value->damage}, {"hitCount", value->hitCount},
-        {"targetIds", value->targetIds}, {"block", value->block}, {"effects", Json::array()},
-        {"description", value->description}};
-}
+using cardgame::wire::intent;
+using cardgame::wire::statuses;
 
 Json event(const BattleEvent& e) {
     Json data = {{"playerId", e.actor}, {"targetId", e.target}, {"amount", e.amount}};
@@ -248,6 +237,27 @@ BattleBackendResult NetworkBattleBackend::resultFor(const BattleEngine& engine, 
     return reply;
 }
 
+namespace {
+using Kind = CooperativeRoomAction::Kind;
+constexpr std::pair<const char*, Kind> roomActions[] = {
+    {"CHOOSE_CARD", Kind::ChooseCard}, {"CHOOSE_RELIC", Kind::ChooseRelic},
+    {"SKIP_REWARD", Kind::SkipReward}, {"REST", Kind::Rest}, {"UPGRADE_CARD", Kind::UpgradeCard},
+    {"UPGRADE_RELIC", Kind::UpgradeRelic}, {"REMOVE_CARD", Kind::RemoveCard},
+    {"SELECT_SHOP_ITEM", Kind::BuyItem}, {"CLEAR_SHOP_SELECTION",Kind::ClearSelection},
+    {"SKIP_SHOP_PURCHASE",Kind::SkipPurchase}, {"CLAIM_POTION_REWARD",Kind::ClaimPotion},
+    {"SKIP_POTION_REWARD",Kind::SkipPotion}, {"DISCARD_POTION",Kind::DiscardPotion},
+    {"REPLACE_POTION_REWARD",Kind::ReplacePotion},
+    {"BUY_ITEM", Kind::BuyItem}, {"LEAVE_SHOP", Kind::LeaveShop}
+};
+} // namespace
+
+const char* NetworkBattleBackend::actionName(CooperativeRoomAction::Kind kind) {
+    // Prefer the canonical name over legacy aliases such as BUY_ITEM.
+    for (const auto& entry : roomActions)
+        if (entry.second == kind) return entry.first;
+    return nullptr;
+}
+
 ChapterCommandResult NetworkBattleBackend::chapterCommand(const std::string& type, const std::string& runId,
     std::uint32_t actor, const Json& payload, const std::vector<RoomMemberSnapshot>& members) try {
     if (type == "START_CHAPTER_REQ") {
@@ -305,19 +315,10 @@ ChapterCommandResult NetworkBattleBackend::chapterCommand(const std::string& typ
         return reply;
     }
 
-    using Kind = CooperativeRoomAction::Kind;
-    static const std::map<std::string, Kind> kinds{
-        {"CHOOSE_CARD", Kind::ChooseCard}, {"CHOOSE_RELIC", Kind::ChooseRelic},
-        {"SKIP_REWARD", Kind::SkipReward}, {"REST", Kind::Rest}, {"UPGRADE_CARD", Kind::UpgradeCard},
-        {"UPGRADE_RELIC", Kind::UpgradeRelic}, {"REMOVE_CARD", Kind::RemoveCard},
-        {"SELECT_SHOP_ITEM", Kind::BuyItem}, {"CLEAR_SHOP_SELECTION",Kind::ClearSelection},
-        {"SKIP_SHOP_PURCHASE",Kind::SkipPurchase}, {"CLAIM_POTION_REWARD",Kind::ClaimPotion},
-        {"SKIP_POTION_REWARD",Kind::SkipPotion}, {"DISCARD_POTION",Kind::DiscardPotion},
-        {"REPLACE_POTION_REWARD",Kind::ReplacePotion},
-        {"BUY_ITEM", Kind::BuyItem}, {"LEAVE_SHOP", Kind::LeaveShop}
-    };
-    const auto kind = kinds.find(payload.at("action").get<std::string>());
-    if (kind == kinds.end()) return {"INVALID_PARAMETER"};
+    const auto name = payload.at("action").get<std::string>();
+    const auto kind = std::find_if(std::begin(roomActions), std::end(roomActions),
+                                   [&](const auto& entry) { return entry.first == name; });
+    if (kind == std::end(roomActions)) return {"INVALID_PARAMETER"};
     if (!payload.contains("index") &&
         (kind->second == Kind::UpgradeCard || kind->second == Kind::RemoveCard))
         return {"INVALID_PARAMETER"};
@@ -326,16 +327,15 @@ ChapterCommandResult NetworkBattleBackend::chapterCommand(const std::string& typ
     const auto index = payload.contains("index") ? readCounter(payload.at("index")) : 0;
     if (index > std::numeric_limits<std::size_t>::max()) return {"INVALID_PARAMETER"};
     auto next = *chapter_;
-    const bool takesId = kind->second == Kind::ChooseCard || kind->second == Kind::ChooseRelic ||
-                         kind->second == Kind::UpgradeRelic || kind->second==Kind::BuyItem ||
-                         kind->second==Kind::ClearSelection || kind->second==Kind::SkipPurchase ||
-                         kind->second==Kind::LeaveShop;
-    const auto id = takesId ? payload.value("id", std::string{}) : std::string{};
-    const auto code=next.tryAct(actor,{kind->second,static_cast<std::size_t>(index),id},expected);
+    CooperativeRoomAction action{kind->second, static_cast<std::size_t>(index)};
+    if (action.isShop() || action.kind == Kind::ChooseCard || action.kind == Kind::ChooseRelic ||
+        action.kind == Kind::UpgradeRelic)
+        action.id = payload.value("id", std::string{});
+    const auto code = next.tryAct(actor, action, expected);
     if (code!="OK") return {code};
     if (recording_.is_object())
         recording_["actions"].push_back({{"type", type}, {"actor", actor},
-            {"payload", {{"action", kind->first}, {"index", index}, {"id", id}, {"expectedRevision", expected}}}});
+            {"payload", {{"action", name}, {"index", index}, {"id", action.id}, {"expectedRevision", expected}}}});
     chapter_ = std::move(next);
     return {};
 } catch (const Json::exception&) {

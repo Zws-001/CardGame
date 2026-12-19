@@ -13,18 +13,6 @@ USING_NS_CC;
 namespace frontend::ui {
 namespace {
 
-void fillPolygon(
-    DrawNode* node,
-    const std::vector<Vec2>& points,
-    const Color4B& color) {
-    node->drawPolygon(
-        points.data(),
-        static_cast<int>(points.size()),
-        toColor4F(color),
-        0.0f,
-        toColor4F(color));
-}
-
 constexpr float kPersistentHudHeight = 112.0f;
 constexpr float kGridTopInset = 215.0f;
 constexpr float kGridBottom = 120.0f;
@@ -35,13 +23,7 @@ CardGridPanel* CardGridPanel::create(
     const std::string& title,
     const std::string& subtitle,
     Mode mode) {
-    auto panel = new (std::nothrow) CardGridPanel();
-    if (panel && panel->initWithOptions(title, subtitle, mode)) {
-        panel->autorelease();
-        return panel;
-    }
-    delete panel;
-    return nullptr;
+    return makeNode(&CardGridPanel::initWithOptions, title, subtitle, mode);
 }
 
 bool CardGridPanel::initWithOptions(
@@ -51,8 +33,6 @@ bool CardGridPanel::initWithOptions(
     if (!Node::init()) {
         return false;
     }
-    title_ = title;
-    subtitle_ = subtitle;
     mode_ = mode;
     const Size visible = Director::getInstance()->getVisibleSize();
     const Vec2 origin = Director::getInstance()->getVisibleOrigin();
@@ -68,35 +48,19 @@ bool CardGridPanel::initWithOptions(
 
     const float centerX =
         origin.x + visible.width * 0.5f;
-    auto titleLabel = makeLabel(
-        title_,
-        34.0f,
-        Color4B(239, 226, 197, 255),
-        Size(760.0f, 52.0f));
-    titleLabel->setHorizontalAlignment(TextHAlignment::CENTER);
-    titleLabel->enableOutline(Color4B(5, 8, 9, 235), 2.0f);
-    titleLabel->setPosition(
-        Vec2(centerX, origin.y + visible.height - 148.0f));
-    addChild(titleLabel, 8);
-
-    auto subtitleLabel = makeLabel(
-        subtitle_,
-        18.0f,
-        Color4B(211, 203, 183, 238),
-        Size(900.0f, 42.0f));
-    subtitleLabel->setHorizontalAlignment(TextHAlignment::CENTER);
-    subtitleLabel->enableOutline(Color4B(5, 8, 9, 225), 2.0f);
-    subtitleLabel->setPosition(
-        Vec2(centerX, origin.y + visible.height - 195.0f));
-    addChild(subtitleLabel, 8);
+    const float top = origin.y + visible.height;
+    title_ = addCenteredLabel(this, title, 34, Vec2(centerX, top - 148), Color4B(239, 226, 197, 255),
+                              Size(760, 52), 8, TextVAlignment::TOP);
+    title_->enableOutline(Color4B(5, 8, 9, 235), 2);
+    subtitle_ = addCenteredLabel(this, subtitle, 18, Vec2(centerX, top - 195), Color4B(211, 203, 183, 238),
+                                 Size(900, 42), 8, TextVAlignment::TOP);
+    subtitle_->enableOutline(Color4B(5, 8, 9, 225), 2);
 
     addChild(
         makeRibbonBackButton(
             Vec2(origin.x + 90.0f, origin.y + 72.0f),
             [this] {
-                if (closeHandler_) {
-                    closeHandler_();
-                }
+                if (auto close = closeHandler_) close();
             }),
         11);
 
@@ -138,47 +102,11 @@ bool CardGridPanel::initWithOptions(
             Vec2(right - 164.0f, origin.y + 72.0f));
         confirmHit_->setVisible(false);
         addChild(confirmHit_, 10);
-        confirmGlyph_ = makeLabel(
-            "√",
-            52.0f,
-            Color4B(237, 233, 211, 255));
-        confirmGlyph_->enableOutline(
-            Color4B(11, 27, 32, 255), 6.0f);
-        confirmGlyph_->setScaleX(1.22f);
-        confirmGlyph_->setPosition(Vec2::ZERO);
-        confirmHit_->addChild(confirmGlyph_, 1);
-
-        auto confirmListener = EventListenerTouchOneByOne::create();
-        confirmListener->setSwallowTouches(true);
-        confirmListener->onTouchBegan =
-            [this](Touch* touch, Event*) {
-                if (!confirmHit_) {
-                    return false;
-                }
-                if (!confirmHit_->isVisible()) {
-                    return false;
-                }
-                const Vec2 local =
-                    confirmHit_->convertToNodeSpace(
-                        touch->getLocation());
-                return Rect(-125.0f, -50.0f, 250.0f, 100.0f)
-                    .containsPoint(local);
-            };
-        confirmListener->onTouchEnded =
-            [this](Touch* touch, Event*) {
-                if (!confirmHit_) {
-                    return;
-                }
-                const Vec2 local =
-                    confirmHit_->convertToNodeSpace(
-                        touch->getLocation());
-                if (Rect(-125.0f, -50.0f, 250.0f, 100.0f)
-                        .containsPoint(local)) {
-                    confirmFocusedCard();
-                }
-            };
-        _eventDispatcher->addEventListenerWithSceneGraphPriority(
-            confirmListener, confirmHit_);
+        auto* glyph = addLabel(confirmHit_, "√", 52, Vec2::ZERO, Color4B(237, 233, 211, 255), Size::ZERO, 1);
+        glyph->enableOutline(Color4B(11, 27, 32, 255), 6);
+        glyph->setScaleX(1.22f);
+        bindTap(confirmHit_, Rect(-125, -50, 250, 100), [this] { confirmFocusedCard(); },
+                [this] { return confirmHit_->isVisible(); });
     }
 
     const Rect bounds(origin.x, origin.y + kGridBottom, visible.width,
@@ -188,40 +116,31 @@ bool CardGridPanel::initWithOptions(
     cardLayer_ = Node::create();
     // Scroll before child cards handle hover or claim a touch.
     viewport->addChild(cardLayer_, -1);
-    emptyLabel_ = makeLabel(
-        "这里暂时没有卡牌。",
-        21.0f,
-        Color4B(220, 211, 191, 235),
-        Size(720.0f, 76.0f));
-    emptyLabel_->setHorizontalAlignment(TextHAlignment::CENTER);
-    emptyLabel_->setVerticalAlignment(TextVAlignment::CENTER);
-    emptyLabel_->enableOutline(Color4B(5, 8, 9, 230), 2.0f);
-    emptyLabel_->setPosition(
-        Vec2(centerX, origin.y + visible.height * 0.47f));
+    emptyLabel_ = addCenteredLabel(this, "这里暂时没有卡牌。", 21, Vec2(centerX, origin.y + visible.height * .47f),
+                                   Color4B(220, 211, 191, 235), Size(720, 76), 4);
+    emptyLabel_->enableOutline(Color4B(5, 8, 9, 230), 2);
     emptyLabel_->setVisible(false);
-    addChild(emptyLabel_, 4);
 
-    auto* wheel = EventListenerMouse::create();
-    wheel->onMouseScroll = [this](Event* event) {
-        // Desktop Cocos reports positive Y when scrolling down. Raise the lower rows.
-        scrollBy(static_cast<EventMouse*>(event)->getScrollY() * 70.f);
-    };
-    _eventDispatcher->addEventListenerWithSceneGraphPriority(wheel, viewport);
-
-    auto* drag = EventListenerTouchOneByOne::create();
-    drag->setSwallowTouches(false);
-    drag->onTouchBegan = [this, bounds](Touch* touch, Event*) {
-        draggingGrid_ = false;
-        return maxGridOffset_ > 0 && bounds.containsPoint(touch->getLocation());
-    };
-    drag->onTouchMoved = [this](Touch* touch, Event*) {
-        const float distance = touch->getLocation().y - touch->getStartLocation().y;
-        if (!draggingGrid_ && std::abs(distance) <= 10.f) return;
-        scrollBy(draggingGrid_ ? touch->getDelta().y : distance);
-        draggingGrid_ = true;
-    };
-    _eventDispatcher->addEventListenerWithSceneGraphPriority(drag, viewport);
+    bindVerticalScroll(viewport, draggingGrid_, 70.f,
+        [this, bounds](Vec2 p) { return maxGridOffset_ > 0 && bounds.containsPoint(p); },
+        [this](float delta) { scrollBy(delta); });
     return true;
+}
+
+void CardGridPanel::refreshBrowse(const std::string& title, const std::string& subtitle,
+                                  const std::vector<CardViewData>& cards) {
+    title_->setString(title);
+    subtitle_->setString(subtitle);
+    if (detailLabel_ && std::equal(cards.begin(), cards.end(), cards_.begin(), cards_.end(),
+            [](const auto& a, const auto& b) {
+                return a.instanceId == b.instanceId && a.artworkId == b.artworkId && a.cost == b.cost;
+            })) return;
+    const auto focus = focusedCardId_;
+    setCards(cards); // Keeps the scroll node and clamps its offset to the new content.
+    if (!focus.empty()) {
+        for (std::size_t i = 0; i < cards_.size(); ++i)
+            if (cardId(i) == focus) return focusCard(i);
+    }
 }
 
 void CardGridPanel::setCards(const std::vector<CardViewData>& cards) {
@@ -235,12 +154,7 @@ void CardGridPanel::setCards(const std::vector<CardViewData>& cards) {
     focusedCardId_.clear();
     focusedIndex_ = static_cast<std::size_t>(-1);
     selectionCommitted_ = false;
-    if (confirmHit_) {
-        confirmHit_->setVisible(false);
-    }
-    if (confirmBanner_) {
-        confirmBanner_->setVisible(false);
-    }
+    showConfirmation(false);
 
     const Size visible = Director::getInstance()->getVisibleSize();
     const Vec2 origin = Director::getInstance()->getVisibleOrigin();
@@ -277,29 +191,14 @@ void CardGridPanel::setCards(const std::vector<CardViewData>& cards) {
     const float bottomCenter = origin.y + kGridBottom + verticalGap / 2;
     maxGridOffset_ = cardViews_.empty() ? 0.f : std::max(0.f, bottomCenter - cardViews_.back()->getPositionY());
     scrollBy(0.f);
-    if (emptyLabel_) {
-        emptyLabel_->setVisible(cards_.empty());
+    emptyLabel_->setVisible(cards_.empty());
+    if (mode_ == Mode::Discard) return;
+    if (!detailLabel_) {
+        detailLabel_ = addCenteredLabel(this, "", 21, Vec2(origin.x + visible.width * .5f, origin.y + 72),
+                                        Color4B(230, 222, 201, 235), Size(820, 54), 8);
+        detailLabel_->enableOutline(Color4B(4, 8, 9, 230), 2);
     }
-
-    if (detailLabel_) {
-        detailLabel_->removeFromParent();
-        detailLabel_ = nullptr;
-    }
-    if (mode_ == Mode::Discard) {
-        return;
-    }
-    detailLabel_ = makeLabel(
-        mode_ == Mode::Select ? "选择一张牌进行升级。" : "",
-        21.0f,
-        Color4B(230, 222, 201, 235),
-        Size(820.0f, 54.0f));
-    detailLabel_->setHorizontalAlignment(TextHAlignment::CENTER);
-    detailLabel_->setVerticalAlignment(TextVAlignment::CENTER);
-    detailLabel_->enableOutline(Color4B(4, 8, 9, 230), 2.0f);
-    detailLabel_->setPosition(
-        Vec2(origin.x + visible.width * 0.5f,
-             origin.y + 72.0f));
-    addChild(detailLabel_, 8);
+    detailLabel_->setString(mode_ == Mode::Select ? "选择一张牌进行升级。" : "");
 }
 
 void CardGridPanel::setSelectionHandler(
@@ -316,12 +215,7 @@ void CardGridPanel::playSelectionSuccess() {
         return;
     }
     selectionCommitted_ = true;
-    if (confirmBanner_) {
-        confirmBanner_->setVisible(false);
-    }
-    if (confirmHit_) {
-        confirmHit_->setVisible(false);
-    }
+    showConfirmation(false);
     selectionPreview_->stopAllActions();
     const Size visible = Director::getInstance()->getVisibleSize();
     const Vec2 origin = Director::getInstance()->getVisibleOrigin();
@@ -390,13 +284,7 @@ void CardGridPanel::focusCard(std::size_t index) {
         if (detailLabel_) {
             detailLabel_->setString("确认后将消耗本次锻造机会。");
         }
-        if (confirmHit_) {
-            confirmHit_->setVisible(true);
-            confirmHit_->setOpacity(255);
-        }
-        if (confirmBanner_) {
-            confirmBanner_->setVisible(true);
-        }
+        showConfirmation(true);
         return;
     }
 
@@ -416,6 +304,13 @@ void CardGridPanel::focusCard(std::size_t index) {
     detailLabel_->setString(cards_[index].name + " · " + cards_[index].description);
 }
 
+void CardGridPanel::showConfirmation(bool visible) {
+    if (!confirmHit_) return;
+    confirmHit_->setVisible(visible);
+    confirmBanner_->setVisible(visible);
+    if (visible) confirmHit_->setOpacity(255);
+}
+
 void CardGridPanel::confirmFocusedCard() {
     if (selectionCommitted_ ||
         mode_ != Mode::Select ||
@@ -423,9 +318,8 @@ void CardGridPanel::confirmFocusedCard() {
         !cards_[focusedIndex_].playable) {
         return;
     }
-    if (selectionHandler_) {
-        selectionHandler_(focusedIndex_);
-    }
+    // A successful network submission closes and releases the forge overlay.
+    if (auto select = selectionHandler_) select(focusedIndex_);
 }
 
 void CardGridPanel::clearSelectionPreview() {
@@ -443,10 +337,7 @@ void CardGridPanel::clearSelectionPreview() {
 }
 
 void CardGridPanel::rebuildSelectionPreview() {
-    if (selectionPreview_) {
-        selectionPreview_->removeFromParent();
-        selectionPreview_ = nullptr;
-    }
+    clearSelectionPreview();
     if (focusedIndex_ >= cards_.size()) {
         return;
     }
@@ -459,22 +350,21 @@ void CardGridPanel::rebuildSelectionPreview() {
     selectionPreview_ = Node::create();
     addChild(selectionPreview_, 12);
 
-    previewBefore_ = CardView::create(cards_[focusedIndex_]);
-    previewBefore_->setInteractionEnabled(false);
-    previewBefore_->setCardScale(1.70f);
-    previewBefore_->setPosition(Vec2(center.x - 220.0f, center.y));
-    selectionPreview_->addChild(previewBefore_, 2);
-
+    const auto preview = [this, center](const CardViewData& data, float offset) {
+        auto* card = CardView::create(data);
+        card->setInteractionEnabled(false);
+        card->setCardScale(1.70f);
+        card->setPosition(center + Vec2(offset, 0));
+        selectionPreview_->addChild(card, 2);
+        return card;
+    };
     const auto& current = cards_[focusedIndex_];
+    previewBefore_ = preview(current, -220);
     const auto definition = cardCatalog().find(current.artworkId + "+");
     if (definition == cardCatalog().end()) return;
     const auto upgraded = cardViewData(definition->second, current.characterId,
                                        current.instanceId + "-upgrade-preview");
-    previewAfter_ = CardView::create(upgraded);
-    previewAfter_->setInteractionEnabled(false);
-    previewAfter_->setCardScale(1.70f);
-    previewAfter_->setPosition(Vec2(center.x + 220.0f, center.y));
-    selectionPreview_->addChild(previewAfter_, 2);
+    previewAfter_ = preview(upgraded, 220);
 
     selectionArrows_ = DrawNode::create();
     selectionArrows_->setPosition(center);

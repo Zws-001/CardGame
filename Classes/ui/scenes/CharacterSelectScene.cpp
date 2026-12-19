@@ -21,11 +21,8 @@ bool CharacterSelectScene::init() {
     if (!Scene::init()) {
         return false;
     }
-    const Size visible = Director::getInstance()->getVisibleSize();
     const Vec2 origin = Director::getInstance()->getVisibleOrigin();
-    const Vec2 center(
-        origin.x + visible.width * 0.5f,
-        origin.y + visible.height * 0.5f);
+    const Vec2 center = ui::visibleCenter();
     Director::getInstance()->setClearColor(ui::toColor4F(ui::background()));
 
     ui::addLabel(
@@ -47,15 +44,9 @@ bool CharacterSelectScene::init() {
         panel->setPosition(Vec2(positions[index], center.y - 20.0f));
         addChild(panel, 0);
 
-        auto portrait = ui::AssetLibrary::createSprite(
-            ui::AssetLibrary::characterCombat(id),
-            Size(340.0f, 260.0f));
-        if (portrait) {
-            portrait->setPosition(
-                Vec2(positions[index], center.y - 12.0f));
+        if (auto* portrait = ui::addSprite(this, ui::AssetLibrary::characterCombat(id), Size(340, 260),
+                                            Vec2(positions[index], center.y - 12), 1))
             portrait->setOpacity(145);
-            addChild(portrait, 1);
-        }
 
         ui::addLabel(
             this,
@@ -68,36 +59,13 @@ bool CharacterSelectScene::init() {
             20.0f,
             Vec2(positions[index], center.y + 36.0f),
             ui::accent());
-        auto description = ui::makeLabel(
-            silent ? "利用中毒层数和快速循环击倒敌人。" : "初始牌组偏向直接攻击和保留格挡。",
-            18.0f,
-            ui::inkMuted(),
-            Size(310.0f, 90.0f));
-        description->setPosition(
-            Vec2(positions[index], center.y - 35.0f));
-        description->setVerticalAlignment(TextVAlignment::TOP);
-        description->setHorizontalAlignment(TextHAlignment::CENTER);
-        addChild(description, 2);
-
-        auto button = ui::makeMenuButton(
-            "选择此角色",
-            Vec2(positions[index], center.y - 130.0f),
-            [this, id] { chooseCharacter(id); },
-            23.0f);
-        auto menu = Menu::create(button, nullptr);
-        menu->setPosition(Vec2::ZERO);
-        addChild(menu, 3);
+        ui::addCenteredLabel(this, silent ? "利用中毒层数和快速循环击倒敌人。" : "初始牌组偏向直接攻击和保留格挡。",
+                             18, Vec2(positions[index], center.y - 35), ui::inkMuted(), Size(310, 90), 2,
+                             TextVAlignment::TOP);
+        ui::addMenu(this, 3, ui::makeMenuButton("选择此角色", Vec2(positions[index], center.y - 130),
+                                               [this, id] { chooseCharacter(id); }, 23));
     }
-
-    auto menu = Menu::create(
-        ui::makeMenuButton(
-            "返回主菜单",
-            Vec2(origin.x + 100.0f, origin.y + 55.0f),
-            [this] { returnToMenu(); },
-            20.0f),
-        nullptr);
-    menu->setPosition(Vec2::ZERO);
-    addChild(menu, 3);
+    ui::addMenu(this, 3, ui::makeMenuButton("返回主菜单", origin + Vec2(100, 55), [this] { returnToMenu(); }, 20));
     return true;
 }
 

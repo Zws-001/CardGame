@@ -1,4 +1,5 @@
 #include "ui/AdventurePresentation.h"
+#include <utility>
 
 #include "ui/CardPresentation.h"
 #include "ui/SceneNavigator.h"
@@ -7,6 +8,7 @@
 #include "ui/runtime/CoopNetworkRuntime.h"
 #include "ui/scenes/AdventureMapScene.h"
 #include "ui/scenes/ResultScene.h"
+#include "ui/scenes/ReplayScene.h"
 
 namespace frontend::ui {
 
@@ -51,6 +53,7 @@ void fillChapter(BattleHudData& data, const AdventureSnapshot& state) {
 }
 
 BattleHudData finishHud(BattleHudData data, bool multiplayer, const std::string& type, const BattleSnapshot* battle) {
+    data.multiplayer = multiplayer;
     if (!battle) return data;
     // During a fight the chapter still contains the pre-battle values.
     for (const auto& player : battle->players) {
@@ -107,7 +110,7 @@ BattleHudData adventureHud(bool multiplayer, const std::string& title,
             if (chapter.contains("masterDeck")) data.deckCount = static_cast<int>(chapter.at("masterDeck").size());
             data.relicIds = chapter.value("relicIds", std::vector<std::string>{});
             data.potionIds = chapter.value("potionIds", std::vector<std::string>{});
-            data.potionCapacity = chapter.value("potionCapacity", 3);
+            data.potionCapacity = chapter.value("potionCapacity", gameplayData().shop.capacity);
             const int current = chapter.value("currentNodeId", 0);
             if (chapter.contains("map") && chapter.at("map").contains("nodes")) {
                 for (const auto& node : chapter.at("map").at("nodes")) {
@@ -158,6 +161,21 @@ void showAdventureDeck(cocos2d::Scene* scene, bool multiplayer, const std::strin
     if (!panel) return;
     panel->setCloseHandler([panel] { panel->removeFromParent(); });
     scene->addChild(panel, layer, "deck-browser");
+}
+
+BattleHud* attachRoomHud(cocos2d::Scene* scene, const BattleHudData& data,
+                         bool host, const std::string& caption, int deckLayer) {
+    const bool multiplayer = data.multiplayer;
+    auto* hud = data.readOnly ? ReplayScene::makeHud(scene, data) : BattleHud::create(data,
+        [multiplayer, host, caption] {
+            SceneNavigator::push(AdventureMapScene::createScene(multiplayer, host, "返回" + caption));
+        },
+        [scene, multiplayer, caption, deckLayer] {
+            if (!scene->getChildByName("pile-browser"))
+                showAdventureDeck(scene, multiplayer, caption, deckLayer);
+        });
+    scene->addChild(hud, data.readOnly ? ReplayScene::Hud : 100);
+    return hud;
 }
 
 bool leaveChapterRoom(cocos2d::Scene* scene, const std::string& phase, bool host) {

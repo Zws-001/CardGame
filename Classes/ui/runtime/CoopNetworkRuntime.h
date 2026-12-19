@@ -12,9 +12,9 @@
 #include <thread>
 #include <vector>
 
-#include "common/BattleContracts.h"
-#include "common/CommandResponse.h"
+#include "ui/runtime/BattleSession.h"
 
+struct CooperativeRoomAction;
 class NetworkBattleGateway;
 class NetworkClient;
 class NetworkHost;
@@ -30,7 +30,7 @@ struct CoopRoomMember {
     bool connected = false;
 };
 
-class CoopNetworkRuntime {
+class CoopNetworkRuntime : public BattleSession {
 public:
     static CoopNetworkRuntime& instance();
     ~CoopNetworkRuntime();
@@ -50,7 +50,6 @@ public:
     bool connected() const;
     bool hasRoom() const;
     bool hasChapter() const;
-    bool chapterChanged();
     std::string localError() const;
     void clearError();
 
@@ -62,33 +61,24 @@ public:
     std::uint32_t hostPlayerId() const;
     const std::vector<CoopRoomMember>& roomMembers() const;
     const nlohmann::json& chapter() const;
-    const nlohmann::json& latestBattle() const;
-    const BattleSnapshot& latestBattleSnapshot() const;
     bool hasCurrentChapterBattleSnapshot() const;
 
     std::string selectCharacter(const std::string& characterId);
     std::string setReady(bool ready);
     std::string startChapter();
     std::string selectChapterNode(int nodeId);
-    std::string chapterAction(
-        const std::string& action,
-        const std::string& id = {},
-        std::size_t index = 0,
-        bool trackResult = false);
+    std::string chapterAction(const CooperativeRoomAction& action);
     std::optional<CommandResponse> takeChapterActionResult(const std::string& requestId);
     std::string requestChapterSnapshot();
-
-    std::shared_ptr<RemoteBattleGateway> battleGateway() const;
-    void pumpBattleCallbacks();
 
 private:
     CoopNetworkRuntime();
     void enqueue(nlohmann::json message);
     void processMessage(const nlohmann::json& message);
-    void readBattleSnapshot(const nlohmann::json& message);
     std::string submitNetwork(
         std::string type,
         nlohmann::json payload);
+    std::string trackChapterRequest(std::string id);
     void resetUiState();
 
     asio::io_context io_;
@@ -108,7 +98,6 @@ private:
     bool connected_ = false;
     bool hasRoom_ = false;
     bool hasChapter_ = false;
-    bool chapterChanged_ = false;
     std::uint64_t roomRevision_ = 0;
     std::uint32_t localPlayerId_ = 0;
     std::uint32_t hostPlayerId_ = 0;
@@ -119,9 +108,6 @@ private:
     std::optional<CommandResponse> chapterActionResult_;
     std::vector<CoopRoomMember> roomMembers_;
     nlohmann::json chapter_ = nlohmann::json::object();
-    nlohmann::json latestBattle_ = nlohmann::json::object();
-    std::string battleSnapshotId_;
-    BattleSnapshot latestBattleSnapshot_{};
 };
 
 }  // namespace frontend::ui::runtime

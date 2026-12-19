@@ -14,13 +14,7 @@ USING_NS_CC;
 namespace frontend {
 
 Scene* RoomScene::createScene(bool host) {
-    auto scene = new (std::nothrow) RoomScene();
-    if (scene && scene->initWithHost(host)) {
-        scene->autorelease();
-        return scene;
-    }
-    delete scene;
-    return nullptr;
+    return ui::makeNode(&RoomScene::initWithHost, host);
 }
 
 bool RoomScene::initWithHost(bool host) {
@@ -28,11 +22,8 @@ bool RoomScene::initWithHost(bool host) {
         return false;
     }
     host_ = host;
-    const Size visible = Director::getInstance()->getVisibleSize();
     const Vec2 origin = Director::getInstance()->getVisibleOrigin();
-    const Vec2 center(
-        origin.x + visible.width * 0.5f,
-        origin.y + visible.height * 0.5f);
+    const Vec2 center = ui::visibleCenter();
     Director::getInstance()->setClearColor(ui::toColor4F(ui::background()));
 
     ui::addLabel(
@@ -43,9 +34,8 @@ bool RoomScene::initWithHost(bool host) {
     if (host_) {
         ui::addLabel(this, "队友加入时填写的 IPv4 和端口", 18.0f,
             Vec2(center.x, center.y + 210.0f), ui::inkMuted());
-        hostAddressLabel_ = ui::addLabel(this, "正在获取房间地址……", 20.0f,
-            Vec2(center.x, center.y + 175.0f), ui::ink(), Size(1080.0f, 52.0f));
-        hostAddressLabel_->setHorizontalAlignment(TextHAlignment::CENTER);
+        hostAddressLabel_ = ui::addCenteredLabel(this, "正在获取房间地址……", 20, center + Vec2(0, 175),
+                                                 ui::ink(), Size(1080, 52), 2, TextVAlignment::TOP);
     } else {
         ui::addLabel(this, "正在连接真实房主会话", 20.0f,
             Vec2(center.x, center.y + 205.0f), ui::inkMuted());
@@ -54,47 +44,17 @@ bool RoomScene::initWithHost(bool host) {
     memberLayer_ = Node::create();
     addChild(memberLayer_, 3);
 
-    auto ironclad = ui::makeMenuButton(
-        "选择铁甲战士",
-        Vec2(center.x - 130.0f, center.y - 110.0f),
-        [this] { selectCharacter("ironclad"); },
-        19.0f);
-    auto silent = ui::makeMenuButton(
-        "选择静默猎手",
-        Vec2(center.x + 130.0f, center.y - 110.0f),
-        [this] { selectCharacter("silent"); },
-        19.0f);
-    readyButton_ = ui::makeMenuButton(
-        "准备",
-        Vec2(center.x - 150.0f, center.y - 220.0f),
-        [this] { toggleReady(); },
-        23.0f);
-    startButton_ = ui::makeMenuButton(
-        host_ ? "开始联机冒险" : "等待房主开始",
-        Vec2(center.x + 150.0f, center.y - 220.0f),
-        [this] { startBattle(); },
-        23.0f);
-    auto leaveButton = ui::makeMenuButton(
-        "断开并离开房间",
-        Vec2(origin.x + 120.0f, origin.y + 55.0f),
-        [this] { leaveRoom(); },
-        19.0f);
-    auto menu = Menu::create(
-        ironclad,
-        silent,
-        readyButton_,
-        startButton_,
-        leaveButton,
-        nullptr);
-    menu->setPosition(Vec2::ZERO);
-    addChild(menu, 4);
-
-    roomHint_ = ui::makeLabel(
-        "", 17.0f, ui::inkMuted(), Size(760.0f, 48.0f));
-    roomHint_->setHorizontalAlignment(TextHAlignment::CENTER);
-    roomHint_->setPosition(
-        Vec2(center.x, center.y - 275.0f));
-    addChild(roomHint_, 4);
+    auto* ironclad = ui::makeMenuButton("选择铁甲战士", center + Vec2(-130, -110),
+                                        [this] { selectCharacter("ironclad"); }, 19);
+    auto* silent = ui::makeMenuButton("选择静默猎手", center + Vec2(130, -110),
+                                      [this] { selectCharacter("silent"); }, 19);
+    readyButton_ = ui::makeMenuButton("准备", center + Vec2(-150, -220), [this] { toggleReady(); }, 23);
+    startButton_ = ui::makeMenuButton(host_ ? "开始联机冒险" : "等待房主开始", center + Vec2(150, -220),
+                                      [this] { startBattle(); }, 23);
+    auto* leave = ui::makeMenuButton("断开并离开房间", origin + Vec2(120, 55), [this] { leaveRoom(); }, 19);
+    ui::addMenu(this, 4, ironclad, silent, readyButton_, startButton_, leave);
+    roomHint_ = ui::addCenteredLabel(this, "", 17, center + Vec2(0, -275), ui::inkMuted(),
+                                     Size(760, 48), 4, TextVAlignment::TOP);
     scheduleUpdate();
     refreshStatus();
     return true;
@@ -181,95 +141,55 @@ void RoomScene::refreshStatus() {
             hostAddressLabel_->setString(addressText);
         }
     }
-    if (memberLayer_) {
-        memberLayer_->removeAllChildren();
-    }
     const auto& members = runtime.roomMembers();
-    const float visibleWidth =
-        Director::getInstance()->getVisibleSize().width;
-    const Vec2 origin =
-        Director::getInstance()->getVisibleOrigin();
-    const Vec2 center(
-        origin.x + visibleWidth * 0.5f,
-        origin.y +
-            Director::getInstance()->getVisibleSize().height * 0.5f);
-    for (std::size_t index = 0; index < members.size(); ++index) {
-        const auto& member = members[index];
-        const float x =
-            center.x + (members.size() == 1
-                            ? 0.0f
-                            : (index == 0 ? -215.0f : 215.0f));
-        const Vec2 position(x, center.y + 80.0f);
-        auto panel = ui::makePanel(Size(380.0f, 116.0f));
-        panel->setPosition(position);
-        memberLayer_->addChild(panel);
-
-        const std::string role =
-            member.playerId == runtime.hostPlayerId()
-                ? "房主"
-                : "队友";
-        const std::string character =
-            member.characterId.has_value()
-                ? (*member.characterId == "silent"
-                       ? "静默猎手"
-                       : "铁甲战士")
-                : "尚未选择角色";
-        auto name = ui::makeLabel(
-            role + " · " + member.nickname,
-            23.0f,
-            ui::ink());
-        name->setPosition(position + Vec2(0.0f, 28.0f));
-        memberLayer_->addChild(name, 2);
-        auto state = ui::makeLabel(
-            character + (member.ready ? " · 已准备" : " · 未准备"),
-            17.0f,
-            member.ready ? ui::accent() : ui::inkMuted());
-        state->setPosition(position + Vec2(0.0f, -24.0f));
-        memberLayer_->addChild(state, 2);
+    if (rows_.size() != members.size()) {
+        memberLayer_->removeAllChildren();
+        rows_.clear();
+        for (std::size_t i = 0; i < members.size(); ++i) {
+            auto* panel = ui::makePanel(Size(380, 116));
+            memberLayer_->addChild(panel);
+            rows_.push_back({panel, ui::addLabel(memberLayer_, "", 23, Vec2::ZERO),
+                                    ui::addLabel(memberLayer_, "", 17, Vec2::ZERO)});
+        }
     }
 
+    const auto center = ui::visibleCenter();
+    const ui::runtime::CoopRoomMember* local = nullptr;
+    for (std::size_t i = 0; i < members.size(); ++i) {
+        const auto& member = members[i];
+        if (member.playerId == runtime.localPlayerId()) local = &member;
+        const auto& row = rows_[i];
+        const auto position = center + Vec2(members.size() == 1 ? 0 : (i == 0 ? -215 : 215), 80);
+        if (row.panel->getPosition() != position) {
+            row.panel->setPosition(position);
+            row.name->setPosition(position + Vec2(0, 28));
+            row.state->setPosition(position + Vec2(0, -24));
+        }
+        const auto name = (member.playerId == runtime.hostPlayerId() ? "房主 · " : "队友 · ") + member.nickname;
+        const std::string character = !member.characterId ? "尚未选择角色" :
+                                      *member.characterId == "silent" ? "静默猎手" : "铁甲战士";
+        const auto state = character + (member.ready ? " · 已准备" : " · 未准备");
+        if (row.name->getString() != name) row.name->setString(name);
+        if (row.state->getString() != state) {
+            row.state->setString(state);
+            row.state->setTextColor(member.ready ? ui::accent() : ui::inkMuted());
+        }
+    }
+
+    const bool ready = allMembersReady();
     if (!runtime.connected() && runtime.active()) {
-        if (roomHint_) {
-            roomHint_->setString(
-                runtime.localError().empty()
-                    ? "正在连接房主……"
-                    : runtime.localError());
-        }
-    } else if (roomHint_) {
-        roomHint_->setString(
-            members.size() < 2
-                ? "等待另一名玩家加入房间。"
-                : (allMembersReady()
-                       ? (host_
-                              ? "双方已准备，可以开始。"
-                              : "双方已准备，等待房主开始。")
-                       : "选择角色并准备。"));
+        const auto error = runtime.localError();
+        roomHint_->setString(error.empty() ? "正在连接房主……" : error);
+    } else if (members.size() < 2) {
+        roomHint_->setString("等待另一名玩家加入房间。");
+    } else if (!ready) {
+        roomHint_->setString("选择角色并准备。");
+    } else {
+        roomHint_->setString(host_ ? "双方已准备，可以开始。" : "双方已准备，等待房主开始。");
     }
-
-    if (startButton_) {
-        startButton_->setEnabled(
-            host_ && runtime.connected() && allMembersReady());
-    }
-
-    auto local = std::find_if(
-        members.begin(),
-        members.end(),
-        [&runtime](const auto& member) {
-            return member.playerId == runtime.localPlayerId();
-        });
-    if (readyButton_) {
-        readyButton_->setEnabled(
-            runtime.connected() &&
-            local != members.end() &&
-            local->characterId.has_value());
-        if (auto* label = dynamic_cast<Label*>(
-                readyButton_->getLabel())) {
-            label->setString(
-                local != members.end() && local->ready
-                    ? "取消准备"
-                    : "准备");
-        }
-    }
+    startButton_->setEnabled(host_ && runtime.connected() && ready);
+    readyButton_->setEnabled(runtime.connected() && local && local->characterId.has_value());
+    static_cast<Label*>(readyButton_->getLabel())->setString(local && local->ready ? "取消准备" : "准备");
 }
 
 bool RoomScene::allMembersReady() const {

@@ -57,6 +57,10 @@ class AdventureController {
 public:
     static constexpr const char* MapVersion = "map-0.9";
     static constexpr int FinalFloor = 13;
+    static constexpr int RestHealPercent = 30;
+    static constexpr int restHeal(int maxHp) {
+        return static_cast<int>(std::int64_t(maxHp) * RestHealPercent / 100);
+    }
     AdventureController() = default;
     explicit AdventureController(std::uint32_t seed) : fixedSeed_(seed), seed_(seed) {}
     std::uint32_t seed() const { return seed_; }

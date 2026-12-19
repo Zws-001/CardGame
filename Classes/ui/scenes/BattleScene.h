@@ -9,13 +9,12 @@
 #include "ui/UiStateMachine.h"
 #include "cocos2d.h"
 
-class RemoteBattleGateway;
-struct CommandResponse;
 
 namespace frontend {
-namespace ui::runtime { struct ReplayCursor; }
+namespace ui::runtime { struct ReplayCursor; class BattleSession; }
 namespace ui {
 class CombatantDisplay;
+class CardGridPanel;
 class HandView;
 class BattleHud;
 class ToastView;
@@ -36,13 +35,12 @@ public:
 
 private:
     std::shared_ptr<const ui::runtime::ReplayCursor> replay_;
-    void returnToMap();
+    bool canAct() const;
     const CardDefinition* playableCard(const std::string& instanceId) const;
     void selectCard(const std::string& cardInstanceId);
     void onCardDragged(
         const std::string& cardInstanceId,
         const cocos2d::Vec2& worldPosition);
-    void rebuildCoreHand();
     void applyCoreSnapshot(const BattleSnapshot& snapshot);
     void queueCoreFeedback(
         const BattleSnapshot& snapshot,
@@ -51,8 +49,8 @@ private:
     void refreshCombatants(const std::vector<PlayerView>& players,
                            const std::vector<EnemyView>& enemies);
     bool canTarget(EntityId id) const;
-    void attachBattleHandlers();
-    void handleCommandResult(const CommandResponse& response);
+    ui::CombatantDisplay* combatant(EntityId id) const;
+    void highlightTargets(bool enabled);
     void submitCoreCard(
         const std::string& cardInstanceId,
         std::vector<EntityId> targetIds, std::vector<CardInstanceId> discards = {});
@@ -61,49 +59,35 @@ private:
     void chooseEnemyTarget(EntityId entityId);
     void cancelSelection();
     void refreshResourceUI();
-    void playAttackFeedback(ui::CombatantDisplay* enemyDisplay);
-    void showPileOverlay(const std::string& title);
-    void closePileOverlay();
+    enum class Pile { Draw, Discard };
+    void showPileOverlay(Pile pile);
+    void refreshPile();
     void endTurn();
     bool canUsePotion(std::size_t index) const;
     void showPotionMenu(std::size_t index);
     void closePotionMenu();
     void updateHint(const std::string& text);
 
-    struct EnemyDisplayState {
-        EntityId entityId = 0;
-        bool deathAnimated = false;
-        ui::CombatantDisplay* panel = nullptr;
-        cocos2d::DrawNode* highlight = nullptr;
-    };
-
-    void animateEnemyDeath(EnemyDisplayState& enemy);
-
     ui::HandView* hand_ = nullptr;
     ui::CombatantDisplay* localPlayerDisplay_ = nullptr;
-    std::map<PlayerId, ui::CombatantDisplay*> players_;
-    std::vector<EnemyDisplayState> enemies_;
+    std::map<EntityId, ui::CombatantDisplay*> combatants_;
     ui::BattleHud* hud_ = nullptr;
     ui::ToastView* toast_ = nullptr;
     ui::EnergyOrb* energyOrb_ = nullptr;
     ui::PileView* drawPile_ = nullptr;
     ui::PileView* discardPile_ = nullptr;
-    cocos2d::Node* pileOverlay_ = nullptr;
-    std::string pileTitle_;
+    ui::CardGridPanel* pileOverlay_ = nullptr;
+    Pile pile_ = Pile::Draw;
     cocos2d::Node* potionMenu_ = nullptr;
-    std::string potionRequest_;
     cocos2d::MenuItemLabel* endTurnButton_ = nullptr;
     cocos2d::Label* hintLabel_ = nullptr;
     ui::UiStateMachine stateMachine_;
     bool multiplayer_ = false;
     bool localPlayerIsHost_ = true;
-    std::shared_ptr<RemoteBattleGateway> networkGateway_;
-    bool coreEndTurnPending_ = false;
-    bool corePotionPending_ = false;
+    ui::runtime::BattleSession* session_ = nullptr;
     bool coreFinishPending_ = false;
     bool coreSummaryHandled_ = false;
     ui::BattleFeedbackQueue feedback_;
-    std::string pendingCard_;
     std::string characterId_;
     BattleSnapshot coreSnapshot_{};
     BattlePhase battleResult_ = BattlePhase::Initializing;

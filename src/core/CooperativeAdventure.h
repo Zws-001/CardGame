@@ -11,6 +11,12 @@ struct CooperativeRoomAction {
     Kind kind;
     std::size_t index = 0;
     std::string id;
+    // Shared player decisions. The two modes settle shop purchases differently.
+    std::string applyPersonal(AdventureController& player) const;
+    bool isShop() const {
+        return kind == Kind::BuyItem || kind == Kind::LeaveShop ||
+               kind == Kind::ClearSelection || kind == Kind::SkipPurchase;
+    }
 };
 
 struct CooperativeAdventureView {

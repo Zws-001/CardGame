@@ -4,6 +4,8 @@
 #include <vector>
 
 #include "cocos2d.h"
+#include "ui/AdventurePresentation.h"
+#include "ui/runtime/ChapterRequest.h"
 
 #include <memory>
 
@@ -24,23 +26,18 @@ public:
 
 private:
     std::shared_ptr<const ui::runtime::ReplayCursor> replay_;
-    void takeReward(const std::string& id, bool relic);
+    void submitReward(const ui::runtime::RoomAction& action);
+    void rewardFailed(const std::string& message);
     void skipReward();
     void showPotionChoices(const std::string& reward, const std::vector<std::string>& bag);
     void showCardChoices(const std::vector<std::string>& choices);
     void showRelicChoices(const std::vector<std::string>& choices);
-    void takePotion(const std::string& action, std::size_t slot = 0);
-    void continueSolo();
-    void syncNetworkReward();
-    void submitNetworkReward(const std::string& action, const std::string& id = {}, std::size_t slot = 0);
-    void openHudMap();
-    void showHudDeck();
+    bool actionPending() const { return leaving_ || request_.pending(); }
 
     bool multiplayer_ = false;
     bool localPlayerIsHost_ = true;
-    bool actionPending_ = false;
-    std::string requestId_;
-    float requestElapsed_ = 0;
+    bool leaving_ = false;
+    ui::runtime::ChapterRequest request_;
     bool networkPotionPresent_ = false;
     cocos2d::Label* hint_ = nullptr;
     std::string rewardPhase_;

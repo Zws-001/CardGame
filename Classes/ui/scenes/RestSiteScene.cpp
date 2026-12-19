@@ -7,7 +7,6 @@
 #include <string>
 
 #include "ui/SceneNavigator.h"
-#include "ui/RestOptions.h"
 #include "ui/CardPresentation.h"
 #include "ui/UiFactory.h"
 #include "ui/UiTheme.h"
@@ -16,22 +15,14 @@
 #include "ui/runtime/AdventureRuntime.h"
 #include "ui/runtime/CoopNetworkRuntime.h"
 #include "ui/scenes/AdventureMapScene.h"
-#include "ui/scenes/MainMenuScene.h"
 #include "ui/widgets/BattleHud.h"
 
 USING_NS_CC;
 
 namespace frontend {
-Scene* RestSiteScene::createScene(
-    bool multiplayer,
-    bool localPlayerIsHost) {
-    auto scene = new (std::nothrow) RestSiteScene();
-    if (scene && scene->initWithOptions(multiplayer, localPlayerIsHost)) {
-        scene->autorelease();
-        return scene;
-    }
-    delete scene;
-    return nullptr;
+using ui::runtime::Choice;
+Scene* RestSiteScene::createScene(bool multiplayer, bool localPlayerIsHost) {
+    return ui::makeNode(&RestSiteScene::initWithOptions, multiplayer, localPlayerIsHost, nullptr);
 }
 
 bool RestSiteScene::initWithOptions(bool multiplayer, bool localPlayerIsHost,
@@ -42,6 +33,7 @@ bool RestSiteScene::initWithOptions(bool multiplayer, bool localPlayerIsHost,
     }
     multiplayer_ = multiplayer;
     localPlayerIsHost_ = localPlayerIsHost;
+    if (!replay_) request_.bind(multiplayer_);
     bool waiting = false;
     if (!replay_ && multiplayer_) {
         auto& network = ui::runtime::CoopNetworkRuntime::instance();
@@ -59,9 +51,7 @@ bool RestSiteScene::initWithOptions(bool multiplayer, bool localPlayerIsHost,
 
     const Size visible = Director::getInstance()->getVisibleSize();
     const Vec2 origin = Director::getInstance()->getVisibleOrigin();
-    const Vec2 center(
-        origin.x + visible.width * 0.5f,
-        origin.y + visible.height * 0.5f);
+    const Vec2 center = ui::visibleCenter();
     Director::getInstance()->setClearColor(
         ui::toColor4F(Color4B(5, 10, 8, 255)));
 
@@ -82,30 +72,18 @@ bool RestSiteScene::initWithOptions(bool multiplayer, bool localPlayerIsHost,
 
     const auto hudData = replay_ ? ui::replayHud(*replay_, "营火", "map_rest")
                                  : ui::adventureHud(multiplayer_, "营火", "map_rest");
-    auto* hud = replay_ ? ReplayScene::makeHud(this, hudData) : ui::BattleHud::create(
-        hudData,
-        [this] { openHudMap(); },
-        [this] { showHudDeck(); },
-        [] {});
-    addChild(hud, replay_ ? ReplayScene::Hud : 100);
+    ui::attachRoomHud(this, hudData, localPlayerIsHost_, "营火", 30);
 
-    addOptions(center, promptY, !multiplayer_ && hasHatchRelic(hudData.relicIds));
+    addOptions(center, promptY);
     setActionsEnabled(!waiting);
     if (replay_) return true;
 
-    hint_ = ui::makeLabel(
-        waiting ? "你已处理完营火，正在等待队友。"
-                : "休息恢复 30% 最大生命（" + std::to_string(hudData.maxHp * 3 / 10) + " 点），锻造升级牌组中的一张牌。",
-        18.0f,
-        Color4B(241, 232, 205, 245),
-        Size(900.0f, 54.0f));
-    hint_->setHorizontalAlignment(
-        TextHAlignment::CENTER);
-    hint_->enableOutline(
-        Color4B(8, 14, 10, 225), 2.0f);
-    hint_->setPosition(
-        Vec2(center.x, origin.y + 82.0f));
-    addChild(hint_, 6);
+    const auto hint = waiting ? "你已处理完营火，正在等待队友。"
+        : "休息恢复 " + std::to_string(AdventureController::RestHealPercent) + "% 最大生命（" +
+          std::to_string(AdventureController::restHeal(hudData.maxHp)) + " 点），锻造升级牌组中的一张牌。";
+    hint_ = ui::addCenteredLabel(this, hint, 18, Vec2(center.x, origin.y + 82), Color4B(241, 232, 205, 245),
+                                 Size(900, 54), 6, TextVAlignment::TOP);
+    hint_->enableOutline(Color4B(8, 14, 10, 225), 2);
 
     if (multiplayer_) {
         addChild(ui::makeRibbonBackButton(Vec2(origin.x + 90, origin.y + 72), [this] {
@@ -115,85 +93,35 @@ bool RestSiteScene::initWithOptions(bool multiplayer, bool localPlayerIsHost,
         auto* back = ui::makeMenuButton("返回地图", Vec2(origin.x + 105, origin.y + 48), [] {
             ui::SceneNavigator::replace(AdventureMapScene::createScene(false, true));
         }, 18.f);
-        auto* menu = Menu::create(back, nullptr);
-        menu->setPosition(Vec2::ZERO);
-        addChild(menu, 6);
+        ui::addMenu(this, 6, back);
     }
     return true;
 }
 
 void RestSiteScene::addCampfire(const Vec2& center) {
-    const Size visible = Director::getInstance()->getVisibleSize();
-    auto background = Sprite::create(
-        ui::AssetLibrary::sceneBackground(
-            "rest_overgrowth_bg"));
-    if (background) {
-        const float scale = std::max(
-            visible.width /
-                background->getContentSize().width,
-            visible.height /
-                background->getContentSize().height);
-        background->setScale(scale);
-        background->setPosition(center);
-        addChild(background, -5);
-    }
-    auto leftLog = ui::AssetLibrary::createSprite(
-        ui::AssetLibrary::sceneBackground(
-            "rest_overgrowth_log_left"),
-        Size(285.0f, 185.0f));
-    if (leftLog) {
-        leftLog->setPosition(
-            Vec2(center.x - 150.0f, center.y - 160.0f));
-        addChild(leftLog, 0);
-    }
-    auto rightLog = ui::AssetLibrary::createSprite(
-        ui::AssetLibrary::sceneBackground(
-            "rest_overgrowth_log_right"),
-        Size(285.0f, 180.0f));
-    if (rightLog) {
-        rightLog->setPosition(
-            Vec2(center.x + 165.0f, center.y - 165.0f));
-        addChild(rightLog, 0);
-    }
-    auto fire = ui::AssetLibrary::createSprite(
-        ui::AssetLibrary::sceneBackground(
-            "rest_overgrowth_fire"),
-        Size(190.0f, 132.0f));
-    if (fire) {
-        fire->setPosition(
-            Vec2(center.x, center.y - 190.0f));
-        addChild(fire, 2);
-    }
-    auto flame = Sprite::create(
-        ui::AssetLibrary::sceneBackground(
-            "rest_overgrowth_flame"));
-    if (flame) {
-        flame->setScale(0.30f);
-        flame->setPosition(
-            Vec2(center.x, center.y - 145.0f));
-        flame->setColor(Color3B(121, 232, 65));
-        flame->setBlendFunc(BlendFunc::ADDITIVE);
-        addChild(flame, 4);
-    }
+    ui::addSceneBackground(this, "rest_overgrowth_bg");
+    const auto prop = [this, center](const char* id, Size size, Vec2 offset, int layer) {
+        ui::addSprite(this, ui::AssetLibrary::sceneBackground(id), size, center + offset, layer);
+    };
+    prop("rest_overgrowth_log_left", Size(285, 185), Vec2(-150, -160), 0);
+    prop("rest_overgrowth_log_right", Size(285, 180), Vec2(165, -165), 0);
+    prop("rest_overgrowth_fire", Size(190, 132), Vec2(0, -190), 2);
 
+    const auto flame = [this, center](float scale, float y, Color3B color, int layer) {
+        auto* sprite = Sprite::create(ui::AssetLibrary::sceneBackground("rest_overgrowth_flame"));
+        if (!sprite) return;
+        sprite->setScale(scale);
+        sprite->setPosition(center + Vec2(0, y));
+        sprite->setColor(color);
+        sprite->setBlendFunc(BlendFunc::ADDITIVE);
+        addChild(sprite, layer);
+    };
+    flame(.30f, -145, Color3B(121, 232, 65), 4);
     if (!multiplayer_) {
-        auto flameCore = Sprite::create(
-            ui::AssetLibrary::sceneBackground("rest_overgrowth_flame"));
-        if (flameCore) {
-            flameCore->setScale(0.22f);
-            flameCore->setPosition(
-                Vec2(center.x, center.y - 140.0f));
-            flameCore->setColor(Color3B(230, 255, 132));
-            flameCore->setBlendFunc(BlendFunc::ADDITIVE);
-            addChild(flameCore, 5);
-        }
-        auto* character = ui::AssetLibrary::createSprite(
-            ui::AssetLibrary::characterRest(replay_ ? ui::characterArtworkId(replay_->frame().state.characterId)
-                                                    : ui::adventureCharacter(false)), Size(240, 240));
-        if (character) {
-            character->setPosition(center + Vec2(-245, -145));
-            addChild(character, 1);
-        }
+        flame(.22f, -140, Color3B(230, 255, 132), 5);
+        const auto id = replay_ ? ui::characterArtworkId(replay_->frame().state.characterId)
+                                : ui::adventureCharacter(false);
+        ui::addSprite(this, ui::AssetLibrary::characterRest(id), Size(240, 240), center + Vec2(-245, -145), 1);
         return;
     }
     auto seatedCharacter = [this](bool hostSeat) {
@@ -204,7 +132,7 @@ void RestSiteScene::addCampfire(const Vec2& center) {
                 return *member.characterId;
         }
         if (hostSeat == network.isHost()) return network.chapter().value("characterId", std::string{});
-        for (const auto& player : network.latestBattleSnapshot().players)
+        for (const auto& player : network.battleSnapshot().players)
             if ((player.id == network.hostPlayerId()) == hostSeat) return player.characterId;
         return std::string{};
     };
@@ -224,9 +152,9 @@ void RestSiteScene::addCampfire(const Vec2& center) {
     }
 }
 
-void RestSiteScene::addOptions(const Vec2& center, float promptY, bool hatch) {
+void RestSiteScene::addOptions(const Vec2& center, float promptY) {
     const Size visible = Director::getInstance()->getVisibleSize();
-    const float span = hatch ? 700.f : 350.f;
+    constexpr float span = 350.f;
     // Reserve space for MenuItemLabel's 1.2x press animation above the seated players.
     const float optionTop = promptY - 36.0f;
     const float optionBottom = center.y + 12.0f;
@@ -240,7 +168,7 @@ void RestSiteScene::addOptions(const Vec2& center, float promptY, bool hatch) {
         const float offset = 350.f * index - span / 2;
         auto* label = ui::makeLabel(name, 26.f, Color4B(246, 236, 208, 255));
         auto* button = MenuItemLabel::create(label, [this, action](Ref*) {
-            if (!replay_ && !forgePanel_ && networkActionRequestId_.empty()) action();
+            if (!replay_ && !forgePanel_ && !request_.pending()) action();
         });
         button->setContentSize(Size(260.0f, 208.0f));
         button->setScale(optionScale);
@@ -255,31 +183,35 @@ void RestSiteScene::addOptions(const Vec2& center, float promptY, bool hatch) {
         actionButtons_[index] = button;
         menu->addChild(button);
     };
-    addOption(0, "休息", "heal", [this] { rest(); });
+    addOption(0, "休息", "heal", [this] { submitRestAction(Choice::Rest); });
     addOption(1, "锻造", "smith", [this] { openForgeOverlay(); });
-    if (hatch) addOption(2, "孵化", "hatch", [this] { rest(); });
 }
 
-void RestSiteScene::rest() {
-    if (multiplayer_) {
-        submitNetworkRestAction("REST");
+void RestSiteScene::submitRestAction(Choice kind, std::size_t index) {
+    if (replay_ || request_.pending()) return;
+    const int before = !multiplayer_ && kind == Choice::Rest
+        ? ui::runtime::AdventureRuntime::instance().adventure().hp : 0;
+    if (!request_.submit({kind, index})) {
+        if (multiplayer_) hint_->setString("无法提交营火选择。");
         return;
     }
-    auto& run = ui::runtime::AdventureRuntime::instance();
-    const int before = run.adventure().hp;
-    if (!run.rest()) return;
-    auto* heal = ui::makeLabel("+" + std::to_string(run.adventure().hp - before) + " HP",
-                               28.f, Color4B(104, 219, 122, 255));
-    heal->setPosition(Director::getInstance()->getVisibleOrigin() + Vec2(260, 350));
-    addChild(heal, 26);
-    heal->runAction(Sequence::create(
-        Spawn::create(MoveBy::create(.8f, Vec2(0, 55)), FadeOut::create(.8f), nullptr),
-        RemoveSelf::create(), nullptr));
-    finishSoloAction();
-}
-
-void RestSiteScene::finishSoloAction() {
     setActionsEnabled(false);
+    if (request_.pending()) {
+        if (forgePanel_) closeForgeOverlay();
+        hint_->setString("已提交选择，等待房主确认……");
+        return;
+    }
+    if (kind == Choice::Rest) {
+        const int healed = ui::runtime::AdventureRuntime::instance().adventure().hp - before;
+        auto* heal = ui::addLabel(this, "+" + std::to_string(healed) + " HP", 28.f,
+            Director::getInstance()->getVisibleOrigin() + Vec2(260, 350), Color4B(104, 219, 122, 255),
+            Size::ZERO, 26);
+        heal->runAction(Sequence::create(
+            Spawn::create(MoveBy::create(.8f, Vec2(0, 55)), FadeOut::create(.8f), nullptr),
+            RemoveSelf::create(), nullptr));
+    } else if (forgePanel_) {
+        forgePanel_->playSelectionSuccess();
+    }
     runAction(Sequence::create(DelayTime::create(1.f), CallFunc::create([] {
         ui::SceneNavigator::replace(AdventureMapScene::createScene(false, true));
     }), nullptr));
@@ -289,13 +221,8 @@ void RestSiteScene::update(float delta) {
     if (!multiplayer_ || Director::getInstance()->getRunningScene() != this) {
         return;
     }
-    ui::runtime::CoopNetworkRuntime::instance().pump();
-    syncNetworkRest(delta);
-}
-
-void RestSiteScene::syncNetworkRest(float delta) {
-    auto& network =
-        ui::runtime::CoopNetworkRuntime::instance();
+    auto& network = ui::runtime::CoopNetworkRuntime::instance();
+    network.pump();
     if (!network.hasChapter()) {
         return;
     }
@@ -304,56 +231,18 @@ void RestSiteScene::syncNetworkRest(float delta) {
         chapter.value("phase", std::string{});
     if (ui::leaveChapterRoom(this, phase, localPlayerIsHost_)) return;
     if (chapter.value("waitingForPartner", false)) {
-        if (!networkActionRequestId_.empty()) {
-            network.takeChapterActionResult(networkActionRequestId_);
-            networkActionRequestId_.clear();
+        if (request_.pending()) {
+            request_.clear();
             hint_->setString("你已处理完营火，正在等待队友。");
         }
         setActionsEnabled(false);
         return;
     }
-    if (!networkActionRequestId_.empty()) {
-        const auto response = network.takeChapterActionResult(networkActionRequestId_);
-        if (response && !response->success) {
-            networkActionRequestId_.clear();
-            setActionsEnabled(true);
-            if (response->errorCode == "STALE_STATE") {
-                network.requestChapterSnapshot();
-                hint_->setString("队友刚完成了选择。请重新选择休息或锻造。");
-            } else {
-                hint_->setString(response->message.empty()
-                    ? "营火选择未生效，请重新选择。"
-                    : response->message);
-            }
-            return;
-        }
-        networkActionElapsed_ += delta;
-        if (networkActionElapsed_ >= 2.0f && !networkActionSyncRequested_) {
-            networkActionSyncRequested_ = true;
-            network.requestChapterSnapshot();
-            hint_->setString("正在核对营火选择是否生效……");
-        }
-        if (networkActionElapsed_ >= 6.0f) {
-            networkActionRequestId_.clear();
-            setActionsEnabled(true);
-            hint_->setString("未收到营火结果，请重新选择。");
-        }
+    if (const auto reply = request_.poll(delta)) {
+        setActionsEnabled(true);
+        hint_->setString(reply->errorCode == "STALE_STATE" ? "队友刚完成了选择。请重新选择休息或锻造。" :
+                         reply->message.empty() ? "营火选择未生效，请重新选择。" : reply->message);
     }
-}
-
-bool RestSiteScene::submitNetworkRestAction(const char* action, std::size_t index) {
-    if (!networkActionRequestId_.empty()) return false;
-    auto& network = ui::runtime::CoopNetworkRuntime::instance();
-    networkActionRequestId_ = network.chapterAction(action, {}, index, true);
-    if (networkActionRequestId_.empty()) {
-        hint_->setString(network.localError().empty() ? "无法提交营火选择。" : network.localError());
-        return false;
-    }
-    networkActionElapsed_ = 0.0f;
-    networkActionSyncRequested_ = false;
-    setActionsEnabled(false);
-    hint_->setString("已提交选择，等待房主确认……");
-    return true;
 }
 
 void RestSiteScene::setActionsEnabled(bool enabled) {
@@ -389,13 +278,7 @@ void RestSiteScene::openForgeOverlay() {
     forgePanel_->setSelectionHandler(
         [this, deckSlots](std::size_t index) {
             if (index >= deckSlots.size() || !forgePanel_) return;
-            const auto slot = deckSlots[index];
-            if (multiplayer_) {
-                if (submitNetworkRestAction("UPGRADE_CARD", slot)) closeForgeOverlay();
-            } else if (ui::runtime::AdventureRuntime::instance().upgradeCard(slot)) {
-                forgePanel_->playSelectionSuccess();
-                finishSoloAction();
-            }
+            submitRestAction(Choice::UpgradeCard, deckSlots[index]);
         });
     forgePanel_->setCards(cards);
     addChild(forgePanel_, 30);
@@ -408,15 +291,5 @@ void RestSiteScene::closeForgeOverlay() {
     }
 }
 
-
-void RestSiteScene::openHudMap() {
-    ui::SceneNavigator::push(
-        AdventureMapScene::createScene(
-            multiplayer_, localPlayerIsHost_, "返回营火"));
-}
-
-void RestSiteScene::showHudDeck() {
-    ui::showAdventureDeck(this, multiplayer_, "营火", 30);
-}
 
 }  // namespace frontend

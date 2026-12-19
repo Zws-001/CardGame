@@ -7,13 +7,28 @@
 
 namespace frontend::ui {
 
+struct StatusIcon {
+    EffectType type;
+    const char* keyword;
+    const char* artwork;
+};
+
+inline constexpr StatusIcon statusIcons[] = {
+    {EffectType::Poison, "Poison", "poison"},
+    {EffectType::Weak, "Weak", "weak"},
+    {EffectType::Vulnerable, "Vulnerable", "vulnerable"},
+    {EffectType::Strength, "Strength", "strength"},
+    {EffectType::Dexterity, "Dexterity", "dexterity"},
+    {EffectType::Metallicize, "Metallicize", "metallicize"},
+    {EffectType::Barricade, "Barricade", "barricade"},
+    {EffectType::NoxiousFumes, "NoxiousFumes", "noxious_fumes"},
+};
+
 struct CardViewData {
     std::string characterId, instanceId, name, type, description;
     int cost = 0;
-    bool requiresTarget = false;
     bool playable = true;
     std::string artworkId;
-    bool dragToEnemy = false;
 };
 
 inline std::string cardTypeName(CardType type) {
@@ -28,10 +43,11 @@ inline std::string cardTypeName(CardType type) {
 
 inline ItemDefinition keywordInfo(const std::string& id) {
     auto entry = gameplayData().keywords.at(id);
-    if (id == "Weak") entry.description = "造成的攻击伤害降低 25%。";
-    if (id == "Vulnerable") entry.description = "受到的攻击伤害增加 50%。";
+    if (id == "Weak") entry.description = "造成的攻击伤害降低 " + std::to_string(BattleEngine::WeakReductionPercent) + "%。";
+    if (id == "Vulnerable") entry.description = "受到的攻击伤害增加 " + std::to_string(BattleEngine::VulnerableIncreasePercent) + "%。";
     if (id == "Discard") entry.description = "将手牌移入弃牌堆，洗牌后可以再次抽到。";
-    if (id == "Poison") entry.description = "回合开始时失去等同于中毒层数的生命，然后中毒减少 1 层。";
+    if (id == "Poison") entry.description = "回合开始时失去等同于中毒层数的生命，然后中毒减少 " +
+        std::to_string(BattleEngine::PoisonDecay) + " 层。";
     if (id == "ConditionalDamage") entry.description = "目标中毒时，额外造成卡牌上标明的伤害。";
     return entry;
 }
@@ -128,9 +144,8 @@ inline std::string cardDescription(
 
 inline CardViewData cardViewData(const CardDefinition& card, const std::string& character,
                                  const std::string& instanceId) {
-    const bool single = card.target == TargetType::SingleEnemy;
     return {character, instanceId, card.name, cardTypeName(card.type), cardDescription(card),
-            card.cost, single, true, card.id, single || card.target == TargetType::AllEnemies};
+            card.cost, true, card.id};
 }
 
 inline CardViewData battleCardData(const CardDefinition& card, const std::string& character,

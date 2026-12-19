@@ -7,6 +7,7 @@
 
 class NetworkBattleBackend final : public BattleBackend {
 public:
+    static const char* actionName(CooperativeRoomAction::Kind kind);
     NetworkBattleBackend() : historyDirectory_("history/cooperative") {}
     explicit NetworkBattleBackend(std::uint32_t seed) : fixedSeed_(seed) {}
     NetworkBattleBackend(std::uint32_t seed, std::filesystem::path directory)

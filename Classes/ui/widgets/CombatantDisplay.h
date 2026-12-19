@@ -12,7 +12,8 @@ public:
     void refresh(const PlayerView& player);
     void refresh(const EnemyView& enemy);
     void refreshIntent(const std::optional<IntentView>& intent);
-    void applyStatusEvent(const BattleEvent& event);
+    void setTargeted(bool targeted);
+    void playEvent(const BattleEvent& event, CombatantDisplay* source);
     void refreshVitals(int hp, int block, bool statusesChanged = false);
     void refreshBlock(int block) { refreshVitals(hp_, block); }
     void refreshHealth(int hp) { refreshVitals(hp, displayedBlock_); }
@@ -26,6 +27,9 @@ private:
                       const std::map<EffectType, int>& statuses);
     void showIntent(const IntentView& intent);
     void refreshStatuses();
+    std::string applyStatusEvent(const BattleEvent& event);
+    cocos2d::DrawNode* highlight_ = nullptr;
+    bool deathAnimated_ = false;
 
     struct HoverRegion {
         cocos2d::Rect area;

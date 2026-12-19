@@ -16,46 +16,10 @@ namespace {
 constexpr float kCardWidth = 176.0f;
 constexpr float kCardHeight = 270.0f;
 
-std::vector<Vec2> outline(float inset = 0.0f) {
-    const float left = -kCardWidth * 0.5f + inset;
-    const float right = kCardWidth * 0.5f - inset;
-    const float bottom = -kCardHeight * 0.5f + inset;
-    const float top = kCardHeight * 0.5f - inset;
-    constexpr float corner = 9.0f;
-    return {
-        Vec2(left + corner, bottom),
-        Vec2(right - corner, bottom),
-        Vec2(right, bottom + corner),
-        Vec2(right, top - corner),
-        Vec2(right - corner, top),
-        Vec2(left + corner, top),
-        Vec2(left, top - corner),
-        Vec2(left, bottom + corner),
-    };
-}
-
-void fillPolygon(
-    DrawNode* node,
-    const std::vector<Vec2>& points,
-    const Color4B& color) {
-    node->drawPolygon(
-        points.data(),
-        static_cast<int>(points.size()),
-        toColor4F(color),
-        0.0f,
-        toColor4F(color));
-}
-
 }  // namespace
 
 BattleCardView* BattleCardView::create(const CardViewData& data) {
-    auto view = new (std::nothrow) BattleCardView();
-    if (view && view->initWithData(data)) {
-        view->autorelease();
-        return view;
-    }
-    delete view;
-    return nullptr;
+    return makeNode(&BattleCardView::initWithData, data);
 }
 
 bool BattleCardView::initWithData(const CardViewData& data) {
@@ -147,11 +111,7 @@ bool BattleCardView::onTouchBegan(Touch* touch, Event*) {
         return false;
     }
     const Vec2 local = convertToNodeSpace(touch->getLocation());
-    if (!Rect(
-            -kCardWidth * 0.5f,
-            -kCardHeight * 0.5f,
-            kCardWidth,
-            kCardHeight)
+    if (!centeredRect(Vec2::ZERO, Size(kCardWidth, kCardHeight))
              .containsPoint(local)) {
         return false;
     }
@@ -195,11 +155,7 @@ void BattleCardView::onTouchEnded(Touch* touch, Event*) {
     restoreAfterDrag();
 
     const Vec2 local = convertToNodeSpace(touch->getLocation());
-    if (Rect(
-            -kCardWidth * 0.5f,
-            -kCardHeight * 0.5f,
-            kCardWidth,
-            kCardHeight)
+    if (centeredRect(Vec2::ZERO, Size(kCardWidth, kCardHeight))
             .containsPoint(local) &&
         clickHandler_) {
         retain();
@@ -231,30 +187,16 @@ void BattleCardView::refreshVisual() {
 
     background_->clear();
 
-    auto shadow = outline();
-    for (auto& point : shadow) {
-        point.y -= 6.0f;
-    }
-    fillPolygon(background_, shadow, Color4B(12, 15, 14, 175));
-
-    if (selected_ || hovered_) {
-        const Color4B glow = selected_
-                                 ? Color4B(255, 210, 117, 255)
-                                 : Color4B(216, 195, 147, 235);
-        fillPolygon(background_, outline(-4.0f), glow);
-    }
-
-    const Color4B frameColor =
-        characterCardFrame(data_.characterId);
-    fillPolygon(
-        background_,
-        outline(),
-        selected_ ? Color4B(255, 218, 135, 255)
-                  : frameColor);
-    fillPolygon(
-        background_,
-        outline(5.0f),
-        characterCardBody(data_.characterId));
+    const auto layer = [this](float inset, const Color4B& color, float y = 0.f) {
+        const Size size(kCardWidth - 2 * inset, kCardHeight - 2 * inset);
+        drawCutPanel(background_, Vec2(0, y), size, 9, color, {color, 0});
+    };
+    layer(0, Color4B(12, 15, 14, 175), -6);
+    if (selected_ || hovered_)
+        layer(-4, selected_ ? Color4B(255, 210, 117, 255) : Color4B(216, 195, 147, 235));
+    const Color4B frameColor = characterCardFrame(data_.characterId);
+    layer(0, selected_ ? Color4B(255, 218, 135, 255) : frameColor);
+    layer(5, characterCardBody(data_.characterId));
     background_->drawRect(
         Vec2(-81.0f, -kCardHeight * 0.5f + 7.0f),
         Vec2(81.0f, kCardHeight * 0.5f - 7.0f),

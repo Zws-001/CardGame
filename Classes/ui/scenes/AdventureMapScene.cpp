@@ -5,18 +5,14 @@
 #include "ui/UiFactory.h"
 #include "ui/UiTheme.h"
 #include "ui/assets/AssetLibrary.h"
-#include "ui/AdventurePresentation.h"
 #include "ui/runtime/AdventureRuntime.h"
 #include "ui/runtime/CoopNetworkRuntime.h"
 #include "ui/scenes/BattleScene.h"
-#include "ui/scenes/MainMenuScene.h"
 #include "ui/scenes/RestSiteScene.h"
 #include "ui/scenes/RewardScene.h"
-#include "ui/scenes/ResultScene.h"
 #include "ui/scenes/ShopScene.h"
 #include "ui/widgets/BattleHud.h"
 #include "ui/widgets/CardGridPanel.h"
-#include "application/RemoteBattleGateway.h"
 #include "core/GameplayData.h"
 
 #include <algorithm>
@@ -28,42 +24,18 @@ USING_NS_CC;
 namespace frontend {
 namespace {
 
-std::string coreNodeAssetId(const std::string& type) {
-    if (type == "BATTLE") {
-        return "map_monster";
-    }
-    if (type == "ELITE") {
-        return "map_elite";
-    }
-    if (type == "BOSS") {
-        return "map_chest_boss";
-    }
-    if (type == "REST") {
-        return "map_rest";
-    }
-    if (type == "SHOP") {
-        return "map_shop";
-    }
-    return "map_unknown";
-}
+struct NodeAppearance {
+    const char* artwork;
+    const char* name;
+};
 
-std::string coreNodeName(const std::string& type) {
-    if (type == "BATTLE") {
-        return "战斗";
-    }
-    if (type == "ELITE") {
-        return "精英";
-    }
-    if (type == "BOSS") {
-        return "Boss";
-    }
-    if (type == "REST") {
-        return "营火";
-    }
-    if (type == "SHOP") {
-        return "商店";
-    }
-    return "起点";
+NodeAppearance nodeAppearance(const std::string& type) {
+    if (type == "BATTLE") return {"map_monster", "战斗"};
+    if (type == "ELITE") return {"map_elite", "精英"};
+    if (type == "BOSS") return {"map_chest_boss", "Boss"};
+    if (type == "REST") return {"map_rest", "营火"};
+    if (type == "SHOP") return {"map_shop", "商店"};
+    return {"map_unknown", "起点"};
 }
 
 void drawDashedRoute(
@@ -133,6 +105,7 @@ bool AdventureMapScene::initWithOptions(
     }
     multiplayer_ = multiplayer;
     localPlayerIsHost_ = localPlayerIsHost;
+    if (!replay_ && returnLabel_.empty()) request_.bind(multiplayer_);
     const Size visible = Director::getInstance()->getVisibleSize();
     const Vec2 origin = Director::getInstance()->getVisibleOrigin();
     addChild(ui::makeInputBlocker(visible, origin), -50);
@@ -171,19 +144,9 @@ void AdventureMapScene::buildMap(const std::vector<MapNode>& nodes,
     const Vec2 origin = Director::getInstance()->getVisibleOrigin();
     Director::getInstance()->setClearColor(ui::toColor4F(ui::background()));
 
-    auto background = Sprite::create(
-        ui::AssetLibrary::sceneBackground("overgrowth"));
-    if (background) {
-        const float scale = std::max(
-            visible.width / background->getContentSize().width,
-            visible.height / background->getContentSize().height);
-        background->setScale(scale);
-        background->setPosition(origin + Vec2(visible.width / 2, visible.height / 2));
-        background->setOpacity(255);
-        addChild(background, -4);
-    }
+    ui::addSceneBackground(this, "overgrowth", -4);
 
-    mapViewportHeight_ = visible.height - 220.0f;
+    const float viewportHeight = visible.height - 220.f;
     const float viewportBottom = origin.y + 105.0f;
     const float mapWidth =
         std::min(1170.0f, visible.width - 400.0f);
@@ -195,11 +158,11 @@ void AdventureMapScene::buildMap(const std::vector<MapNode>& nodes,
     const std::string topPath =
         ui::AssetLibrary::sceneBackground("map_top_overgrowth");
 
-    mapCanvas_ = Node::create();
-    mapCanvas_->setAnchorPoint(Vec2(0.5f, 0.0f));
-    mapCanvas_->setPosition(
+    auto* canvas = Node::create();
+    canvas->setAnchorPoint(Vec2(0.5f, 0.0f));
+    canvas->setPosition(
         Vec2(mapLeft, viewportBottom));
-    addChild(mapCanvas_, 0);
+    addChild(canvas, 0);
 
     float segmentHeight = 0.0f;
     const auto addSegment =
@@ -216,7 +179,7 @@ void AdventureMapScene::buildMap(const std::vector<MapNode>& nodes,
             segment->setAnchorPoint(Vec2(0.5f, 0.0f));
             segment->setScale(scale);
             segment->setPosition(Vec2(mapWidth * 0.5f, y));
-            mapCanvas_->addChild(segment, 0);
+            canvas->addChild(segment, 0);
             segmentHeight =
                 segment->getContentSize().height * scale;
         };
@@ -265,7 +228,7 @@ void AdventureMapScene::buildMap(const std::vector<MapNode>& nodes,
                     : Color4B(82, 66, 48, 205));
         }
     }
-    mapCanvas_->addChild(routes, 2);
+    canvas->addChild(routes, 2);
 
     for (const auto& node : nodes) {
         const Vec2 position = positions[node.id];
@@ -273,19 +236,11 @@ void AdventureMapScene::buildMap(const std::vector<MapNode>& nodes,
         const bool current = currentId == node.id;
         const bool returnToRoom = !returnLabel_.empty() && current;
         const bool visitedFloor = focusNode && node.floor < focusNode->floor;
-        auto icon = ui::AssetLibrary::createSprite(
-            ui::AssetLibrary::mapNodeArtwork(
-                coreNodeAssetId(node.type)),
-            Size(available ? 72.0f : 58.0f,
-                 available ? 72.0f : 58.0f));
-        if (icon) {
-            icon->setPosition(position);
-            icon->setOpacity(
-                available || current
-                    ? 255
-                    : (visitedFloor ? 125 : 88));
-            mapCanvas_->addChild(icon, 4);
-        }
+        const auto appearance = nodeAppearance(node.type);
+        const float side = available ? 72.f : 58.f;
+        if (auto* icon = ui::addSprite(canvas, ui::AssetLibrary::mapNodeArtwork(appearance.artwork),
+                                       Size(side, side), position, 4))
+            icon->setOpacity(available || current ? 255 : (visitedFloor ? 125 : 88));
         if (available || current) {
             auto glow = DrawNode::create();
             glow->drawCircle(
@@ -297,52 +252,33 @@ void AdventureMapScene::buildMap(const std::vector<MapNode>& nodes,
                 ui::toColor4F(
                     available ? Color4B(216, 177, 87, 235)
                               : Color4B(102, 74, 48, 190)));
-            mapCanvas_->addChild(glow, 3);
-            auto label = ui::makeLabel(
-                (previewNodeId_ && current ? std::string("当前 · ") : std::string{}) + coreNodeName(node.type),
-                15.0f,
-                available ? ui::accent() : ui::inkMuted());
-            label->setPosition(position + Vec2(0.0f, -43.0f));
-            mapCanvas_->addChild(label, 5);
+            canvas->addChild(glow, 3);
+            const std::string prefix = previewNodeId_ && current ? "当前 · " : "";
+            ui::addLabel(canvas, prefix + appearance.name, 15, position + Vec2(0, -43),
+                         available ? ui::accent() : ui::inkMuted(), Size::ZERO, 5);
         }
         if ((available && canChoose) || returnToRoom) {
-            auto hitArea = Node::create();
+            auto* hitArea = Node::create();
             hitArea->setPosition(position);
-            mapCanvas_->addChild(hitArea, 7);
-            auto listener = EventListenerTouchOneByOne::create();
-            listener->setSwallowTouches(true);
-            listener->onTouchBegan =
-                [hitArea](Touch* touch, Event*) {
-                    const Vec2 local =
-                        hitArea->convertToNodeSpace(touch->getLocation());
-                    return local.lengthSquared() <= 48.0f * 48.0f;
-                };
-            listener->onTouchEnded =
-                [this, hitArea, id = node.id, returnToRoom]
-                (Touch* touch, Event*) {
-                    const Vec2 local =
-                        hitArea->convertToNodeSpace(touch->getLocation());
-                    if (local.lengthSquared() <= 48.0f * 48.0f) {
-                        if (returnToRoom) {
-                            ui::SceneNavigator::pop();
-                        } else if (replay_) {
-                            ReplayScene::openRoom(replay_, id);
-                        } else if (multiplayer_) {
-                            chooseNetworkNode(id);
-                        } else {
-                            chooseCoreNode(id);
-                        }
-                    }
-                };
-            _eventDispatcher->addEventListenerWithSceneGraphPriority(
-                listener, hitArea);
+            canvas->addChild(hitArea, 7);
+            ui::bindTap(hitArea, [](Vec2 p) { return p.lengthSquared() <= 48.f * 48.f; },
+                [this, id = node.id, returnToRoom] {
+                    if (mapDragging_) return;
+                    if (returnToRoom) ui::SceneNavigator::pop();
+                    else if (replay_) ReplayScene::openRoom(replay_, id);
+                    else chooseNode(id);
+                });
         }
     }
 
     addLegend(mapLeft, mapWidth);
 
     std::string hint = availableIds.empty() ? "当前房间尚未完成。" : "滚轮或按住地图上下拖动 · 点击高亮节点进入房间";
-    if (multiplayer_) hint = localPlayerIsHost_ ? "选择高亮节点，全队将一起前进。" : "等待房主选择下一节点。";
+    if (multiplayer_) {
+        const auto& chapter = ui::runtime::CoopNetworkRuntime::instance().chapter();
+        hint = chapter.value("waitingForPartner", false) ? "你已处理完当前房间，等待队友完成。"
+             : localPlayerIsHost_ ? "选择高亮节点，全队将一起前进。" : "等待房主选择下一节点。";
+    }
     if (replay_) hint = availableIds.empty() ? "这局没有进入任何关卡。" : "点击任意高亮关卡查看复盘 · 滚轮或拖动地图";
     if (!returnLabel_.empty()) hint = "点击当前节点" + returnLabel_;
     hint_ = ui::makeLabel(hint,
@@ -373,218 +309,87 @@ void AdventureMapScene::buildMap(const std::vector<MapNode>& nodes,
             if (multiplayer_) {
                 const auto& network = ui::runtime::CoopNetworkRuntime::instance();
                 if (network.chapter().value("phase", std::string{}) == "BATTLE")
-                    battle = &network.latestBattleSnapshot();
+                    battle = &network.battleSnapshot();
             } else {
                 auto& runtime = ui::runtime::AdventureRuntime::instance();
                 if (runtime.battleActive()) battle = &runtime.battleSnapshot();
             }
         }
         const auto hudData = ui::adventureHud(multiplayer_, "冒险地图",
-            focusNode ? coreNodeAssetId(focusNode->type) : "map_unknown", battle);
+            focusNode ? nodeAppearance(focusNode->type).artwork : "map_unknown", battle);
         auto* hud = ui::BattleHud::create(
             hudData,
             [this] { if (!returnLabel_.empty()) ui::SceneNavigator::pop(); },
-            [this] { showDeck(); },
-            [] {},
             [this] {
-                if (multiplayer_) ui::runtime::CoopNetworkRuntime::instance().leave();
-                else ui::runtime::AdventureRuntime::instance().reset();
-                ui::SceneNavigator::replace(
-                    MainMenuScene::createScene());
+                if (multiplayer_ && !ui::runtime::CoopNetworkRuntime::instance().hasChapter())
+                    return updateHint("正在同步章节状态，暂时无法查看牌组。");
+                ui::showAdventureDeck(this, multiplayer_, "冒险地图", 30);
             });
         addChild(hud, 100);
     }
 
-    mapScrollMax_ =
-        std::max(0.0f, mapContentHeight - mapViewportHeight_);
+    const float maxScroll = std::max(0.f, mapContentHeight - viewportHeight);
     if (focusNode && (replay_ || multiplayer_ || !returnLabel_.empty() || availableIds.empty()))
         focusFloor = focusNode->floor;
-    const float focusY =
-        210.0f + static_cast<float>(focusFloor) * 158.0f;
-    mapScroll_ = std::clamp(
-        focusY - mapViewportHeight_ * 0.34f,
-        0.0f,
-        mapScrollMax_);
-    updateMapScroll();
-
-    enableMapScroll();
+    const float focusY = 210.f + static_cast<float>(focusFloor) * 158.f;
+    canvas->setPositionY(viewportBottom - std::clamp(focusY - viewportHeight * 0.34f, 0.f, maxScroll));
+    // Listen above node hit areas, below deck and HUD overlays.
+    auto* scrollLayer = Node::create();
+    addChild(scrollLayer, 10);
+    ui::bindVerticalScroll(scrollLayer, mapDragging_, 82.f,
+        [maxScroll](Vec2) { return maxScroll > 0.f; },
+        [canvas, viewportBottom, maxScroll](float delta) {
+            canvas->setPositionY(std::clamp(canvas->getPositionY() + delta, viewportBottom - maxScroll, viewportBottom));
+        });
 }
 
 void AdventureMapScene::addLegend(float mapLeft, float mapWidth) {
     const auto visible = Director::getInstance()->getVisibleSize();
     const auto origin = Director::getInstance()->getVisibleOrigin();
-    const float legendWidth =
-        visible.width - mapWidth - 155.0f;
-    if (legendWidth >= 180.0f) {
-        const std::string paperPath =
-            ui::AssetLibrary::uiArtwork("map_legend");
-        if (!paperPath.empty()) {
-            auto paper = Sprite::create(paperPath);
-            if (paper) {
-                const float paperScale = std::min(
-                    legendWidth / paper->getContentSize().width,
-                    550.0f / paper->getContentSize().height);
-                paper->setScale(paperScale);
-                paper->setPosition(Vec2(
-                    mapLeft + mapWidth + 24.0f +
-                        legendWidth * 0.5f,
-                    origin.y + visible.height * 0.5f - 5.0f));
-                addChild(paper, 8);
-            }
-        }
-        const float legendX =
-            mapLeft + mapWidth + 24.0f + legendWidth * 0.5f;
-        auto legendTitle = ui::makeLabel(
-            "图 例", 24.0f, Color4B(75, 53, 34, 255));
-        legendTitle->setPosition(
-            Vec2(legendX, origin.y + visible.height * 0.5f + 112.0f));
-        addChild(legendTitle, 9);
-        const std::vector<std::pair<std::string, std::string>> legend{
-            {"map_shop", "商人"},
-            {"map_chest", "宝箱"},
-            {"map_rest", "休息"},
-            {"map_monster", "敌人"},
-            {"map_elite", "精英"},
-        };
-        for (std::size_t index = 0; index < legend.size(); ++index) {
-            const float y =
-                origin.y + visible.height * 0.5f + 67.0f -
-                static_cast<float>(index) * 37.0f;
-            auto icon = ui::AssetLibrary::createSprite(
-                ui::AssetLibrary::mapNodeArtwork(legend[index].first),
-                Size(27.0f, 27.0f));
-            if (icon) {
-                icon->setPosition(Vec2(legendX - 52.0f, y));
-                addChild(icon, 9);
-            }
-            auto label = ui::makeLabel(
-                legend[index].second,
-                17.0f,
-                Color4B(66, 47, 31, 255));
-            label->setPosition(Vec2(legendX + 24.0f, y));
-            addChild(label, 9);
-        }
-    }
-}
-
-void AdventureMapScene::enableMapScroll() {
-    auto wheel = EventListenerMouse::create();
-    wheel->onMouseScroll = [this](Event* event) {
-        auto* mouse = dynamic_cast<EventMouse*>(event);
-        if (!mouse) {
-            return;
-        }
-        setMapScroll(
-            mapScroll_ - mouse->getScrollY() * 82.0f);
+    const float width = visible.width - mapWidth - 155.f;
+    if (width < 180.f) return;
+    const Vec2 center(mapLeft + mapWidth + 24.f + width * .5f, origin.y + visible.height * .5f);
+    ui::addSprite(this, ui::AssetLibrary::uiArtwork("map_legend"), Size(width, 550), center + Vec2(0, -5), 8);
+    ui::addLabel(this, "图 例", 24, center + Vec2(0, 112), Color4B(75, 53, 34, 255), Size::ZERO, 9);
+    const NodeAppearance legend[] = {
+        {"map_shop", "商人"}, {"map_chest", "宝箱"}, {"map_rest", "休息"},
+        {"map_monster", "敌人"}, {"map_elite", "精英"}
     };
-    _eventDispatcher->addEventListenerWithSceneGraphPriority(
-        wheel, this);
-
-    auto drag = EventListenerTouchOneByOne::create();
-    drag->setSwallowTouches(false);
-    drag->onTouchBegan = [this](Touch* touch, Event*) {
-        mapDragStartY_ = touch->getLocation().y;
-        mapDragLastY_ = mapDragStartY_;
-        mapDragging_ = false;
-        return true;
-    };
-    drag->onTouchMoved = [this](Touch* touch, Event*) {
-        const float current = touch->getLocation().y;
-        if (std::abs(current - mapDragStartY_) > 10.0f) {
-            mapDragging_ = true;
-        }
-        if (!mapDragging_) {
-            return;
-        }
-        setMapScroll(
-            mapScroll_ - (current - mapDragLastY_));
-        mapDragLastY_ = current;
-    };
-    drag->onTouchEnded = [this](Touch*, Event*) {
-        mapDragging_ = false;
-    };
-    drag->onTouchCancelled = [this](Touch*, Event*) {
-        mapDragging_ = false;
-    };
-    _eventDispatcher->addEventListenerWithSceneGraphPriority(
-        drag, this);
+    float y = center.y + 67;
+    for (const auto& row : legend) {
+        ui::addSprite(this, ui::AssetLibrary::mapNodeArtwork(row.artwork), Size(27, 27), Vec2(center.x - 52, y), 9);
+        ui::addLabel(this, row.name, 17, Vec2(center.x + 24, y), Color4B(66, 47, 31, 255), Size::ZERO, 9);
+        y -= 37;
+    }
 }
 
-void AdventureMapScene::showDeck() {
-    if (deckPanelOpen_) return;
-    if (multiplayer_ && !ui::runtime::CoopNetworkRuntime::instance().hasChapter()) {
-        updateHint("正在同步章节状态，暂时无法查看牌组。");
-        return;
-    }
-    auto* panel = ui::deckBrowser(multiplayer_, "冒险地图牌组 · 点击卡牌查看详情");
-    if (!panel) return;
-    deckPanelOpen_ = true;
-    panel->setCloseHandler([this, panel] {
-        if (!deckPanelOpen_) {
-            return;
-        }
-        deckPanelOpen_ = false;
-        panel->setVisible(false);
-        panel->runAction(Sequence::create(
-            DelayTime::create(0.02f),
-            CallFunc::create([this, panel] {
-                panel->removeFromParent();
-            }),
-            nullptr));
-    });
-    addChild(panel, 30);
+void AdventureMapScene::chooseNode(int nodeId) {
+    if (replay_ || !returnLabel_.empty() || request_.pending()) return;
+    if (multiplayer_ && !localPlayerIsHost_) return updateHint("下一节点由房主选择。");
+    if (!request_.selectNode(nodeId))
+        return updateHint(multiplayer_ ? "无法提交节点选择。" : "该节点现在无法进入。");
+    if (request_.pending()) return updateHint("已提交路线，正在等待整章状态同步……");
+    enterRoom(ui::runtime::AdventureRuntime::instance().adventure().phase);
 }
 
-void AdventureMapScene::setMapScroll(float offset) {
-    mapScroll_ = std::clamp(
-        offset,
-        0.0f,
-        mapScrollMax_);
-    updateMapScroll();
-}
-
-void AdventureMapScene::updateMapScroll() {
-    if (!mapCanvas_) {
+void AdventureMapScene::enterRoom(const std::string& phase) {
+    Scene* room = nullptr;
+    if (phase == "BATTLE" || phase == "INITIALIZING") {
+        if (!multiplayer_ && !ui::runtime::AdventureRuntime::instance().beginBattle())
+            return updateHint("无法开始战斗。");
+        room = BattleScene::createScene(multiplayer_, localPlayerIsHost_);
+    } else if (phase == "REST") {
+        room = RestSiteScene::createScene(multiplayer_, localPlayerIsHost_);
+    } else if (phase == "SHOP") {
+        room = ShopScene::createScene(multiplayer_, localPlayerIsHost_);
+    } else if (RewardScene::acceptsPhase(phase)) {
+        room = RewardScene::createScene(multiplayer_, localPlayerIsHost_);
+    } else if (multiplayer_ && ui::leaveChapterRoom(this, phase, localPlayerIsHost_)) {
         return;
     }
-    const Vec2 origin = Director::getInstance()->getVisibleOrigin();
-    const Vec2 current = mapCanvas_->getPosition();
-    mapCanvas_->setPosition(
-        Vec2(current.x, origin.y + 105.0f - mapScroll_));
-}
-
-void AdventureMapScene::chooseCoreNode(int nodeId) {
-    auto& runtime = ui::runtime::AdventureRuntime::instance();
-    if (!runtime.selectNode(nodeId)) {
-        updateHint("该节点现在无法进入。");
-        return;
-    }
-    enterCoreNode(nodeId);
-}
-
-void AdventureMapScene::enterCoreNode(int nodeId) {
-    auto& runtime = ui::runtime::AdventureRuntime::instance();
-    const MapNode* node = runtime.findNode(nodeId);
-    if (!node) {
-        return;
-    }
-    if (node->type == "BATTLE" || node->type == "ELITE" ||
-        node->type == "BOSS") {
-        if (runtime.beginBattle()) {
-            ui::SceneNavigator::replace(BattleScene::createScene());
-        }
-        return;
-    }
-    if (node->type == "REST") {
-        ui::SceneNavigator::replace(RestSiteScene::createScene(false, true));
-        return;
-    }
-    if (node->type == "SHOP") {
-        ui::SceneNavigator::replace(
-            ShopScene::createScene(false, true));
-        return;
-    }
-    updateHint("该房间类型尚未接入核心流程。");
+    if (!room) return updateHint("当前房间暂时无法进入。");
+    unscheduleUpdate();
+    ui::SceneNavigator::replace(room);
 }
 
 void AdventureMapScene::update(float delta) {
@@ -609,219 +414,53 @@ void AdventureMapScene::update(float delta) {
     const auto& chapter = network.chapter();
     const auto phase =
         chapter.value("phase", std::string{});
-    if ((!returnLabel_.empty())) {
+    if (!returnLabel_.empty()) {
         // The scene underneath (battle, reward, shop...) owns navigation.
         if (phase != networkPhase_ && phase != "BATTLE" && phase != "INITIALIZING") {
             ui::SceneNavigator::pop();
         }
         return;
     }
-    const auto revision = static_cast<std::uint64_t>(
-        chapter.value(
-            "revision", static_cast<std::uint64_t>(0)));
-    const bool chapterChanged = network.chapterChanged();
-    const bool hasBattleSnapshot = network.hasCurrentChapterBattleSnapshot();
-    const bool waitingForBattleChapter =
-        phase == "MAP" && hasBattleSnapshot;
-    if (waitingForBattleChapter) {
+    const bool battle = phase == "BATTLE" || phase == "INITIALIZING";
+    const bool haveSnapshot = network.hasCurrentChapterBattleSnapshot();
+    // Chapter and private battle state can arrive in either order.
+    if ((phase == "MAP" && haveSnapshot) || (battle && !haveSnapshot)) {
         networkBattleWaitElapsed_ += delta;
-        if (!networkBattleSnapshotRequested_ || networkBattleWaitElapsed_ >= 2.0f) {
+        const float retry = battle ? (networkBattleSnapshotRequested_ ? 5.f : 0.8f)
+                                   : (networkBattleSnapshotRequested_ ? 2.f : 0.f);
+        if (networkBattleWaitElapsed_ >= retry) {
             network.requestChapterSnapshot();
+            if (battle) network.requestBattleSnapshot();
             networkBattleSnapshotRequested_ = true;
-            networkBattleWaitElapsed_ = 0.0f;
+            networkBattleWaitElapsed_ = 0.f;
         }
-        updateHint("已收到战斗，正在同步房主选择的节点……");
+        updateHint(battle ? "战斗已开始，正在同步本端战斗快照……" : "已收到战斗，正在同步房主选择的节点……");
         return;
     }
-    if (!network.isHost() && phase == "MAP" && network.connected()) {
+    networkBattleWaitElapsed_ = 0.f;
+    networkBattleSnapshotRequested_ = false;
+    if (phase != "MAP") {
+        request_.clear();
+        enterRoom(phase);
+        return;
+    }
+    if (!network.isHost() && network.connected()) {
         guestMapSyncElapsed_ += delta;
-        if (guestMapSyncElapsed_ >= 2.0f) {
-            guestMapSyncElapsed_ = 0.0f;
+        if (guestMapSyncElapsed_ >= 2.f) {
+            guestMapSyncElapsed_ = 0.f;
             network.requestChapterSnapshot();
         }
-    } else {
-        guestMapSyncElapsed_ = 0.0f;
     }
-    const bool waitingForBattleSnapshot =
-        (phase == "BATTLE" || phase == "INITIALIZING") &&
-        !hasBattleSnapshot;
-    if (waitingForBattleSnapshot) {
-        // The chapter already accepted the node, even if BATTLE_START
-        // arrives in a later frame than CHAPTER_STATE.
-        chapterNavigationLocked_ = false;
-        networkBattleWaitElapsed_ += delta;
-        if (networkBattleWaitElapsed_ >= 0.8f &&
-            !networkBattleSnapshotRequested_) {
-            networkBattleSnapshotRequested_ = true;
-            network.requestChapterSnapshot();
-            if (auto gateway = network.battleGateway()) {
-                gateway->requestSnapshot();
-            }
-            updateHint("战斗已开始，正在补取本端战斗快照……");
-        }
-        if (networkBattleWaitElapsed_ >= 5.0f) {
-            if (networkBattleSnapshotRequested_) {
-                network.requestChapterSnapshot();
-                if (auto gateway = network.battleGateway()) {
-                    gateway->requestSnapshot();
-                }
-            }
-            networkBattleWaitElapsed_ = 0.0f;
-            updateHint(
-                "尚未收到本端战斗快照，正在继续重试；请检查另一端连接。");
-        }
-        return;
-    } else {
-        networkBattleWaitElapsed_ = 0.0f;
-        networkBattleSnapshotRequested_ = false;
-    }
-    if (chapterNavigationLocked_) {
-        const auto error = network.localError();
-        if (!error.empty()) {
-            chapterNavigationLocked_ = false;
-            networkRequestElapsed_ = 0.0f;
-            networkSnapshotRequested_ = false;
-            updateHint("节点选择失败：" + error);
-            network.clearError();
-            return;
-        }
-        if (chapterChanged) {
-            chapterNavigationLocked_ = false;
-            networkRequestElapsed_ = 0.0f;
-            networkSnapshotRequested_ = false;
-        } else {
-            networkRequestElapsed_ += delta;
-            if (networkRequestElapsed_ >= 1.5f &&
-                !networkSnapshotRequested_) {
-                networkSnapshotRequested_ = true;
-                updateHint("正在重新同步章节状态……");
-                network.requestChapterSnapshot();
-            }
-            if (networkRequestElapsed_ >= 5.0f) {
-                chapterNavigationLocked_ = false;
-                networkRequestElapsed_ = 0.0f;
-                networkSnapshotRequested_ = false;
-                updateHint(
-                    "节点选择未得到响应，已经解除锁定，请重试。");
-                return;
-            }
-            return;
-        }
-    }
-    if (chapterChanged &&
-        phase == "MAP" &&
-        revision != networkRevision_) {
-        networkRevision_ = revision;
-        networkPhase_ = phase;
-        ui::SceneNavigator::replace(
-            AdventureMapScene::createScene(
-                true, localPlayerIsHost_));
+    if (request_.pending()) {
+        // A refresh of the same map does not confirm a route choice.
+        if (const auto error = request_.poll(delta))
+            updateHint("节点选择失败：" + error->message);
         return;
     }
-    networkRevision_ = revision;
-    syncNetworkChapter();
-}
-
-void AdventureMapScene::chooseNetworkNode(int nodeId) {
-    if (chapterNavigationLocked_) {
-        return;
+    if (chapter.value("revision", std::uint64_t{}) != networkRevision_) {
+        unscheduleUpdate();
+        ui::SceneNavigator::replace(AdventureMapScene::createScene(true, localPlayerIsHost_));
     }
-    auto& network =
-        ui::runtime::CoopNetworkRuntime::instance();
-    if (!network.isHost()) {
-        updateHint("下一节点由房主选择。");
-        return;
-    }
-    chapterNavigationLocked_ = true;
-    networkRequestElapsed_ = 0.0f;
-    networkSnapshotRequested_ = false;
-    const auto request = network.selectChapterNode(nodeId);
-    if (request.empty()) {
-        chapterNavigationLocked_ = false;
-        updateHint(
-            network.localError().empty()
-                ? "无法提交节点选择。"
-                : network.localError());
-        return;
-    }
-    network.clearError();
-    updateHint("已提交路线，正在等待整章状态同步……");
-}
-
-void AdventureMapScene::syncNetworkChapter() {
-    auto& network =
-        ui::runtime::CoopNetworkRuntime::instance();
-    if (!network.hasChapter()) {
-        return;
-    }
-    const auto& chapter = network.chapter();
-    const auto phase =
-        chapter.value("phase", std::string{});
-    if (phase == "MAP") {
-        chapterNavigationLocked_ = false;
-        if (hint_) {
-            if (chapter.value(
-                    "waitingForPartner", false)) {
-                hint_->setString(
-                    "你已处理完当前房间，等待队友完成。");
-            } else {
-                hint_->setString(
-                    network.isHost()
-                        ? "选择高亮节点，全队将一起前进。"
-                        : "等待房主选择下一节点。");
-            }
-        }
-        return;
-    }
-    if (phase == networkPhase_) {
-        return;
-    }
-    if (phase == "BATTLE" ||
-        phase == "INITIALIZING") {
-        if (!network.hasCurrentChapterBattleSnapshot()) {
-            return;
-        }
-        auto scene = BattleScene::createScene(true, localPlayerIsHost_);
-        if (scene) {
-            networkPhase_ = phase;
-            ui::SceneNavigator::replace(scene);
-        } else {
-            updateHint("战斗场景无法读取后端快照。");
-        }
-        return;
-    }
-    networkPhase_ = phase;
-    if (RewardScene::acceptsPhase(phase)) {
-        ui::SceneNavigator::replace(
-            RewardScene::createScene(true, localPlayerIsHost_));
-        return;
-    }
-    if (phase == "REST") {
-        ui::SceneNavigator::replace(
-            RestSiteScene::createScene(true, localPlayerIsHost_));
-        return;
-    }
-    if (phase == "VICTORY" ||
-        phase == "DEFEAT" ||
-        phase == "ABORTED") {
-        ui::SceneNavigator::replace(
-            ResultScene::createScene(
-                phase == "VICTORY",
-                true,
-                localPlayerIsHost_,
-                phase == "VICTORY"));
-        return;
-    }
-    if (phase == "SHOP") {
-        ui::SceneNavigator::replace(
-            ShopScene::createScene(true, localPlayerIsHost_));
-        return;
-    }
-    if (phase == "TREASURE") {
-        updateHint("宝箱页面尚未接入，等待后端宝箱流程。");
-        return;
-    }
-    updateHint("等待后端章节状态……");
 }
 
 void AdventureMapScene::updateHint(const std::string& text) {

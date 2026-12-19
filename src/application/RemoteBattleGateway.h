@@ -23,6 +23,7 @@ public:
     static BattleEvent decodeEvent(const nlohmann::json&, PlayerId viewer);
     void receive(nlohmann::json message);
     void pumpCallbacks();
+    std::string activeBattleId() const { return finished_ ? std::string{} : battleId_; }
 private:
     void deliver(const nlohmann::json&);
     // Both routes share one sender, including its request ID sequence.

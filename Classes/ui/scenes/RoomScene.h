@@ -23,7 +23,13 @@ private:
 
     bool host_ = true;
     bool enteredChapter_ = false;
+    struct MemberRow {
+        cocos2d::Node* panel;
+        cocos2d::Label* name;
+        cocos2d::Label* state;
+    };
     cocos2d::Node* memberLayer_ = nullptr;
+    std::vector<MemberRow> rows_;
     cocos2d::MenuItemLabel* readyButton_ = nullptr;
     cocos2d::MenuItemLabel* startButton_ = nullptr;
     cocos2d::Label* hostAddressLabel_ = nullptr;

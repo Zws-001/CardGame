@@ -11,7 +11,7 @@ namespace frontend::ui {
 
 class HandView : public cocos2d::Node {
 public:
-    static HandView* create();
+    CREATE_FUNC(HandView);
     bool init() override;
 
     void setCards(const std::vector<CardViewData>& cards);
@@ -33,9 +33,13 @@ private:
     void updateHoverState(const cocos2d::Vec2& localPosition);
 
     std::vector<BattleCardView*> cards_;
-    std::vector<cocos2d::Vec2> basePositions_;
-    std::vector<float> baseRotations_;
-    std::vector<int> baseZOrders_;
+    struct CardPose {
+        cocos2d::Vec2 position;
+        float rotation;
+        int z;
+        float horizontal;
+    };
+    std::vector<CardPose> poses_;
     std::function<void(const std::string&)> selectionHandler_;
     std::function<void(const std::string&, const cocos2d::Vec2&)> dragHandler_;
     std::string selectedId_;

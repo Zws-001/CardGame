@@ -31,19 +31,15 @@ static Label* addCardText(Node* card, const CardViewData& data, bool battle, con
     const float width = battle ? 150.f : 140.f;
     const bool special = !line.empty();
     const auto body = special ? cardDescription(found->second, false, false) : data.description;
-    auto* text = makeLabel(body, special && !battle ? 13.f : 14.f, color,
-        Size(width, special ? (battle ? 40.f : 32.f) : (battle ? 58.f : 54.f)));
-    text->setAlignment(TextHAlignment::CENTER, TextVAlignment::CENTER);
+    const float height = special ? (battle ? 40.f : 32.f) : (battle ? 58.f : 54.f);
+    const float y = battle ? (special ? -86.f : -96.f) : (special ? -76.f : -84.f);
+    auto* text = addCenteredLabel(card, body, special && !battle ? 13.f : 14.f, Vec2(0, y), color, Size(width, height), 3);
     text->setOverflow(Label::Overflow::SHRINK);
-    text->setPosition(0, battle ? (special ? -86.f : -96.f) : (special ? -76.f : -84.f));
-    card->addChild(text, 3);
     if (special) {
-        auto* keywords = makeLabel(line, battle ? 14.f : 13.f, Color4B(255, 201, 91, 255),
-                                   Size(width, 19.f));
-        keywords->setAlignment(TextHAlignment::CENTER, TextVAlignment::CENTER);
+        auto* keywords = addCenteredLabel(card, line, battle ? 14.f : 13.f, Vec2(0, battle ? -118 : -102),
+                                          Color4B(255, 201, 91, 255), Size(width, 19), 3);
+        keywords->setName("keyword-row");
         keywords->setOverflow(Label::Overflow::SHRINK);
-        keywords->setPosition(0, battle ? -118.f : -102.f);
-        card->addChild(keywords, 3, "keyword-row");
     }
     return text;
 }
@@ -59,38 +55,22 @@ void CardFace::build(Node* parent, const CardViewData& data, Style style) {
     if (path.empty()) path = AssetLibrary::cardArtwork(data.characterId, data.name);
     if (path.empty() && hand_) path = AssetLibrary::cardArtwork(data.characterId, "打击");
     const Size artSize(parent->getContentSize().width - (hand_ ? 24.f : 14.f), hand_ ? 126.f : 118.f);
-    artwork_ = AssetLibrary::createSprite(path, artSize);
-    if (artwork_) {
-        artwork_->setPosition(0.f, hand_ ? 26.f : 18.f);
-        parent->addChild(artwork_, 1);
-    }
+    artwork_ = addSprite(parent, path, artSize, Vec2(0, hand_ ? 26 : 18), 1);
 
     const Vec2 costPosition = hand_ ? Vec2(-60, 107) : Vec2(-54, 90);
     const float size = hand_ ? 44.f : 34.f;
-    auto* orb = AssetLibrary::createSprite(AssetLibrary::uiArtwork(
-        data.characterId == "silent" ? "card_energy_silent" : "card_energy_ironclad"), Size(size, size));
-    if (orb) {
-        orb->setPosition(costPosition);
-        parent->addChild(orb, 3);
-    }
-    cost_ = makeLabel(std::to_string(data.cost), hand_ ? 23.f : 22.f, Color4B::WHITE);
-    cost_->setPosition(costPosition);
-    parent->addChild(cost_, 4);
+    const char* orb = data.characterId == "silent" ? "card_energy_silent" : "card_energy_ironclad";
+    addSprite(parent, AssetLibrary::uiArtwork(orb), Size(size, size), costPosition, 3);
+    cost_ = addLabel(parent, std::to_string(data.cost), hand_ ? 23 : 22, costPosition, Color4B::WHITE, Size::ZERO, 4);
+    if (hand_) shadow_ = addLabel(parent, data.name, 18, Vec2(17, 105), Color4B(12, 15, 15, 225), Size::ZERO, 3);
 
-    if (hand_) {
-        shadow_ = makeLabel(data.name, 18.f, Color4B(12, 15, 15, 225));
-        shadow_->setPosition(17.f, 105.f);
-        parent->addChild(shadow_, 3);
-    }
     const auto titleColor = hand_ ? Color4B(249, 238, 214, 255) :
         upgraded ? Color4B(105, 235, 121, 255) : Color4B(247, 238, 215, 255);
-    title_ = makeLabel(data.name, hand_ ? 18.f : 20.f, titleColor);
-    title_->setPosition(hand_ ? Vec2(16, 107) : Vec2(17, 90));
-    parent->addChild(title_, hand_ ? 4 : 2);
-    type_ = makeLabel(data.type, hand_ ? 14.f : 15.f,
-        hand_ ? Color4B(249, 237, 208, 255) : Color4B(225, 220, 196, 255));
-    type_->setPosition(0.f, hand_ ? -56.f : -53.f);
-    parent->addChild(type_, hand_ ? 4 : 2);
+    const int layer = hand_ ? 4 : 2;
+    title_ = addLabel(parent, data.name, hand_ ? 18 : 20, hand_ ? Vec2(16, 107) : Vec2(17, 90),
+                      titleColor, Size::ZERO, layer);
+    type_ = addLabel(parent, data.type, hand_ ? 14 : 15, Vec2(0, hand_ ? -56 : -53),
+                     hand_ ? Color4B(249, 237, 208, 255) : Color4B(225, 220, 196, 255), Size::ZERO, layer);
     description_ = addCardText(parent, data, hand_, !hand_ && upgraded
         ? Color4B(117, 238, 125, 255) : Color4B(236, 231, 207, 255));
 }
@@ -160,13 +140,7 @@ void showCardKeywords(Node* card, const std::string& id, bool visible) {
 }
 
 CardView* CardView::create(const CardViewData& data) {
-    auto view = new (std::nothrow) CardView();
-    if (view && view->initWithData(data)) {
-        view->autorelease();
-        return view;
-    }
-    delete view;
-    return nullptr;
+    return makeNode(&CardView::initWithData, data);
 }
 
 bool CardView::initWithData(const CardViewData& data) {
@@ -238,7 +212,7 @@ bool CardView::containsPoint(const Vec2& world) const {
         if (clip && clip->isClippingEnabled() &&
             !clip->getClippingRegion().containsPoint(clip->convertToNodeSpace(world))) return false;
     }
-    return Rect(-kCardWidth / 2, -kCardHeight / 2, kCardWidth, kCardHeight)
+    return centeredRect(Vec2::ZERO, Size(kCardWidth, kCardHeight))
         .containsPoint(convertToNodeSpace(world));
 }
 

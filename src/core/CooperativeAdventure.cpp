@@ -73,6 +73,25 @@ bool CooperativeAdventure::selectNode(PlayerId player, int nodeId, Revision expe
     return true;
 }
 
+std::string CooperativeRoomAction::applyPersonal(AdventureController& player) const {
+    bool accepted = false;
+    switch (kind) {
+    case Kind::ChooseCard: accepted = player.chooseCardReward(id); break;
+    case Kind::ChooseRelic: accepted = player.chooseRelicReward(id); break;
+    case Kind::SkipReward: accepted = player.skipReward(); break;
+    case Kind::Rest: accepted = player.rest(); break;
+    case Kind::UpgradeCard: accepted = player.upgradeCard(index); break;
+    case Kind::UpgradeRelic: accepted = player.upgradeRelic(id); break;
+    case Kind::RemoveCard: accepted = player.removeCard(index); break;
+    case Kind::ClaimPotion: return player.claimPotionReward();
+    case Kind::ReplacePotion: return player.replacePotionReward(index);
+    case Kind::SkipPotion: accepted = player.skipPotionReward(); break;
+    case Kind::DiscardPotion: accepted = player.discardPotion(index); break;
+    default: return "INVALID_PARAMETER";
+    }
+    return accepted ? "OK" : "INVALID_PARAMETER";
+}
+
 bool CooperativeAdventure::act(PlayerId player, const CooperativeRoomAction& action, Revision expected) {
     return tryAct(player,action,expected)=="OK";
 }
@@ -81,9 +100,7 @@ std::string CooperativeAdventure::tryAct(PlayerId player, const CooperativeRoomA
     const auto index=memberIndex(player);
     if (!index || aborted_) return "INVALID_PARAMETER";
     if (expected!=revision_) return "STALE_STATE";
-    using Action=CooperativeRoomAction::Kind;
-    if (action.kind==Action::BuyItem || action.kind==Action::LeaveShop ||
-        action.kind==Action::SkipPurchase || action.kind==Action::ClearSelection) {
+    if (action.isShop()) {
         transaction_probe::checkpoint();
         auto staged=*this;
         auto code=staged.shopAction(*index,action);
@@ -95,29 +112,8 @@ std::string CooperativeAdventure::tryAct(PlayerId player, const CooperativeRoomA
         return code;
     }
     auto next=players_[*index];
-    bool accepted = false;
-    using Kind = CooperativeRoomAction::Kind;
-    switch (action.kind) {
-    case Kind::ChooseCard: accepted = next.chooseCardReward(action.id); break;
-    case Kind::ChooseRelic: accepted = next.chooseRelicReward(action.id); break;
-    case Kind::SkipReward: accepted = next.skipReward(); break;
-    case Kind::Rest: accepted = next.rest(); break;
-    case Kind::UpgradeCard: accepted = next.upgradeCard(action.index); break;
-    case Kind::UpgradeRelic: accepted = next.upgradeRelic(action.id); break;
-    case Kind::RemoveCard: accepted = next.removeCard(action.index); break;
-    case Kind::ClaimPotion:
-    case Kind::ReplacePotion: {
-        auto code = action.kind == Kind::ClaimPotion ? next.claimPotionReward()
-                                                    : next.replacePotionReward(action.index);
-        if (code!="OK") return code;
-        accepted=true;
-        break;
-    }
-    case Kind::SkipPotion: accepted=next.skipPotionReward(); break;
-    case Kind::DiscardPotion: accepted=next.discardPotion(action.index); break;
-    default: return "INVALID_PARAMETER";
-    }
-    if (!accepted) return "INVALID_PARAMETER";
+    const auto code = action.applyPersonal(next);
+    if (code != "OK") return code;
     players_[*index]=std::move(next);
     resolution_.clear();
     ++revision_;

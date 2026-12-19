@@ -17,6 +17,14 @@ void require(bool value, const char* error) {
 
 int main() {
     try {
+        std::set<EffectType> statuses;
+        for (const auto& icon : frontend::ui::statusIcons) {
+            require(statuses.insert(icon.type).second, "Duplicate battle status");
+            const auto info = frontend::ui::keywordInfo(icon.keyword);
+            require(!info.name.empty() && !info.description.empty(), "Missing status tooltip");
+        }
+        require(statuses.count(EffectType::Metallicize) && statuses.count(EffectType::Barricade) &&
+                statuses.count(EffectType::NoxiousFumes), "Missing persistent status");
         for (const auto& [id, definition] : cardCatalog()) {
             const auto grid = frontend::ui::cardViewData(definition, "silent", "grid");
             CardInstance instance{};
@@ -27,7 +35,7 @@ int main() {
             const auto hand = frontend::ui::battleCardData(definition, "silent", instance);
             require(grid.artworkId == id && hand.artworkId == id && grid.name == hand.name &&
                     grid.description == hand.description && grid.type == hand.type &&
-                    grid.requiresTarget == hand.requiresTarget && grid.dragToEnemy == hand.dragToEnemy,
+                    grid.characterId == hand.characterId,
                     "Grid and hand presentation differ");
             require(grid.cost == definition.cost && grid.playable && hand.instanceId == "hand" &&
                     hand.cost == instance.currentCost && !hand.playable, "Battle card state lost");

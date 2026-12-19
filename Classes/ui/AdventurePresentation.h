@@ -1,5 +1,6 @@
 #pragma once
 
+#include <optional>
 #include "ui/widgets/BattleHud.h"
 #include "ui/widgets/CardGridPanel.h"
 
@@ -20,6 +21,8 @@ CardGridPanel* deckBrowser(bool multiplayer, const std::string& caption);
 CardGridPanel* deckBrowser(const std::vector<std::string>& deck, const std::string& character,
                            const std::string& caption);
 void showAdventureDeck(cocos2d::Scene* scene, bool multiplayer, const std::string& caption, int layer);
+BattleHud* attachRoomHud(cocos2d::Scene* scene, const BattleHudData& data,
+                         bool host, const std::string& caption, int deckLayer);
 bool leaveChapterRoom(cocos2d::Scene* scene, const std::string& phase, bool host);
 
 }  // namespace frontend::ui

@@ -8,50 +8,27 @@ USING_NS_CC;
 
 namespace frontend::ui {
 
-EnergyOrb* EnergyOrb::create() {
-    auto orb = new (std::nothrow) EnergyOrb();
-    if (orb && orb->init()) {
-        orb->autorelease();
-        return orb;
-    }
-    delete orb;
-    return nullptr;
-}
-
 bool EnergyOrb::init() {
     if (!Node::init()) {
         return false;
     }
     setContentSize(Size(118.0f, 118.0f));
-    artwork_ = AssetLibrary::createSprite(
-        AssetLibrary::potionArtwork("empty_orb"), Size(136.0f, 136.0f));
-    if (artwork_) {
-        addChild(artwork_, 2);
-    }
+    artwork_ = addSprite(this, AssetLibrary::potionArtwork("empty_orb"), Size(136, 136), Vec2::ZERO, 2);
+    if (artwork_) artwork_->setScale(1.02f);
     orb_ = DrawNode::create();
     addChild(orb_, 1);
-    count_ = makeLabel(
-        "0/0", 26.0f, Color4B(248, 239, 219, 255));
-    addChild(count_, 3);
-    refresh();
+    count_ = addLabel(this, "0/0", 26, Vec2(0, artwork_ ? -2 : 0), Color4B(248, 239, 219, 255), Size::ZERO, 3);
+    drawOrb(false);
     return true;
 }
 
 void EnergyOrb::setEnergy(int current, int maximum) {
-    current_ = current;
-    maximum_ = maximum;
-    refresh();
+    count_->setString(std::to_string(current) + "/" + std::to_string(maximum));
+    if (highlighted_ != (current == 0)) drawOrb(current == 0);
 }
 
-void EnergyOrb::setHighlighted(bool highlighted) {
+void EnergyOrb::drawOrb(bool highlighted) {
     highlighted_ = highlighted;
-    refresh();
-}
-
-void EnergyOrb::refresh() {
-    if (!orb_ || !count_) {
-        return;
-    }
     orb_->clear();
     const Color4B core =
         highlighted_ ? Color4B(183, 91, 44, 220)
@@ -65,12 +42,7 @@ void EnergyOrb::refresh() {
         28,
         toColor4F(Color4B(139, 219, 210, 58)));
     if (artwork_) {
-        artwork_->setScale(1.02f);
-        artwork_->setColor(
-            highlighted_ ? Color3B(255, 204, 154) : Color3B::WHITE);
-        count_->setPosition(Vec2(0.0f, -2.0f));
-        count_->setString(
-            std::to_string(current_) + "/" + std::to_string(maximum_));
+        artwork_->setColor(highlighted ? Color3B(255, 204, 154) : Color3B::WHITE);
         return;
     }
     const Color4B fill =
@@ -84,8 +56,6 @@ void EnergyOrb::refresh() {
         48,
         false,
         toColor4F(Color4B(108, 190, 194, 255)));
-    count_->setString(
-        std::to_string(current_) + "/" + std::to_string(maximum_));
 }
 
 }  // namespace frontend::ui

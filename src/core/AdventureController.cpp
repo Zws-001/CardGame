@@ -391,7 +391,7 @@ bool AdventureController::skipReward() {
 
 bool AdventureController::rest() {
     if (state_.phase != "REST") return false;
-    state_.hp += std::min(state_.maxHp * 3 / 10, state_.maxHp - state_.hp);
+    state_.hp += std::min(restHeal(state_.maxHp), state_.maxHp - state_.hp);
     advance();
     return true;
 }

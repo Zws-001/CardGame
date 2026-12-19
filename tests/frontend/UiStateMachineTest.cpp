@@ -1,13 +1,8 @@
 #include <cassert>
 
 #include "ui/UiStateMachine.h"
-#include "ui/RestOptions.h"
 
 int main() {
-    assert(!frontend::hasHatchRelic({}));
-    assert(!frontend::hasHatchRelic({"shield"}));
-    assert(frontend::hasHatchRelic({"shield", "dragon_egg"}));
-    assert(frontend::hasHatchRelic({"hatchling"}));
     using frontend::ui::BattleUiState;
     using frontend::ui::UiStateMachine;
 

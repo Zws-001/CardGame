@@ -259,7 +259,7 @@ void RewardScene::submitReward(const ui::runtime::RoomAction& action) {
 void RewardScene::update(float dt) {
     if (Director::getInstance()->getRunningScene() != this) return;
     auto& network = ui::runtime::CoopNetworkRuntime::instance();
-    network.pump();
+    if (!ui::pumpCoopScene(this)) return;
     if (!network.hasChapter()) return;
     const auto& chapter = network.chapter();
     const auto phase = chapter.value("phase", std::string{});

@@ -6,7 +6,7 @@
 
 struct CooperativeRoomAction {
     enum class Kind { ChooseCard, ChooseRelic, SkipReward, Rest, UpgradeCard,
-                      UpgradeRelic, RemoveCard, BuyItem, LeaveShop, ClearSelection, SkipPurchase,
+                      UpgradeRelic, RemoveCard, BuyItem, SubmitPurchase, LeaveShop, ClearSelection, SkipPurchase,
                       ClaimPotion, SkipPotion, DiscardPotion, ReplacePotion };
     Kind kind;
     std::size_t index = 0;
@@ -14,7 +14,7 @@ struct CooperativeRoomAction {
     // Shared player decisions. The two modes settle shop purchases differently.
     std::string applyPersonal(AdventureController& player) const;
     bool isShop() const {
-        return kind == Kind::BuyItem || kind == Kind::LeaveShop ||
+        return kind == Kind::BuyItem || kind == Kind::SubmitPurchase || kind == Kind::LeaveShop ||
                kind == Kind::ClearSelection || kind == Kind::SkipPurchase;
     }
 };

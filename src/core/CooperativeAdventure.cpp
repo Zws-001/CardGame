@@ -128,6 +128,15 @@ std::string CooperativeAdventure::shopAction(std::size_t i, const CooperativeRoo
     if (!action.id.empty() && action.id!=battleId(buyer.state_.currentNodeId)) return "STALE_STATE";
     auto& mine=choices_[i];
     resolution_.clear();
+    if (action.kind == Kind::SubmitPurchase) {
+        if (action.id.empty()) return "INVALID_SHOP_SLOT";
+        if (mine.choice != "NONE") return "SHOP_SELECTION_ALREADY_SET";
+        const auto error = ShopSystem::buy(buyer.state_, sharedShop_, action.index);
+        if (!error.empty()) return error;
+        resolution_ = "PURCHASED";
+        return "OK";
+    }
+    // Earlier recordings resolve two selections together.
     if (action.kind==Kind::LeaveShop) {
         if (!buyer.leaveShop()) return "SHOP_NOT_ACTIVE";
         mine={members_[i].id,"LEFT"};

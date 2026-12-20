@@ -28,7 +28,7 @@ bool ChapterRequest::submit(const RoomAction& action) {
     }
     if (!network_) return false;
     elapsed_ = 0;
-    // Buying only registers a vote. Other rooms wait for the updated chapter view.
+    // Shop commands finish on receipt. The chapter snapshot refreshes inventory separately.
     finishOnReceipt_ = action.isShop();
     if (action.isShop()) network_->clearError();
     id_ = network_->chapterAction(action);

@@ -1,6 +1,8 @@
 #include "ui/scenes/ResultScene.h"
 
 #include "ui/SceneNavigator.h"
+#include "ui/AdventurePresentation.h"
+#include "ui/runtime/CoopNetworkRuntime.h"
 #include "ui/runtime/AdventureRuntime.h"
 #include "ui/UiFactory.h"
 #include "ui/UiTheme.h"
@@ -79,6 +81,7 @@ bool ResultScene::initWithOptions(
             else returnToMenu();
         }, 22);
     ui::addMenu(this, 3, primary, secondary);
+    if (multiplayer_) schedule([this](float) { ui::pumpCoopScene(this); }, "result.connection");
     return true;
 }
 
@@ -87,6 +90,7 @@ void ResultScene::restart() {
 }
 
 void ResultScene::returnToMenu() {
+    if (multiplayer_) ui::runtime::CoopNetworkRuntime::instance().leave();
     ui::SceneNavigator::replace(MainMenuScene::createScene());
 }
 
@@ -95,6 +99,7 @@ void ResultScene::returnToRoom() {
 }
 
 void ResultScene::returnToMultiplayerLobby() {
+    ui::runtime::CoopNetworkRuntime::instance().leave();
     ui::SceneNavigator::replace(MultiplayerScene::createScene());
 }
 

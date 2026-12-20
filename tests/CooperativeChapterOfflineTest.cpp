@@ -160,8 +160,15 @@ int main() {
                     game.chapterView(1)==before,"Missing slot purchased first item");
                 require(command(1,"SELECT_SHOP_ITEM")=="OK" && command(2,"SELECT_SHOP_ITEM")=="OK" &&
                     game.chapterView(1)["shopView"]["lastResolution"]=="SAME_SHOP_ITEM","Same item conflict");
-                require(command(1,"SELECT_SHOP_ITEM")=="OK" && command(2,"SKIP_SHOP_PURCHASE")=="OK" &&
-                    game.chapterView(2)["shop"][0]["sold"]==true,"Shared stock");
+                const auto guest = game.chapterView(2);
+                const auto price = guest.at("shop").at(0).at("price").get<int>();
+                require(command(2,"SUBMIT_SHOP_PURCHASE")=="OK" &&
+                    game.chapterView(1)["shop"][0]["sold"]==true &&
+                    game.chapterView(2)["gold"]==guest.at("gold").get<int>()-price &&
+                    game.chapterView(1)["gold"]==before.at("gold"), "Independent purchase failed");
+                const auto after = game.chapterView(1);
+                require(command(1,"SUBMIT_SHOP_PURCHASE")=="SHOP_ITEM_SOLD" &&
+                    game.chapterView(1)==after, "Sold item charged twice");
             }
             for (const auto actor : {1u, 2u}) {
                 const auto rewards=game.chapterView(actor);

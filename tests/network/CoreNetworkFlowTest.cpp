@@ -457,13 +457,12 @@ void verifyNetwork(Flow flow, bool useCore = false, bool chapter = false, bool f
                         }
                     } else if (progress["phase"] == "SHOP") {
                         if (!boughtCard && progress["gold"] >= progress["shop"][0]["price"]) {
-                            send("SELECT_SHOP_ITEM",progress.at("shopView").at("shopId").get<std::string>());
-                            const auto rev=state(guestMessages).at("revision").get<std::uint64_t>();
-                            require(reply(io,guestMessages,guestGateway.chapterAction("SKIP_SHOP_PURCHASE",rev)).at("ok"),
-                                    "Partner did not skip");
-                            waitFor(io,[&]{return state(hostMessages)["revision"]>rev && state(guestMessages)["revision"]>rev;},
-                                    "Shop selection not settled");
-                            require(state(hostMessages)["shop"][0]["sold"]==true,"Purchase not committed");
+                            const auto guestGold = state(guestMessages).at("gold");
+                            send("SUBMIT_SHOP_PURCHASE", progress.at("shopView").at("shopId").get<std::string>());
+                            require(state(hostMessages)["shop"][0]["sold"] == true &&
+                                    state(guestMessages)["shop"][0]["sold"] == true &&
+                                    state(guestMessages)["gold"] == guestGold,
+                                    "Single buyer did not update shared stock independently");
                             boughtCard = true;
                         }
                         send("LEAVE_SHOP");

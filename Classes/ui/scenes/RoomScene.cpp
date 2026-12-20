@@ -1,6 +1,7 @@
 #include "ui/scenes/RoomScene.h"
 
 #include "ui/SceneNavigator.h"
+#include "ui/AdventurePresentation.h"
 #include "ui/UiFactory.h"
 #include "ui/UiTheme.h"
 #include "ui/runtime/CoopNetworkRuntime.h"
@@ -64,7 +65,7 @@ void RoomScene::update(float) {
     if (Director::getInstance()->getRunningScene() != this) return;
     auto& runtime =
         ui::runtime::CoopNetworkRuntime::instance();
-    runtime.pump();
+    if (!ui::pumpCoopScene(this)) return;
     refreshStatus();
     if (!enteredChapter_ &&
         runtime.hasChapter() &&
@@ -181,7 +182,7 @@ void RoomScene::refreshStatus() {
         const auto error = runtime.localError();
         roomHint_->setString(error.empty() ? "正在连接房主……" : error);
     } else if (members.size() < 2) {
-        roomHint_->setString("等待另一名玩家加入房间。");
+        roomHint_->setString(runtime.localError().empty() ? "等待另一名玩家加入房间。" : runtime.localError());
     } else if (!ready) {
         roomHint_->setString("选择角色并准备。");
     } else {

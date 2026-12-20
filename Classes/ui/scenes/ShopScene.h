@@ -37,7 +37,13 @@ private:
     bool multiplayer_ = false;
     bool localPlayerIsHost_ = true;
     ui::runtime::ChapterRequest request_;
-    std::string networkError_;
+    std::string shopNotice_;
+    std::optional<std::size_t> selected_;
+    std::vector<cocos2d::Node*> highlights_;
+    std::vector<std::string> itemNames_;
+    cocos2d::MenuItemLabel* purchase_ = nullptr;
+    cocos2d::MenuItemLabel* cancel_ = nullptr;
+    bool partnerLeft_ = false;
     std::chrono::steady_clock::time_point inventoryInputLockUntil_{};
     std::uint64_t renderedRevision_ =
         static_cast<std::uint64_t>(-1);

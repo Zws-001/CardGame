@@ -44,6 +44,7 @@ public:
         const std::string& nickname);
     void leave();
     void pump();
+    const std::string& disconnectNotice() const { return disconnectNotice_; }
 
     bool active() const;
     bool isHost() const;
@@ -73,7 +74,7 @@ public:
 
 private:
     CoopNetworkRuntime();
-    void enqueue(nlohmann::json message);
+    void enqueue(std::uint64_t session, nlohmann::json message);
     void processMessage(const nlohmann::json& message);
     std::string submitNetwork(
         std::string type,
@@ -93,6 +94,8 @@ private:
     std::shared_ptr<RemoteBattleGateway> battleGateway_;
     std::deque<nlohmann::json> inbox_;
 
+    std::uint64_t session_ = 0;
+    std::string disconnectNotice_;
     bool active_ = false;
     bool hostMode_ = false;
     bool connected_ = false;

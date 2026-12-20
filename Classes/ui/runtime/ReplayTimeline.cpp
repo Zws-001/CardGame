@@ -117,6 +117,7 @@ std::string describeCoop(const ReplayFrame& before, const Json& action) {
     const int slot = payload.value("index", 0);
     if (code == "CLEAR_SHOP_SELECTION") return "撤销选择";
     if (code == "SKIP_SHOP_PURCHASE") return "本轮不购买";
+    if (code == "SUBMIT_SHOP_PURCHASE") return "购买 " + itemName(before.shop.at(slot).itemId);
     if (code == "SELECT_SHOP_ITEM" || code == "BUY_ITEM") return "选择 " + itemName(before.shop.at(slot).itemId);
     static const std::map<std::string, Kind> kinds{
         {"CHOOSE_CARD", Kind::CardReward}, {"CHOOSE_RELIC", Kind::RelicReward}, {"SKIP_REWARD", Kind::Skip},

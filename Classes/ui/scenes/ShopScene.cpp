@@ -185,15 +185,25 @@ bool ShopScene::initWithOptions(bool multiplayer, bool localPlayerIsHost,
     auto* menu = Menu::create();
     menu->setPosition(Vec2::ZERO);
     if (multiplayer_) {
-        menu->addChild(ui::makeMenuButton("撤回本轮选择",
-            Vec2(origin.x + 295.f, origin.y + 70.f),
-            [this] { submitShopAction(Choice::ClearSelection); }, 18.f));
-        menu->addChild(ui::makeMenuButton("跳过本轮",
-            Vec2(origin.x + 465.f, origin.y + 70.f),
-            [this] { submitShopAction(Choice::SkipPurchase); }, 18.f));
+        const Vec2 checkout(center.x, origin.y + 64.f);
+        auto* frame = ui::makePanel(Size(204, 54), Color4B(23, 48, 38, 245), Color4B(174, 147, 92, 255));
+        frame->setPosition(checkout);
+        inventoryBoard_->addChild(frame, 2);
+        purchase_ = ui::makeMenuButton("√  提交购买", checkout, [this] {
+            if (selected_ && !request_.pending()) submitShopAction(Choice::SubmitPurchase, *selected_);
+        }, 25.f, Color4B(123, 242, 146, 255));
+        purchase_->setDisabledColor(Color3B(132, 148, 135));
+        menu->addChild(purchase_);
+        cancel_ = ui::makeMenuButton("取消选择", checkout - Vec2(186, 0), [this] {
+            selected_.reset();
+            shopNotice_.clear();
+            refreshHint();
+        }, 18.f);
+        menu->addChild(cancel_);
+        refreshHint();
     }
     auto leave = ui::makeMenuButton(
-        "前进",
+        multiplayer_ ? "离开商店" : "前进",
         Vec2(origin.x + visible.width - 120.0f,
              origin.y + 70.0f),
         [this] { submitShopAction(Choice::LeaveShop); },
@@ -238,7 +248,15 @@ void ShopScene::refreshShop() {
         const auto revision = chapter.value("revision", std::uint64_t{0});
         if (revision == renderedRevision_ || !chapter.contains("shopView")) return;
         renderedRevision_ = revision;
-        slots_ = ui::runtime::shopSlots(chapter.at("shopView"));
+        const auto& shop = chapter.at("shopView");
+        slots_ = ui::runtime::shopSlots(shop);
+        partnerLeft_ = false;
+        for (const auto& choice : ui::runtime::shopSelections(shop))
+            if (choice.playerId != network.localPlayerId() && choice.choice == "LEFT") partnerLeft_ = true;
+        if (selected_ && (*selected_ >= slots_.size() || !slots_[*selected_].available)) {
+            if (!request_.pending()) shopNotice_ = "商品已售出或不可购买，请重新选择。";
+            selected_.reset();
+        }
     } else {
         auto& runtime = ui::runtime::AdventureRuntime::instance();
         if (runtime.adventure().phase != "SHOP") {
@@ -254,6 +272,8 @@ void ShopScene::refreshShop() {
 
 void ShopScene::rebuildItems() {
     itemLayer_->removeAllChildren();
+    highlights_.assign(slots_.size(), nullptr);
+    itemNames_.assign(slots_.size(), {});
     const Size visible =
         Director::getInstance()->getVisibleSize();
     const Vec2 origin =
@@ -332,6 +352,16 @@ void ShopScene::rebuildItems() {
                 ui::addLabel(root, text.name, 16, Vec2::ZERO, Color4B::WHITE);
         }
 
+        if (multiplayer_ && !replay_) {
+            itemNames_[slot.slotIndex] = text.name;
+            auto* highlight = ui::makePanel(Size(hit.size.width + 10, hit.size.height + 10),
+                Color4B(58, 168, 86, 52), Color4B(123, 242, 146, 255));
+            highlight->setPosition(Vec2(x, y));
+            highlight->setVisible(false);
+            itemLayer_->addChild(highlight, 1);
+            highlights_[slot.slotIndex] = highlight;
+        }
+
         auto* priceLabel = ui::makeLabel(std::to_string(slot.price), 21.f,
             slot.available ? Color4B(255, 246, 215, 255) : Color4B(244, 139, 116, 255));
         priceLabel->enableOutline(Color4B(24, 30, 26, 245), 2.f);
@@ -406,22 +436,39 @@ void ShopScene::selectSlot(std::size_t index) {
     if (index >= slots_.size() || slots_[index].sold) {
         return;
     }
-    submitShopAction(Choice::BuyItem, index);
+    if (!multiplayer_) {
+        submitShopAction(Choice::BuyItem, index);
+        return;
+    }
+    if (request_.pending()) return;
+    shopNotice_.clear();
+    if (!slots_[index].available) {
+        shopNotice_ = disabledReasonText(slots_[index].disabledReason);
+        selected_.reset();
+    } else if (selected_ == index) {
+        selected_.reset();
+    } else {
+        selected_ = index;
+    }
+    refreshHint();
 }
 
 void ShopScene::submitShopAction(Choice kind, std::size_t index) {
     if (replay_ || request_.pending()) return;
-    networkError_.clear();
+    shopNotice_.clear();
     if (!request_.submit({kind, index})) {
         if (multiplayer_) {
-            networkError_ = "无法发送商店操作，请重试。";
+            shopNotice_ = "无法发送商店操作，请重试。";
             refreshHint();
         } else if (hint_ && kind == Choice::BuyItem) {
             hint_->setString(disabledReasonText(request_.errorCode()));
         }
         return;
     }
-    if (request_.pending()) refreshHint();
+    if (request_.pending()) {
+        if (kind == Choice::LeaveShop) selected_.reset();
+        refreshHint();
+    }
     else if (kind == Choice::LeaveShop)
         ui::SceneNavigator::replace(AdventureMapScene::createScene(false, true));
     else refreshShop();
@@ -431,47 +478,45 @@ void ShopScene::refreshHint() {
     if (!hint_) {
         return;
     }
-    if (multiplayer_ && !networkError_.empty()) {
-        hint_->setString(networkError_);
-        return;
-    }
-    if (multiplayer_ && request_.pending()) {
-        hint_->setString("正在等待房主确认。");
-        return;
-    }
     if (!multiplayer_) {
-        hint_->setString(
-            "悬停商品查看效果，点击购买；商品售出后保留空槽。");
+        hint_->setString("悬停商品查看效果，点击购买；商品售出后保留空槽。");
         return;
     }
-    const auto& chapter = ui::runtime::CoopNetworkRuntime::instance().chapter();
-    if (!chapter.contains("shopView")) {
-        hint_->setString("正在同步商店。");
-        return;
-    }
-    const std::string resolution =
-        resolutionText(
-            chapter["shopView"].value(
-                "lastResolution", std::string{}));
-    if (!resolution.empty()) {
-        hint_->setString(resolution);
-    } else if (chapter["shopView"].value(
-                   "waitingForPartner", false)) {
-        hint_->setString("已选择商品，等待队友完成本轮选择。");
+    const bool enabled = selected_.has_value() && !request_.pending();
+    purchase_->setEnabled(enabled);
+    cancel_->setEnabled(enabled);
+    for (std::size_t i = 0; i < highlights_.size(); ++i)
+        if (highlights_[i]) highlights_[i]->setVisible(selected_ == i);
+
+    std::string hint;
+    if (request_.pending()) {
+        hint = "正在等待房主确认。";
+    } else if (!shopNotice_.empty()) {
+        hint = shopNotice_;
+    } else if (selected_) {
+        const auto cost = slots_[*selected_].price;
+        const int gold = ui::runtime::CoopNetworkRuntime::instance().chapter().value("gold", 0);
+        hint = "已选 " + itemNames_[*selected_] + "   ·   花费 " + std::to_string(cost) +
+               " 金币   ·   购买后剩余 " + std::to_string(gold - cost) + " 金币";
     } else {
-        hint_->setString(
-            "双方选择不同商品后自动结算；同槽会提示重新选择。");
+        hint = "点击商品选择，再点 √ 提交购买。再次点击可取消选择。";
     }
+    if (partnerLeft_) hint += "\n队友已离开商店，你可以继续购物。";
+    hint_->setString(hint);
 }
 
 void ShopScene::update(float delta) {
     if (!multiplayer_ || Director::getInstance()->getRunningScene() != this) return;
-    ui::runtime::CoopNetworkRuntime::instance().pump();
+    if (!ui::pumpCoopScene(this)) return;
     if (const auto response = request_.poll(delta)) {
-        if (!response->success) {
-            networkError_ = response->errorCode == "STALE_STATE"
-                ? "队友刚完成操作，请重新选择。" : disabledReasonText(response->errorCode);
-            if (networkError_.empty()) networkError_ = "商店操作未成功，请重试。";
+        if (response->success) {
+            if (selected_) shopNotice_ = "购买成功。";
+            selected_.reset();
+        } else {
+            selected_.reset();
+            shopNotice_ = response->errorCode == "STALE_STATE"
+                ? "库存已更新，请重新选择。" : disabledReasonText(response->errorCode);
+            if (shopNotice_.empty()) shopNotice_ = "商店操作未成功，请重试。";
         }
         refreshHint();
     }

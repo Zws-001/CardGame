@@ -268,7 +268,9 @@ void BattleScene::onExit() {
 
 void BattleScene::update(float dt) {
     if (!replay_) {
-        if (multiplayer_) ui::runtime::CoopNetworkRuntime::instance().pump();
+        if (multiplayer_) {
+            if (!ui::pumpCoopScene(this)) return;
+        }
         else ui::runtime::AdventureRuntime::instance().pumpBattle();
     }
     feedback_.advance(dt,

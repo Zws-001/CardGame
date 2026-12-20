@@ -23,6 +23,7 @@ CardGridPanel* deckBrowser(const std::vector<std::string>& deck, const std::stri
 void showAdventureDeck(cocos2d::Scene* scene, bool multiplayer, const std::string& caption, int layer);
 BattleHud* attachRoomHud(cocos2d::Scene* scene, const BattleHudData& data,
                          bool host, const std::string& caption, int deckLayer);
+bool pumpCoopScene(cocos2d::Scene* scene, bool mapOverlay = false);
 bool leaveChapterRoom(cocos2d::Scene* scene, const std::string& phase, bool host);
 
 }  // namespace frontend::ui

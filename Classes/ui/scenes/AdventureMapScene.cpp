@@ -400,7 +400,7 @@ void AdventureMapScene::update(float delta) {
     }
     auto& network =
         ui::runtime::CoopNetworkRuntime::instance();
-    network.pump();
+    if (!ui::pumpCoopScene(this, !returnLabel_.empty())) return;
     if (!network.hasChapter()) {
         if (hint_ && network.active()) {
             hint_->setString(

@@ -243,6 +243,7 @@ constexpr std::pair<const char*, Kind> roomActions[] = {
     {"CHOOSE_CARD", Kind::ChooseCard}, {"CHOOSE_RELIC", Kind::ChooseRelic},
     {"SKIP_REWARD", Kind::SkipReward}, {"REST", Kind::Rest}, {"UPGRADE_CARD", Kind::UpgradeCard},
     {"UPGRADE_RELIC", Kind::UpgradeRelic}, {"REMOVE_CARD", Kind::RemoveCard},
+    {"SUBMIT_SHOP_PURCHASE", Kind::SubmitPurchase},
     {"SELECT_SHOP_ITEM", Kind::BuyItem}, {"CLEAR_SHOP_SELECTION",Kind::ClearSelection},
     {"SKIP_SHOP_PURCHASE",Kind::SkipPurchase}, {"CLAIM_POTION_REWARD",Kind::ClaimPotion},
     {"SKIP_POTION_REWARD",Kind::SkipPotion}, {"DISCARD_POTION",Kind::DiscardPotion},
@@ -322,6 +323,7 @@ ChapterCommandResult NetworkBattleBackend::chapterCommand(const std::string& typ
     if (!payload.contains("index") &&
         (kind->second == Kind::UpgradeCard || kind->second == Kind::RemoveCard))
         return {"INVALID_PARAMETER"};
+    if (kind->second == Kind::SubmitPurchase && !payload.contains("index")) return {"INVALID_SHOP_SLOT"};
     if (!payload.contains("index") && (kind->second==Kind::BuyItem || kind->second==Kind::DiscardPotion || kind->second==Kind::ReplacePotion))
         return {kind->second==Kind::BuyItem ? "INVALID_SHOP_SLOT":"INVALID_POTION_SLOT"};
     const auto index = payload.contains("index") ? readCounter(payload.at("index")) : 0;

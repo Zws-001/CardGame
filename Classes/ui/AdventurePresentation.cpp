@@ -3,6 +3,9 @@
 
 #include "ui/CardPresentation.h"
 #include "ui/SceneNavigator.h"
+#include "ui/UiFactory.h"
+#include "ui/UiTheme.h"
+#include "ui/scenes/MainMenuScene.h"
 #include "ui/runtime/AdventureRuntime.h"
 #include "ui/runtime/ReplayTimeline.h"
 #include "ui/runtime/CoopNetworkRuntime.h"
@@ -176,6 +179,36 @@ BattleHud* attachRoomHud(cocos2d::Scene* scene, const BattleHudData& data,
         });
     scene->addChild(hud, data.readOnly ? ReplayScene::Hud : 100);
     return hud;
+}
+
+bool pumpCoopScene(cocos2d::Scene* scene, bool mapOverlay) {
+    using namespace cocos2d;
+    if (Director::getInstance()->getRunningScene() != scene) return false;
+    auto& network = runtime::CoopNetworkRuntime::instance();
+    if (network.disconnectNotice().empty()) network.pump();
+    const auto notice = network.disconnectNotice();
+    if (notice.empty()) return true;
+
+    scene->unscheduleUpdate();
+    if (mapOverlay) {
+        // Let the underlying room handle the exit after removing the pushed map.
+        SceneNavigator::pop();
+        return false;
+    }
+    network.leave();
+    auto* screen = Scene::create();
+    const auto center = visibleCenter();
+    screen->addChild(LayerColor::create(background()));
+    auto* panel = makePanel(Size(680, 280));
+    panel->setPosition(center);
+    screen->addChild(panel, 1);
+    addLabel(screen, "联机已结束", 32, center + Vec2(0, 80), accent(), Size::ZERO, 2);
+    addCenteredLabel(screen, notice, 20, center, ink(), Size(620, 74), 2, TextVAlignment::CENTER);
+    addMenu(screen, 3, makeMenuButton("返回主菜单", center + Vec2(0, -85), [] {
+        SceneNavigator::replace(MainMenuScene::createScene());
+    }, 23));
+    SceneNavigator::replace(screen);
+    return false;
 }
 
 bool leaveChapterRoom(cocos2d::Scene* scene, const std::string& phase, bool host) {

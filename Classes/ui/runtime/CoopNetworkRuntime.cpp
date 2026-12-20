@@ -121,7 +121,7 @@ bool CoopNetworkRuntime::startHost(
     connected_ = false;
     resetUiState();
     const auto self = this;
-    asio::post(io_, [self, nickname, port] {
+    asio::post(io_, [self, nickname, port, session = session_] {
         try {
             auto backend = std::make_shared<NetworkBattleBackend>();
             auto host = std::make_shared<NetworkHost>(
@@ -131,13 +131,11 @@ bool CoopNetworkRuntime::startHost(
                     "Spire Adventure",
                     nickname,
                     gameplayData().version),
-                [self](std::string text) {
+                [self, session](std::string text) {
                     try {
-                        self->enqueue(Json::parse(text));
+                        self->enqueue(session, Json::parse(text));
                     } catch (const Json::exception& error) {
-                        std::lock_guard<std::mutex> lock(
-                            self->inboxMutex_);
-                        self->localError_ = error.what();
+                        self->enqueue(session, {{"type","LOCAL_ERROR"}, {"payload",{{"message",error.what()}}}});
                     }
                 },
                 backend);
@@ -146,18 +144,17 @@ bool CoopNetworkRuntime::startHost(
             auto joinAddresses = describeJoinAddresses(self->io_, endpoint.port());
             {
                 std::lock_guard<std::mutex> lock(self->objectMutex_);
+                if (session != self->session_) {
+                    host->stop();
+                    return;
+                }
                 self->host_ = std::move(host);
                 self->hostJoinAddresses_ = std::move(joinAddresses);
-                self->hostPlayerId_ = 1;
-                self->roomId_ = "room";
-                self->serverAddress_ =
-                    "0.0.0.0:" + std::to_string(endpoint.port());
+                self->serverAddress_ = "0.0.0.0:" + std::to_string(endpoint.port());
             }
         } catch (const std::exception& error) {
-            std::lock_guard<std::mutex> lock(self->inboxMutex_);
-            self->localError_ =
-                std::string("无法创建房间：") + error.what();
-            self->active_ = false;
+            self->enqueue(session, {{"type","START_FAILED"}, {"payload",{{"message",
+                std::string("无法创建房间：") + error.what()}}}});
         }
     });
     return true;
@@ -184,23 +181,25 @@ bool CoopNetworkRuntime::joinHost(
     resetUiState();
     serverAddress_ = address + ":" + std::to_string(port);
     const auto self = this;
-    asio::post(io_, [self, ip, port, nickname] {
+    asio::post(io_, [self, ip, port, nickname, session = session_] {
         try {
             auto client = std::make_shared<NetworkClient>(
                 self->io_,
-                [self](Json message) {
-                    self->enqueue(std::move(message));
+                [self, session](Json message) {
+                    self->enqueue(session, std::move(message));
                 });
             client->join(
                 {ip, port}, nickname, gameplayData().version);
             std::lock_guard<std::mutex> lock(
                 self->objectMutex_);
+            if (session != self->session_) {
+                client->disconnect();
+                return;
+            }
             self->client_ = std::move(client);
         } catch (const std::exception& error) {
-            std::lock_guard<std::mutex> lock(self->inboxMutex_);
-            self->localError_ =
-                std::string("无法加入房间：") + error.what();
-            self->active_ = false;
+            self->enqueue(session, {{"type","START_FAILED"}, {"payload",{{"message",
+                std::string("无法加入房间：") + error.what()}}}});
         }
     });
     return true;
@@ -211,7 +210,9 @@ void CoopNetworkRuntime::leave() {
     std::shared_ptr<NetworkHost> host;
     std::shared_ptr<NetworkClient> client;
     {
-        std::lock_guard<std::mutex> lock(objectMutex_);
+        std::scoped_lock lock(objectMutex_, inboxMutex_);
+        ++session_;
+        inbox_.clear();
         host = host_;
         client = client_;
         host_.reset();
@@ -241,12 +242,17 @@ void CoopNetworkRuntime::pump() {
     }
     for (const auto& message : messages) {
         processMessage(message);
+        if (!disconnectNotice_.empty()) {
+            connected_ = false;
+            return;
+        }
     }
     battleGateway_->pumpCallbacks();
 }
 
-void CoopNetworkRuntime::enqueue(Json message) {
+void CoopNetworkRuntime::enqueue(std::uint64_t session, Json message) {
     std::lock_guard<std::mutex> lock(inboxMutex_);
+    if (session != session_) return;
     inbox_.push_back(std::move(message));
 }
 
@@ -255,6 +261,24 @@ void CoopNetworkRuntime::processMessage(const Json& message) {
     if (body == message.end() || !body->is_object()) return;
     const auto type = message.value("type", std::string{});
     const auto& payload = *body;
+    if (type == "ROOM_CLOSED") {
+        disconnectNotice_ = "房主已关闭房间。";
+        return;
+    }
+    if (type == "START_FAILED") {
+        disconnectNotice_ = payload.value("message", "无法启动联机。");
+        return;
+    }
+    if (type == "LOCAL_ERROR" && !connected_ && payload.value("errorCode", "") == "REQUEST_TIMEOUT") {
+        disconnectNotice_ = "连接房主超时，请检查地址和端口。";
+        return;
+    }
+    if (type == "LOCAL_ERROR" && payload.value("errorCode", "") == "DISCONNECTED") {
+        disconnectNotice_ = !connected_ ? "无法连接房主，请检查地址和端口。" :
+            payload.value("message", "") == "No response from the host"
+                ? "房主长时间未响应，连接已断开。" : "与房主的连接已断开。";
+        return;
+    }
     if ((type == "COMMAND_RES" || type == "LOCAL_ERROR" || type == "ERROR") &&
         !trackedChapterRequestId_.empty() &&
         message.value("requestId", std::string{}) == trackedChapterRequestId_) {
@@ -321,6 +345,7 @@ void CoopNetworkRuntime::processMessage(const Json& message) {
         if (hostMode_) {
             localPlayerId_ = hostPlayerId_;
         }
+        const bool hadGuest = roomMembers_.size() > 1;
         roomMembers_.clear();
         const auto members = payload.value(
             "members", Json::array());
@@ -343,9 +368,19 @@ void CoopNetworkRuntime::processMessage(const Json& message) {
                 roomMembers_.push_back(std::move(member));
             }
         }
+        if (hostMode_ && hadGuest && roomMembers_.size() < 2) {
+            if (hasChapter_) disconnectNotice_ = "队友已离开房间。";
+            else localError_ = "队友已离开，等待新玩家加入。";
+        } else if (roomMembers_.size() > 1) {
+            localError_.clear();
+        }
         return;
     }
     if (type == "CHAPTER_STATE") {
+        if (payload.value("phase", "") == "ABORTED") {
+            disconnectNotice_ = hostMode_ ? "队友已离开，本次联机冒险已结束。" : "房主已离开，本次联机冒险已结束。";
+            return;
+        }
         chapter_ = payload;
         hasChapter_ = true;
         return;
@@ -394,6 +429,7 @@ std::string CoopNetworkRuntime::roomId() const {
 }
 
 std::string CoopNetworkRuntime::serverAddress() const {
+    std::lock_guard<std::mutex> lock(objectMutex_);
     return serverAddress_;
 }
 
@@ -512,6 +548,7 @@ void CoopNetworkRuntime::resetUiState() {
             return submitNetwork(std::move(type), std::move(payload));
         });
     connected_ = false;
+    disconnectNotice_.clear();
     hasRoom_ = false;
     hasChapter_ = false;
     roomRevision_ = 0;

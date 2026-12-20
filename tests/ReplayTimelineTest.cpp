@@ -1,5 +1,7 @@
 #include "ui/runtime/AdventureRuntime.h"
 #include "ui/runtime/ChapterRequest.h"
+#include "ui/runtime/CoopNetworkRuntime.h"
+#include "network/NetworkHost.h"
 #include "network/BattleViewCodec.h"
 #include "ui/BattleFeedbackQueue.h"
 #include "ui/EnemyMechanic.h"
@@ -173,6 +175,46 @@ void testIntentEffects() {
               event.intent->effects.front().amount == effect.amount, "intent effect lost in transit");
         data["effects"] = Json::array();
         check(decode().intent->effects.at(0).amount == base.amount, "legacy intent lost its default");
+    }
+}
+
+void testRoomDisconnect() {
+    auto& runtime = CoopNetworkRuntime::instance();
+    asio::io_context io;
+    const auto wait = [&](auto ready) {
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        while (!ready() && std::chrono::steady_clock::now() < deadline) {
+            io.restart();
+            io.poll();
+            runtime.pump();
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        }
+        check(ready(), "Room notification timed out");
+    };
+    enum class Exit { CloseRoom, DropSocket, SilentHost };
+    for (const auto mode : {Exit::CloseRoom, Exit::DropSocket, Exit::SilentHost}) {
+        auto host = std::make_shared<NetworkHost>(io,
+            RoomSession("test", "test", "host", gameplayData().version), [](std::string) {});
+        const auto addr = host->listen({asio::ip::address_v4::loopback(), 0});
+        check(runtime.joinHost("127.0.0.1", addr.port(), "guest"), "Join failed");
+        wait([&] { return runtime.hasRoom(); });
+        check(runtime.disconnectNotice().empty(), "Old disconnect leaked into new room");
+        if (mode == Exit::SilentHost) {
+            // Keep the TCP socket open without servicing the host's heartbeat requests.
+            const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(20);
+            while (runtime.disconnectNotice().empty() && std::chrono::steady_clock::now() < deadline) {
+                runtime.pump();
+                std::this_thread::sleep_for(std::chrono::milliseconds(20));
+            }
+            check(runtime.disconnectNotice().find("未响应") != std::string::npos, "Heartbeat timeout missing");
+        } else {
+            if (mode == Exit::CloseRoom) host->stop();
+            else host.reset();
+            wait([&] { return !runtime.disconnectNotice().empty(); });
+        }
+        check(!runtime.connected(), "Disconnected UI still connected");
+        runtime.leave();
+        check(!runtime.hasRoom() && runtime.disconnectNotice().empty(), "Room cleanup failed");
     }
 }
 
@@ -431,6 +473,7 @@ int main(int argc, char** argv) try {
     testEnemyFeedback();
     testBuffFeedback();
     testFeedbackOrder();
+    testRoomDisconnect();
     testSolo();
     testCoop();
     if (argc > 1) testFullRun(argv[1]);

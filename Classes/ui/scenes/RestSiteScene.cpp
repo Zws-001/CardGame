@@ -222,7 +222,7 @@ void RestSiteScene::update(float delta) {
         return;
     }
     auto& network = ui::runtime::CoopNetworkRuntime::instance();
-    network.pump();
+    if (!ui::pumpCoopScene(this)) return;
     if (!network.hasChapter()) {
         return;
     }

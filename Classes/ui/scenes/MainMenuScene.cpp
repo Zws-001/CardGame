@@ -27,8 +27,8 @@ bool MainMenuScene::init() {
         return false;
     }
 
-    const Size visibleSize = Director::getInstance()->getVisibleSize();
-    const Vec2 origin = Director::getInstance()->getVisibleOrigin();
+    const Size visibleSize = ui::layoutBounds().size;
+    const Vec2 origin = ui::layoutBounds().origin;
     const Vec2 center = ui::visibleCenter();
 
     Director::getInstance()->setClearColor(

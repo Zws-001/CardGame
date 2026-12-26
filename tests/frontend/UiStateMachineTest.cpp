@@ -1,8 +1,27 @@
 #include <cassert>
 
 #include "ui/UiStateMachine.h"
+#include "ui/TouchPolicy.h"
+
+static void testTouchPolicy() {
+    using namespace frontend::ui;
+    static_assert(expandWidth(2400, 1080, 1600, 1000));
+    static_assert(expandWidth(1920, 1080, 1600, 1000));
+    static_assert(!expandWidth(2048, 1536, 1600, 1000));
+    static_assert(returnToHand(180, 270) && !returnToHand(181, 270));
+    TouchPress press;
+    assert(!press.beginMove(5) && press.canRelease(5, false));
+    press.shown = true;
+    assert(!press.canRelease(0, false) && !press.canRelease(0, true));
+    assert(press.beginMove(30));
+    press.shown = false;
+    assert(press.canRelease(100, true));
+    assert(!press.canRelease(0, false)); // drag back onto a shop slot
+    assert(!TouchPress{}.canRelease(60, false));
+}
 
 int main() {
+    testTouchPolicy();
     using frontend::ui::BattleUiState;
     using frontend::ui::UiStateMachine;
 

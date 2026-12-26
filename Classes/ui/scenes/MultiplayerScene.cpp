@@ -21,9 +21,10 @@ bool MultiplayerScene::init() {
     if (!Scene::init()) {
         return false;
     }
-    const Size visible = Director::getInstance()->getVisibleSize();
-    const Vec2 origin = Director::getInstance()->getVisibleOrigin();
+    const Size visible = ui::layoutBounds().size;
+    const Vec2 origin = ui::layoutBounds().origin;
     const Vec2 center = ui::visibleCenter();
+    ui::bindBack(this, [this] { returnToMenu(); });
     Director::getInstance()->setClearColor(ui::toColor4F(ui::background()));
     auto paper = LayerColor::create(ui::background(), visible.width, visible.height);
     paper->setPosition(origin);
@@ -77,6 +78,7 @@ bool MultiplayerScene::init() {
 }
 
 void MultiplayerScene::openRoom(bool host) {
+    if (addressField_) addressField_->didNotSelectSelf();
     auto& runtime =
         ui::runtime::CoopNetworkRuntime::instance();
     if (host) {
@@ -88,10 +90,12 @@ void MultiplayerScene::openRoom(bool host) {
 
     std::string text =
         addressField_ ? addressField_->getString() : "";
-    if (text.empty()) {
+    const auto first = text.find_first_not_of(" \t\r\n");
+    if (first == std::string::npos) {
         hint_->setString("请输入房主的局域网 IPv4 地址。同机测试可填 127.0.0.1。");
         return;
     }
+    text = text.substr(first, text.find_last_not_of(" \t\r\n") - first + 1);
     std::string address = text;
     std::uint16_t port = 7777;
     const auto colon = text.rfind(':');
@@ -116,6 +120,7 @@ void MultiplayerScene::openRoom(bool host) {
 }
 
 void MultiplayerScene::returnToMenu() {
+    if (addressField_) addressField_->didNotSelectSelf();
     ui::runtime::CoopNetworkRuntime::instance().leave();
     ui::SceneNavigator::replace(MainMenuScene::createScene());
 }

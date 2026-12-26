@@ -47,8 +47,8 @@ bool RelicSelectionPanel::initWithOptions(
     if (!Node::init()) {
         return false;
     }
-    const Size visible = Director::getInstance()->getVisibleSize();
-    const Vec2 origin = Director::getInstance()->getVisibleOrigin();
+    const Size visible = layoutBounds().size;
+    const Vec2 origin = layoutBounds().origin;
     setContentSize(visible);
 
     auto shade = LayerColor::create(
@@ -104,8 +104,8 @@ void RelicSelectionPanel::setRelics(
         relicLayer_->removeAllChildren();
     }
 
-    const Size visible = Director::getInstance()->getVisibleSize();
-    const Vec2 origin = Director::getInstance()->getVisibleOrigin();
+    const Size visible = layoutBounds().size;
+    const Vec2 origin = layoutBounds().origin;
     const float centerX =
         origin.x + visible.width * 0.5f;
     const float centerY =

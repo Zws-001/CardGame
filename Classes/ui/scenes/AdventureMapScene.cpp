@@ -106,8 +106,8 @@ bool AdventureMapScene::initWithOptions(
     multiplayer_ = multiplayer;
     localPlayerIsHost_ = localPlayerIsHost;
     if (!replay_ && returnLabel_.empty()) request_.bind(multiplayer_);
-    const Size visible = Director::getInstance()->getVisibleSize();
-    const Vec2 origin = Director::getInstance()->getVisibleOrigin();
+    const Size visible = ui::layoutBounds().size;
+    const Vec2 origin = ui::layoutBounds().origin;
     addChild(ui::makeInputBlocker(visible, origin), -50);
     if (replay_) {
         std::vector<int> visited;
@@ -140,8 +140,8 @@ bool AdventureMapScene::initWithOptions(
 
 void AdventureMapScene::buildMap(const std::vector<MapNode>& nodes,
                                  const std::vector<int>& availableIds, int currentId) {
-    const Size visible = Director::getInstance()->getVisibleSize();
-    const Vec2 origin = Director::getInstance()->getVisibleOrigin();
+    const Size visible = ui::layoutBounds().size;
+    const Vec2 origin = ui::layoutBounds().origin;
     Director::getInstance()->setClearColor(ui::toColor4F(ui::background()));
 
     ui::addSceneBackground(this, "overgrowth", -4);
@@ -150,7 +150,7 @@ void AdventureMapScene::buildMap(const std::vector<MapNode>& nodes,
     const float viewportBottom = origin.y + 105.0f;
     const float mapWidth =
         std::min(1170.0f, visible.width - 400.0f);
-    const float mapLeft = origin.x + 76.0f;
+    const float mapLeft = origin.x + 76.f + std::max(0.f, visible.width - 1600.f) * .5f;
     const std::string bottomPath =
         ui::AssetLibrary::sceneBackground("map_bottom_overgrowth");
     const std::string middlePath =
@@ -273,13 +273,13 @@ void AdventureMapScene::buildMap(const std::vector<MapNode>& nodes,
 
     addLegend(mapLeft, mapWidth);
 
-    std::string hint = availableIds.empty() ? "当前房间尚未完成。" : "滚轮或按住地图上下拖动 · 点击高亮节点进入房间";
+    std::string hint = availableIds.empty() ? "当前房间尚未完成。" : (ui::touchLayout ? "上下滑动地图 · 点击高亮节点进入房间" : "滚轮或按住地图上下拖动 · 点击高亮节点进入房间");
     if (multiplayer_) {
         const auto& chapter = ui::runtime::CoopNetworkRuntime::instance().chapter();
         hint = chapter.value("waitingForPartner", false) ? "你已处理完当前房间，等待队友完成。"
              : localPlayerIsHost_ ? "选择高亮节点，全队将一起前进。" : "等待房主选择下一节点。";
     }
-    if (replay_) hint = availableIds.empty() ? "这局没有进入任何关卡。" : "点击任意高亮关卡查看复盘 · 滚轮或拖动地图";
+    if (replay_) hint = availableIds.empty() ? "这局没有进入任何关卡。" : "点击任意高亮关卡查看复盘 · 上下滑动地图";
     if (!returnLabel_.empty()) hint = "点击当前节点" + returnLabel_;
     hint_ = ui::makeLabel(hint,
         16.0f,
@@ -291,6 +291,7 @@ void AdventureMapScene::buildMap(const std::vector<MapNode>& nodes,
              origin.y + 56.0f));
     addChild(hint_, 9);
 
+    if (replay_ || !returnLabel_.empty()) ui::bindBack(this, [] { ui::SceneNavigator::pop(); });
     if (replay_) {
         const float y = origin.y + visible.height - 39.f;
         auto* bar = ui::makePanel(Size(visible.width, 78.f));
@@ -344,9 +345,9 @@ void AdventureMapScene::buildMap(const std::vector<MapNode>& nodes,
 }
 
 void AdventureMapScene::addLegend(float mapLeft, float mapWidth) {
-    const auto visible = Director::getInstance()->getVisibleSize();
-    const auto origin = Director::getInstance()->getVisibleOrigin();
-    const float width = visible.width - mapWidth - 155.f;
+    const auto visible = ui::layoutBounds().size;
+    const auto origin = ui::layoutBounds().origin;
+    const float width = std::min(visible.width, 1600.f) - mapWidth - 155.f;
     if (width < 180.f) return;
     const Vec2 center(mapLeft + mapWidth + 24.f + width * .5f, origin.y + visible.height * .5f);
     ui::addSprite(this, ui::AssetLibrary::uiArtwork("map_legend"), Size(width, 550), center + Vec2(0, -5), 8);

@@ -96,23 +96,32 @@ bool CombatantDisplay::init() {
     tooltip_->setVisible(false);
     addChild(tooltip_, 8);
 
-    auto mouseListener = EventListenerMouse::create();
-    mouseListener->onMouseMove = [this](Event* event) {
-        auto* mouse = dynamic_cast<EventMouse*>(event);
-        if (!mouse) {
-            return;
-        }
-        const Vec2 local = convertToNodeSpace(mouse->getLocationInView());
+    const auto describe = [this](Vec2 world, bool show) {
+        const Vec2 local = convertToNodeSpace(world);
         const bool intent = intentGroup_ && !intentHelp_.empty() &&
             local.distanceSquared(intentGroup_->getPosition()) <= 29.f * 29.f;
         const auto hit = std::find_if(hoverRegions_.begin(), hoverRegions_.end(),
             [&](const HoverRegion& region) { return region.area.containsPoint(local); });
-        tooltip_->setVisible(intent || hit != hoverRegions_.end());
-        if (!tooltip_->isVisible()) return;
+        const bool inside = intent || hit != hoverRegions_.end();
+        tooltip_->setVisible(show && inside);
+        if (!tooltip_->isVisible()) return inside;
         tooltipText_->setString(intent ? intentHelp_ : hit->description);
         // Keep the tooltip clear of the hand, HUD and hovered icon.
         tooltip_->setPosition(0, intent ? 90.f : -31.f);
+        return true;
     };
+    auto* mouseListener = EventListenerMouse::create();
+    mouseListener->onMouseMove = [describe](Event* event) {
+        describe(static_cast<EventMouse*>(event)->getLocationInView(), true);
+    };
+    if (touchLayout) {
+        auto* touch = EventListenerTouchOneByOne::create();
+        touch->setSwallowTouches(true);
+        touch->onTouchBegan = [describe](Touch* t, Event*) { return describe(t->getLocation(), false); };
+        touch->onTouchEnded = [](Touch*, Event*) {};
+        enableHold(this, touch, describe);
+        _eventDispatcher->addEventListenerWithSceneGraphPriority(touch, this);
+    }
     _eventDispatcher->addEventListenerWithSceneGraphPriority(
         mouseListener, this);
     return true;

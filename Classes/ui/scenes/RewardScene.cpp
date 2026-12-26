@@ -68,8 +68,8 @@ bool RewardScene::initWithOptions(bool multiplayer, bool localPlayerIsHost,
     multiplayer_ = multiplayer;
     localPlayerIsHost_ = localPlayerIsHost;
     if (!replay_) request_.bind(multiplayer_);
-    const Size visible = Director::getInstance()->getVisibleSize();
-    const Vec2 origin = Director::getInstance()->getVisibleOrigin();
+    const Size visible = ui::layoutBounds().size;
+    const Vec2 origin = ui::layoutBounds().origin;
     const Vec2 center = ui::visibleCenter();
     Director::getInstance()->setClearColor(
         ui::toColor4F(Color4B(7, 12, 14, 255)));
@@ -117,16 +117,19 @@ bool RewardScene::initWithOptions(bool multiplayer, bool localPlayerIsHost,
 
     ui::attachRoomHud(this, hudData, localPlayerIsHost_, "奖励", 120);
 
-    ui::addSprite(this, AssetLibrary::uiArtwork("reward_banner"), Size(700, 170), center + Vec2(0, 310), 2);
+    rewardHeader_ = Node::create();
+    rewardHeader_->setPosition(center + Vec2(0, 310));
+    addChild(rewardHeader_, 2);
+    ui::addSprite(rewardHeader_, AssetLibrary::uiArtwork("reward_banner"), Size(700, 170), Vec2::ZERO, 0);
     ui::addLabel(
-        this,
+        rewardHeader_,
         phase == "RELIC_REWARD"
             ? "精英战利品"
             : phase == "POTION_REWARD"
                   ? "药水奖励"
                   : "搜刮！",
         38.0f,
-        Vec2(center.x, center.y + 315.0f),
+        Vec2(0, 5),
         Color4B(58, 39, 27, 255));
 
     float cursor = center.y + 185.f;
@@ -170,8 +173,8 @@ bool RewardScene::initWithOptions(bool multiplayer, bool localPlayerIsHost,
 
 void RewardScene::showCardChoices(const std::vector<std::string>& choices) {
     if (actionPending() || choices.empty() || getChildByName("card-choices")) return;
-    const auto size = Director::getInstance()->getVisibleSize();
-    const auto origin = Director::getInstance()->getVisibleOrigin();
+    const auto size = ui::layoutBounds().size;
+    const auto origin = ui::layoutBounds().origin;
     auto* overlay = Node::create();
     addChild(overlay, 20, "card-choices");
     overlay->addChild(LayerColor::create(Color4B(5, 9, 10, 150)));
@@ -213,12 +216,17 @@ void RewardScene::showRelicChoices(const std::vector<std::string>& choices) {
     auto* panel = ui::RelicSelectionPanel::create("选择一件遗物", replay_ ? "遗物奖励" : "点击遗物加入自己的遗物列表");
     if (!panel) return;
     panel->setRelics(options);
+    rewardHeader_->setVisible(false);
     if (!replay_) {
-        panel->setSelectionHandler([this](const std::string& id) { submitReward({Choice::ChooseRelic, 0, id}); });
-        panel->setCloseHandler([panel] { panel->removeFromParent(); });
-        panel->setSkipHandler([this, panel] {
-            if (actionPending()) return;
+        const auto close = [this, panel] {
+            rewardHeader_->setVisible(true);
             panel->removeFromParent();
+        };
+        panel->setSelectionHandler([this](const std::string& id) { submitReward({Choice::ChooseRelic, 0, id}); });
+        panel->setCloseHandler(close);
+        panel->setSkipHandler([this, close] {
+            if (actionPending()) return;
+            close();
             skipReward();
         });
     }
@@ -281,9 +289,8 @@ void RewardScene::update(float dt) {
 
 void RewardScene::showPotionChoices(const std::string& reward, const std::vector<std::string>& bag) {
     if (getChildByName("potion-choices")) return;
-    auto* director = Director::getInstance();
-    const auto size = director->getVisibleSize();
-    const auto origin = director->getVisibleOrigin();
+    const auto size = ui::layoutBounds().size;
+    const auto origin = ui::layoutBounds().origin;
     const Vec2 center = origin + Vec2(size.width / 2, size.height / 2);
     auto* panel = LayerColor::create(Color4B(10, 16, 24, 232));
     addChild(panel, 200, "potion-choices");

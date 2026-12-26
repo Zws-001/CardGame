@@ -48,6 +48,7 @@ bool BattleCardView::initWithData(const CardViewData& data) {
     listener->onTouchEnded = CC_CALLBACK_2(BattleCardView::onTouchEnded, this);
     listener->onTouchCancelled =
         CC_CALLBACK_2(BattleCardView::onTouchCancelled, this);
+    enableCardPreview(this, listener, data_, true);
     _eventDispatcher->addEventListenerWithSceneGraphPriority(listener, this);
 
     return true;
@@ -107,7 +108,7 @@ void BattleCardView::setDragHandler(
 }
 
 bool BattleCardView::onTouchBegan(Touch* touch, Event*) {
-    if (!data_.playable || turnEnded_) {
+    if (!touchLayout && (!data_.playable || turnEnded_)) {
         return false;
     }
     const Vec2 local = convertToNodeSpace(touch->getLocation());
@@ -129,7 +130,7 @@ void BattleCardView::onTouchMoved(Touch* touch, Event*) {
         return;
     }
     const Vec2 delta = touch->getLocation() - touchStartWorld_;
-    if (!dragged_ && delta.length() > 10.0f) {
+    if (!dragged_ && delta.length() > dragThreshold && data_.playable && !turnEnded_) {
         stopAllActions();
         dragged_ = true;
         setLocalZOrder(100);
@@ -145,6 +146,7 @@ void BattleCardView::onTouchEnded(Touch* touch, Event*) {
         return;
     }
     pressed_ = false;
+    if (turnEnded_ || !data_.playable) return restoreAfterDrag();
     if (dragged_ && dragHandler_) {
         restoreAfterDrag();
         retain();

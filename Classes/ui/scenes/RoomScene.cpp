@@ -23,7 +23,7 @@ bool RoomScene::initWithHost(bool host) {
         return false;
     }
     host_ = host;
-    const Vec2 origin = Director::getInstance()->getVisibleOrigin();
+    const Vec2 origin = ui::layoutBounds().origin;
     const Vec2 center = ui::visibleCenter();
     Director::getInstance()->setClearColor(ui::toColor4F(ui::background()));
 

@@ -5,6 +5,8 @@
 #include "ui/assets/AssetLibrary.h"
 
 #include <cmath>
+#include <memory>
+#include <chrono>
 #include <algorithm>
 #include <utility>
 
@@ -12,10 +14,23 @@ USING_NS_CC;
 
 namespace frontend::ui {
 
-Vec2 visibleCenter() {
+Rect layoutBounds() {
     auto* director = Director::getInstance();
-    const auto size = director->getVisibleSize();
-    return director->getVisibleOrigin() + Vec2(size.width * .5f, size.height * .5f);
+    const Rect screen(director->getVisibleOrigin(), director->getVisibleSize());
+    if (!touchLayout) return screen;
+    // Avoid repeated JNI calls during layout and tooltip tracking.
+    static Rect cached, safe;
+    if (!cached.equals(screen)) {
+        cached = screen;
+        safe = director->getSafeAreaRect();
+        if (safe.size.width <= 0 || safe.size.height <= 0) safe = screen;
+    }
+    return safe;
+}
+
+Vec2 visibleCenter() {
+    const auto bounds = layoutBounds();
+    return Vec2(bounds.getMidX(), bounds.getMidY());
 }
 
 cocos2d::ui::TextField* makeTextField(const std::string& placeholder, const Size& size,
@@ -41,8 +56,61 @@ Rect centeredRect(const Vec2& center, const Size& size) {
     return Rect(center.x - size.width * .5f, center.y - size.height * .5f, size.width, size.height);
 }
 
-void bindTap(Node* node, std::function<bool(Vec2)> hit, std::function<void()> action,
-             std::function<bool()> canPress) {
+void bindBack(Node* owner, std::function<void()> back) {
+    if (!touchLayout) return;
+    auto* keys = EventListenerKeyboard::create();
+    keys->onKeyReleased = [owner, back](EventKeyboard::KeyCode key, Event* event) {
+        if (key != EventKeyboard::KeyCode::KEY_BACK) return;
+        for (auto* n = owner; n; n = n->getParent()) if (!n->isVisible()) return;
+        event->stopPropagation();
+        if (auto action = back) action();
+    };
+    owner->getEventDispatcher()->addEventListenerWithSceneGraphPriority(keys, owner);
+}
+
+void enableHold(Node* owner, EventListenerTouchOneByOne* listener,
+                std::function<void(Vec2, bool)> preview, bool allowDrag) {
+    if (!touchLayout) return;
+    struct Press : TouchPress { Vec2 start; };
+    auto press = std::make_shared<Press>();
+    auto clear = [owner, press, preview] {
+        owner->unschedule("hold");
+        if (std::exchange(press->shown, false)) preview(press->start, false);
+    };
+    owner->setOnExitCallback([clear, previous = owner->getOnExitCallback()] {
+        clear();
+        if (previous) previous();
+    });
+    listener->onTouchBegan = [owner, press, preview, begin = listener->onTouchBegan](Touch* t, Event* e) {
+        for (auto* n = owner; n; n = n->getParent()) if (!n->isVisible()) return false;
+        if (!begin(t, e)) return false;
+        *press = {};
+        press->start = t->getLocation();
+        owner->scheduleOnce([press, preview](float) {
+            press->shown = true;
+            preview(press->start, true);
+        }, TouchPress::holdDelay, "hold");
+        return true;
+    };
+    listener->onTouchMoved = [press, clear, move = listener->onTouchMoved](Touch* t, Event* e) {
+        if (press->beginMove(press->start.distance(t->getLocation()))) clear();
+        if (move) move(t, e);
+    };
+    auto cancel = listener->onTouchCancelled;
+    listener->onTouchCancelled = [clear, cancel](Touch* t, Event* e) {
+        clear();
+        if (cancel) cancel(t, e);
+    };
+    listener->onTouchEnded = [press, clear, allowDrag, cancel, end = listener->onTouchEnded](Touch* t, Event* e) {
+        const bool release = press->canRelease(press->start.distance(t->getLocation()), allowDrag);
+        clear();
+        if (release) end(t, e);
+        else if (cancel) cancel(t, e);
+    };
+}
+
+static void bindPress(Node* node, std::function<bool(Vec2)> hit, std::function<void()> action,
+                      std::function<bool()> canPress, std::function<void(Vec2, bool)> preview) {
     auto inside = [node, hit = std::move(hit)](Touch* touch) {
         return hit(node->convertToNodeSpace(touch->getLocation()));
     };
@@ -54,11 +122,18 @@ void bindTap(Node* node, std::function<bool(Vec2)> hit, std::function<void()> ac
     listener->onTouchEnded = [inside, action](Touch* touch, Event*) {
         if (inside(touch) && action) action();
     };
+    if (preview) enableHold(node, listener, std::move(preview));
     node->getEventDispatcher()->addEventListenerWithSceneGraphPriority(listener, node);
 }
 
-void bindTap(Node* node, const Rect& bounds, std::function<void()> action, std::function<bool()> canPress) {
-    bindTap(node, [bounds](Vec2 p) { return bounds.containsPoint(p); }, std::move(action), std::move(canPress));
+void bindTap(Node* node, std::function<bool(Vec2)> hit, std::function<void()> action, std::function<bool()> canPress) {
+    bindPress(node, std::move(hit), std::move(action), std::move(canPress), {});
+}
+
+void bindTap(Node* node, const Rect& bounds, std::function<void()> action, std::function<bool()> canPress,
+             std::function<void(Vec2, bool)> preview) {
+    bindPress(node, [bounds](Vec2 p) { return bounds.containsPoint(p); },
+              std::move(action), std::move(canPress), std::move(preview));
 }
 
 Sprite* addSprite(Node* parent, const std::string& path, const Size& maxSize, const Vec2& position, int layer) {
@@ -77,7 +152,7 @@ Sprite* addSceneBackground(Node* scene, const std::string& asset, int layer) {
     const auto visible = director->getVisibleSize();
     const auto source = image->getContentSize();
     image->setScale(std::max(visible.width / source.width, visible.height / source.height));
-    image->setPosition(visibleCenter());
+    image->setPosition(director->getVisibleOrigin() + Vec2(visible.width, visible.height) * .5f);
     scene->addChild(image, layer);
     return image;
 }
@@ -115,11 +190,37 @@ void bindVerticalScroll(Node* owner, bool& dragging, float wheelStep,
     };
     drag->onTouchMoved = [scrollBy, &dragging](Touch* touch, Event*) {
         const float distance = touch->getLocation().y - touch->getStartLocation().y;
-        if (!dragging && std::abs(distance) <= 10.f) return;
+        if (!dragging && std::abs(distance) <= dragThreshold) return;
         scrollBy(dragging ? touch->getDelta().y : distance);
         // Keep this set until the next press so releasing a drag cannot select an item.
         dragging = true;
     };
+    if (touchLayout) {
+        using Clock = std::chrono::steady_clock;
+        struct Flick { Clock::time_point last; float speed = 0; };
+        auto flick = std::make_shared<Flick>();
+        drag->onTouchBegan = [owner, flick, begin = drag->onTouchBegan](Touch* t, Event* e) {
+            if (!begin(t, e)) return false;
+            owner->unschedule("inertia");
+            *flick = {Clock::now(), 0};
+            return true;
+        };
+        drag->onTouchMoved = [flick, move = drag->onTouchMoved](Touch* t, Event* e) {
+            const auto now = Clock::now();
+            const float dt = std::chrono::duration<float>(now - flick->last).count();
+            flick->last = now;
+            flick->speed = std::clamp(t->getDelta().y / std::max(dt, .008f), -1800.f, 1800.f);
+            move(t, e);
+        };
+        drag->onTouchEnded = [owner, flick, scrollBy, &dragging](Touch*, Event*) {
+            if (!dragging || Clock::now() - flick->last > std::chrono::milliseconds(80)) return;
+            owner->schedule([owner, speed = flick->speed, scrollBy](float dt) mutable {
+                speed *= std::exp(-9.f * dt);
+                scrollBy(speed * dt);
+                if (std::abs(speed) < 20.f) owner->unschedule("inertia");
+            }, "inertia");
+        };
+    }
     auto* dispatcher = owner->getEventDispatcher();
     dispatcher->addEventListenerWithSceneGraphPriority(wheel, owner);
     dispatcher->addEventListenerWithSceneGraphPriority(drag, owner);
@@ -167,6 +268,7 @@ Node* ribbonButton(const Vec2& position, const Size& size, const std::function<v
 
 Node* makeRibbonBackButton(const Vec2& position, const std::function<void()>& onClick) {
     auto* button = ribbonButton(position, Size(190, 80), onClick);
+    bindBack(button, onClick);
     auto* ribbon = DrawNode::create();
     fillPolygon(ribbon, {{-82,-32}, {84,-32}, {61,0}, {88,32}, {-82,32}, {-54,0}}, Color4B(116,25,18,242));
     fillPolygon(ribbon, {{-81,-28}, {76,-28}, {56,0}, {80,28}, {-81,28}, {-57,0}}, Color4B(78,16,12,255));
@@ -218,6 +320,7 @@ Node* makeInputBlocker(
     const Vec2& position) {
     auto blocker = Node::create();
     blocker->setContentSize(size);
+    bindBack(blocker, {});
     blocker->setPosition(position);
 
     auto touch = EventListenerTouchOneByOne::create();

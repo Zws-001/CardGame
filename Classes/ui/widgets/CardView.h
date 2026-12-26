@@ -25,6 +25,8 @@ private:
     cocos2d::Label* description_ = nullptr;
 };
 
+void enableCardPreview(cocos2d::Node* owner, cocos2d::EventListenerTouchOneByOne* listener,
+                       const CardViewData& data, bool draggable);
 void showCardKeywords(cocos2d::Node* card, const std::string& id, bool visible);
 
 class CardView : public cocos2d::Node {

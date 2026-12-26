@@ -23,8 +23,14 @@
  ****************************************************************************/
 
 #include "AppDelegate.h"
+#include <algorithm>
 #include "ui/scenes/MainMenuScene.h"
+#include "ui/UiFactory.h"
+#if CC_TARGET_PLATFORM == CC_PLATFORM_ANDROID
+#include "platform/android/CCGLViewImpl-android.h"
+#else
 #include "platform/desktop/CCGLViewImpl-desktop.h"
+#endif
 
 // #define USE_AUDIO_ENGINE 1
 
@@ -95,8 +101,30 @@ bool AppDelegate::applicationDidFinishLaunching() {
     // set FPS. the default value is 1.0/60 if you don't call this
     director->setAnimationInterval(1.0f / 60);
 
-    // Set the design resolution
-    glview->setDesignResolutionSize(designResolutionSize.width, designResolutionSize.height, ResolutionPolicy::NO_BORDER);
+    // Expand the longer axis while retaining the full reference canvas.
+    if (frontend::ui::touchLayout) {
+        const auto frame = glview->getFrameSize();
+        const auto policy = frontend::ui::expandWidth(frame.width, frame.height, designResolutionSize.width, designResolutionSize.height)
+            ? ResolutionPolicy::FIXED_HEIGHT : ResolutionPolicy::FIXED_WIDTH;
+        glview->setDesignResolutionSize(designResolutionSize.width, designResolutionSize.height, policy);
+        // Reserve the device insets outside the minimum playable area.
+        const auto safe = director->getSafeAreaRect().size;
+        if (safe.width > 0 && safe.height > 0) {
+            const float extra = std::max(designResolutionSize.width / safe.width,
+                                         designResolutionSize.height / safe.height);
+            if (extra > 1.f)
+                glview->setDesignResolutionSize(designResolutionSize.width * extra,
+                                                designResolutionSize.height * extra, policy);
+        }
+        // Cocos assigns the first contact slot zero. Secondary fingers must not
+        // activate another control while the primary finger is playing a card.
+        auto* guard = EventListenerTouchOneByOne::create();
+        guard->setSwallowTouches(true);
+        guard->onTouchBegan = [](Touch* touch, Event*) { return touch->getID() != 0; };
+        director->getEventDispatcher()->addEventListenerWithFixedPriority(guard, -1);
+    } else {
+        glview->setDesignResolutionSize(designResolutionSize.width, designResolutionSize.height, ResolutionPolicy::NO_BORDER);
+    }
     register_all_packages();
 
     auto scene = frontend::MainMenuScene::createScene();

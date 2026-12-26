@@ -49,8 +49,8 @@ bool RestSiteScene::initWithOptions(bool multiplayer, bool localPlayerIsHost,
         if (!runtime.active() || runtime.adventure().phase != "REST") return false;
     }
 
-    const Size visible = Director::getInstance()->getVisibleSize();
-    const Vec2 origin = Director::getInstance()->getVisibleOrigin();
+    const Size visible = ui::layoutBounds().size;
+    const Vec2 origin = ui::layoutBounds().origin;
     const Vec2 center = ui::visibleCenter();
     Director::getInstance()->setClearColor(
         ui::toColor4F(Color4B(5, 10, 8, 255)));
@@ -153,7 +153,7 @@ void RestSiteScene::addCampfire(const Vec2& center) {
 }
 
 void RestSiteScene::addOptions(const Vec2& center, float promptY) {
-    const Size visible = Director::getInstance()->getVisibleSize();
+    const Size visible = ui::layoutBounds().size;
     constexpr float span = 350.f;
     // Reserve space for MenuItemLabel's 1.2x press animation above the seated players.
     const float optionTop = promptY - 36.0f;
@@ -204,7 +204,7 @@ void RestSiteScene::submitRestAction(Choice kind, std::size_t index) {
     if (kind == Choice::Rest) {
         const int healed = ui::runtime::AdventureRuntime::instance().adventure().hp - before;
         auto* heal = ui::addLabel(this, "+" + std::to_string(healed) + " HP", 28.f,
-            Director::getInstance()->getVisibleOrigin() + Vec2(260, 350), Color4B(104, 219, 122, 255),
+            ui::layoutBounds().origin + Vec2(260, 350), Color4B(104, 219, 122, 255),
             Size::ZERO, 26);
         heal->runAction(Sequence::create(
             Spawn::create(MoveBy::create(.8f, Vec2(0, 55)), FadeOut::create(.8f), nullptr),

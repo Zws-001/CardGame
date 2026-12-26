@@ -93,8 +93,8 @@ public:
             ui::addLabel(scene, title, 42.f, ui::visibleCenter() + Vec2(0, 48), gold);
             caption(scene, cursor->action().caption, ui::visibleCenter() - Vec2(0, 34), 960.f, 26.f, cream);
         }
-        const auto size = Director::getInstance()->getVisibleSize();
-        const auto origin = Director::getInstance()->getVisibleOrigin();
+        const auto size = ui::layoutBounds().size;
+        const auto origin = ui::layoutBounds().origin;
         scene->addChild(ui::makeInputBlocker(size, origin), ReplayScene::BlockRoom);
         auto* bar = PlaybackBar::create();
         bar->cursor_ = cursor;
@@ -117,6 +117,7 @@ private:
     bool leaving_ = false;
 
     void build(float w) {
+        ui::bindBack(this, [this] { back(); });
         const float side = w / 2 - 98.f;
         addChild(ui::makePanel(Size(w, 76), Color4B(16, 26, 27, 246), Color4B(154, 120, 73, 245)));
         addChild(ui::makeRectangleButton("返回地图", Vec2(-side, 0), [this] { back(); }, Size(154, 48), 20));
@@ -200,14 +201,14 @@ void ReplayScene::openRoom(std::shared_ptr<const ReplayTimeline> run, int nodeId
 
 bool ReplayScene::init() {
     if (!Scene::init()) return false;
-    const auto size = Director::getInstance()->getVisibleSize();
+    const auto size = ui::layoutBounds().size;
     auto* sheet = Node::create();
     addChild(LayerColor::create(ui::background()), -1);
     sheet->setPosition(ui::visibleCenter());
     sheet->setScale(std::min({1.f, size.width / 1350.f, size.height / 850.f}));
     addChild(sheet);
     ui::addLabel(sheet, "种子复盘", 46, Vec2(0, 366), ui::ink());
-    ui::addLabel(sheet, "本机冒险记录  ·  联机记录保存在房主电脑上", 19, Vec2(0, 311), ui::inkMuted());
+    ui::addLabel(sheet, "本机冒险记录  ·  联机记录保存在房主设备上", 19, Vec2(0, 311), ui::inkMuted());
     sheet->addChild(ui::makeRibbonBackButton(Vec2(-557, -355), [this] {
         if (loading_.valid()) return;
         Director::getInstance()->setClearColor(ui::toColor4F(ui::background()));
@@ -268,7 +269,7 @@ void ReplayScene::editName(std::size_t index) {
     auto* modal = Node::create();
     addChild(modal, 10);
     modal->addChild(LayerColor::create(Color4B(0, 0, 0, 154)));
-    modal->addChild(ui::makeInputBlocker(Director::getInstance()->getVisibleSize()), 1);
+    modal->addChild(ui::makeInputBlocker(ui::layoutBounds().size), 1);
     auto* panel = ui::makePanel(Size(670, 344));
     panel->setPosition(ui::visibleCenter());
     modal->addChild(panel, 2);
@@ -285,6 +286,7 @@ void ReplayScene::editName(std::size_t index) {
         field->didNotSelectSelf();
         modal->removeFromParent();
     };
+    ui::bindBack(panel, close);
     panel->addChild(ui::makeRectangleButton("取消", Vec2(-111, -107), close, Size(166, 49), 20));
     panel->addChild(ui::makeRectangleButton("保存", Vec2(111, -107), [this, field, index, message, close] {
         const auto name = field->getString();

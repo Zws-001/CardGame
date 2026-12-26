@@ -116,8 +116,8 @@ void showCardKeywords(Node* card, const std::string& id, bool visible) {
     }
     // Keep the panel upright and at reading size as hand cards lift and rotate.
     auto place = [=](float) {
-        const auto origin = Director::getInstance()->getVisibleOrigin();
-        const auto viewport = Director::getInstance()->getVisibleSize();
+        const auto origin = layoutBounds().origin;
+        const auto viewport = layoutBounds().size;
         const auto center = card->convertToWorldSpace(Vec2::ZERO);
         const auto size = card->getContentSize();
         const auto corner = card->convertToWorldSpace(Vec2(size.width / 2, size.height / 2));
@@ -137,6 +137,27 @@ void showCardKeywords(Node* card, const std::string& id, bool visible) {
     popup->setOpacity(0);
     popup->runAction(FadeIn::create(0.12f));
     popup->schedule(place, "follow-card");
+}
+
+void enableCardPreview(Node* owner, EventListenerTouchOneByOne* listener,
+                       const CardViewData& data, bool draggable) {
+    enableHold(owner, listener, [owner, &data](Vec2 start, bool visible) {
+        auto* scene = owner->getScene();
+        if (!scene) return;
+        if (auto* old = scene->getChildByName("held-card")) {
+            old->setVisible(false);
+            if (scene->isRunning()) old->removeFromParent();
+        }
+        if (!visible) return;
+        // Draw outside the scrolling clip and away from the pressed finger.
+        auto* preview = CardView::create(data);
+        preview->setInteractionEnabled(false);
+        preview->setCardScale(2.f);
+        const auto center = visibleCenter();
+        preview->setPosition(center + Vec2(start.x < center.x ? 90.f : -90.f, 65.f));
+        scene->addChild(preview, 1000, "held-card");
+        showCardKeywords(preview, data.artworkId, true);
+    }, draggable);
 }
 
 CardView* CardView::create(const CardViewData& data) {
@@ -163,6 +184,7 @@ bool CardView::initWithData(const CardViewData& data) {
         updateScale();
     };
     listener->onTouchEnded = CC_CALLBACK_2(CardView::onTouchEnded, this);
+    enableCardPreview(this, listener, data_, false);
     _eventDispatcher->addEventListenerWithSceneGraphPriority(listener, this);
 
     auto mouseListener = EventListenerMouse::create();
@@ -217,7 +239,7 @@ bool CardView::containsPoint(const Vec2& world) const {
 }
 
 bool CardView::onTouchBegan(Touch* touch, Event*) {
-    if (!data_.playable || !interactionEnabled_) {
+    if ((!data_.playable && !touchLayout) || !interactionEnabled_) {
         return false;
     }
     if (!containsPoint(touch->getLocation())) return false;
@@ -233,7 +255,7 @@ void CardView::onTouchEnded(Touch* touch, Event*) {
     }
     pressed_ = false;
     updateScale();
-    if (containsPoint(touch->getLocation()) && clickHandler_) {
+    if (data_.playable && containsPoint(touch->getLocation()) && clickHandler_) {
         // A purchase can rebuild the shop and release this card.
         auto click = clickHandler_;
         const auto id = data_.instanceId;

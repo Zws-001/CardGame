@@ -34,8 +34,8 @@ bool CardGridPanel::initWithOptions(
         return false;
     }
     mode_ = mode;
-    const Size visible = Director::getInstance()->getVisibleSize();
-    const Vec2 origin = Director::getInstance()->getVisibleOrigin();
+    const Size visible = layoutBounds().size;
+    const Vec2 origin = layoutBounds().origin;
     setContentSize(visible);
 
     auto shade = LayerColor::create(
@@ -156,8 +156,8 @@ void CardGridPanel::setCards(const std::vector<CardViewData>& cards) {
     selectionCommitted_ = false;
     showConfirmation(false);
 
-    const Size visible = Director::getInstance()->getVisibleSize();
-    const Vec2 origin = Director::getInstance()->getVisibleOrigin();
+    const Size visible = layoutBounds().size;
+    const Vec2 origin = layoutBounds().origin;
     constexpr float cardScale = 1.28f;
     constexpr float horizontalGap = 235.0f;
     constexpr float verticalGap = 315.0f;
@@ -217,8 +217,8 @@ void CardGridPanel::playSelectionSuccess() {
     selectionCommitted_ = true;
     showConfirmation(false);
     selectionPreview_->stopAllActions();
-    const Size visible = Director::getInstance()->getVisibleSize();
-    const Vec2 origin = Director::getInstance()->getVisibleOrigin();
+    const Size visible = layoutBounds().size;
+    const Vec2 origin = layoutBounds().origin;
     const Vec2 center(
         origin.x + visible.width * 0.5f,
         origin.y + visible.height * 0.51f);
@@ -294,8 +294,8 @@ void CardGridPanel::focusCard(std::size_t index) {
     previewCard_ = CardView::create(cards_[index]);
     previewCard_->setInteractionEnabled(false);
     previewCard_->setScale(1.22f);
-    const Size visible = Director::getInstance()->getVisibleSize();
-    const Vec2 origin = Director::getInstance()->getVisibleOrigin();
+    const Size visible = layoutBounds().size;
+    const Vec2 origin = layoutBounds().origin;
     previewCard_->setPosition(Vec2(
         origin.x + visible.width - 155.0f,
         origin.y + visible.height * 0.5f));
@@ -342,8 +342,8 @@ void CardGridPanel::rebuildSelectionPreview() {
         return;
     }
 
-    const Size visible = Director::getInstance()->getVisibleSize();
-    const Vec2 origin = Director::getInstance()->getVisibleOrigin();
+    const Size visible = layoutBounds().size;
+    const Vec2 origin = layoutBounds().origin;
     const Vec2 center(
         origin.x + visible.width * 0.5f,
         origin.y + visible.height * 0.51f);

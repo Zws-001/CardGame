@@ -1,4 +1,5 @@
 #include "ui/widgets/HandView.h"
+#include "ui/TouchPolicy.h"
 
 #include <algorithm>
 #include <cmath>
@@ -84,6 +85,11 @@ void HandView::select(const std::string& instanceId) {
         cards_[index]->setSelected(selected);
         applyCardTransform(index, true);
     }
+}
+
+bool HandView::inReturnZone(const Vec2& world) const {
+    // Use the resting fan, independent of the position of the dragged card.
+    return cards_.empty() || returnToHand(convertToNodeSpace(world).y, cards_.front()->getContentSize().height);
 }
 
 void HandView::clearSelection() {

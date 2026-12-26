@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "ui/UiTheme.h"
+#include "ui/TouchPolicy.h"
 #include "cocos2d.h"
 
 namespace cocos2d::ui { class TextField; }
@@ -25,7 +26,13 @@ T* makeNode(bool (T::*init)(Params...), Args&&... args) {
     return nullptr;
 }
 
+constexpr bool touchLayout = CC_TARGET_PLATFORM == CC_PLATFORM_ANDROID;
+constexpr float dragThreshold = touchLayout ? TouchPress::threshold : 10.f;
+cocos2d::Rect layoutBounds();
 cocos2d::Vec2 visibleCenter();
+void bindBack(cocos2d::Node* owner, std::function<void()> back);
+void enableHold(cocos2d::Node* owner, cocos2d::EventListenerTouchOneByOne* listener,
+                std::function<void(cocos2d::Vec2, bool)> preview, bool allowDrag = false);
 cocos2d::ui::TextField* makeTextField(const std::string& placeholder, const cocos2d::Size& size,
                                        int maxLength, cocos2d::TextHAlignment alignment);
 
@@ -44,7 +51,8 @@ cocos2d::Rect centeredRect(const cocos2d::Vec2& center, const cocos2d::Size& siz
 void bindTap(cocos2d::Node* node, std::function<bool(cocos2d::Vec2)> hit,
              std::function<void()> action, std::function<bool()> canPress = {});
 void bindTap(cocos2d::Node* node, const cocos2d::Rect& bounds,
-             std::function<void()> action, std::function<bool()> canPress = {});
+             std::function<void()> action, std::function<bool()> canPress = {},
+             std::function<void(cocos2d::Vec2, bool)> preview = {});
 
 cocos2d::Sprite* addSprite(cocos2d::Node* parent, const std::string& path,
                            const cocos2d::Size& maxSize, const cocos2d::Vec2& position, int layer);

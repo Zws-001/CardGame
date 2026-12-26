@@ -96,10 +96,11 @@ bool BattleScene::initWithOptions(bool multiplayer, bool localPlayerIsHost,
     const bool boss = hudData.roomType == "map_chest_boss" || hasEnemy("signal-tower-101");
     characterId_ = hudData.characterId;
 
-    const Size visible = Director::getInstance()->getVisibleSize();
-    const Vec2 origin = Director::getInstance()->getVisibleOrigin();
+    const Size visible = ui::layoutBounds().size;
+    const Vec2 origin = ui::layoutBounds().origin;
     const float centerX = origin.x + visible.width * 0.5f;
     const float top = origin.y + visible.height;
+    const float stageOffset = std::max(0.f, visible.height - 1000.f) * .5f;
     Director::getInstance()->setClearColor(ui::toColor4F(ui::background()));
 
     const std::string sceneId = boss ? "signal_summit" :
@@ -111,7 +112,7 @@ bool BattleScene::initWithOptions(bool multiplayer, bool localPlayerIsHost,
         auto* panel = ui::CombatantDisplay::createEnemy(source, boss);
         combatants_[source.id] = panel;
         const float offset = (float(index) - .5f * (snapshotEnemies.size() - 1)) * 272.f;
-        panel->setPosition(origin + Vec2(visible.width * .71f + offset, 515.f));
+        panel->setPosition(origin + Vec2(visible.width * .71f + offset, stageOffset + 515.f));
         addChild(panel, 2);
         if (replay_) continue;
 
@@ -121,7 +122,9 @@ bool BattleScene::initWithOptions(bool multiplayer, bool localPlayerIsHost,
             return stateMachine_.state() == ui::BattleUiState::TargetSelecting &&
                    hitsPanel(panel, touch->getLocation());
         };
-        listener->onTouchEnded = [this, id = source.id](Touch*, Event*) { chooseEnemyTarget(id); };
+        listener->onTouchEnded = [this, id = source.id](Touch* touch, Event*) {
+            if (hitsPanel(combatant(id), touch->getLocation())) chooseEnemyTarget(id);
+        };
         _eventDispatcher->addEventListenerWithSceneGraphPriority(listener, panel);
     }
 
@@ -131,8 +134,8 @@ bool BattleScene::initWithOptions(bool multiplayer, bool localPlayerIsHost,
         const bool local = player.id == coreSnapshot_.selfPlayerId;
         auto* panel = ui::CombatantDisplay::createPlayer(player, local);
         combatants_[player.id] = panel;
-        panel->setPosition(origin + (players.size() == 2 ? Vec2(292.f, i ? 395.f : 675.f)
-                                                        : Vec2(300.f, 515.f)));
+        panel->setPosition(origin + (players.size() == 2 ? Vec2(visible.width * .1825f, stageOffset + (i ? 395.f : 675.f))
+                                                        : Vec2(visible.width * .1875f, stageOffset + 515.f)));
         if (multiplayer_) panel->setScale(.78f);
         if (local) localPlayerDisplay_ = panel;
         addChild(panel, 2);
@@ -163,6 +166,10 @@ bool BattleScene::initWithOptions(bool multiplayer, bool localPlayerIsHost,
     addChild(toast_, 8);
     if (replay_) return true;
 
+    ui::bindBack(this, [this] {
+        if (stateMachine_.state() == ui::BattleUiState::TargetSelecting ||
+            stateMachine_.state() == ui::BattleUiState::CardSelected) cancelSelection();
+    });
     hand_->setSelectionHandler(
         [this](const std::string& id) { selectCard(id); });
     hand_->setDragHandler(
@@ -532,17 +539,12 @@ void BattleScene::onCardDragged(
         hand_->select(cardInstanceId);
         submitCoreCard(cardInstanceId, std::move(targets));
     };
-    const bool aboveHand = worldPosition.y > Director::getInstance()->getVisibleOrigin().y + 350.f;
-    if (target == TargetType::SingleEnemy || target == TargetType::AllEnemies) {
-        for (const auto& enemy : coreSnapshot_.enemies) {
-            if (!enemy.alive || !hitsPanel(combatant(enemy.id), worldPosition)) continue;
-            if (target == TargetType::SingleEnemy) return play({enemy.id});
-            return play({});
-        }
-        if (target == TargetType::AllEnemies && aboveHand) return play({});
-    } else if (localPlayerDisplay_ && (aboveHand || hitsPanel(localPlayerDisplay_, worldPosition))) {
-        return play({});
-    }
+    const auto bounds = ui::layoutBounds();
+    if (hand_->inReturnZone(worldPosition) || !bounds.containsPoint(worldPosition) ||
+        worldPosition.y >= bounds.getMaxY() - 78.f) return cancelSelection();
+    if (target != TargetType::SingleEnemy) return play({});
+    for (const auto& enemy : coreSnapshot_.enemies)
+        if (enemy.alive && hitsPanel(combatant(enemy.id), worldPosition)) return play({enemy.id});
     cancelSelection();
 }
 
@@ -650,11 +652,10 @@ void BattleScene::showPotionMenu(std::size_t index) {
         else endTurnButton_->setEnabled(false);
     };
 
-    auto director = Director::getInstance();
-    const Size size = director->getVisibleSize();
+    const Size size = ui::layoutBounds().size;
     const Vec2 center(size.width / 2, size.height / 2);
     potionMenu_ = Node::create();
-    potionMenu_->setPosition(director->getVisibleOrigin());
+    potionMenu_->setPosition(ui::layoutBounds().origin);
     addChild(potionMenu_, 120);
     potionMenu_->addChild(LayerColor::create(Color4B(0, 0, 0, 150), size.width, size.height));
     potionMenu_->addChild(ui::makeInputBlocker(size), 1);
@@ -662,6 +663,7 @@ void BattleScene::showPotionMenu(std::size_t index) {
                                Color4B(196, 159, 92, 255));
     panel->setPosition(center);
     potionMenu_->addChild(panel, 2);
+    ui::bindBack(panel, [this] { closePotionMenu(); });
     const auto found = gameplayData().potions.find(id);
     const bool known = found != gameplayData().potions.end();
     auto name = ui::makeLabel(known ? found->second.name : id, 28, Color4B(230, 192, 112, 255));

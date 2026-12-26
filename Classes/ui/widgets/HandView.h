@@ -19,6 +19,7 @@ public:
     void setEnergyAvailable(int energy);
     void select(const std::string& instanceId);
     void clearSelection();
+    bool inReturnZone(const cocos2d::Vec2& world) const;
     void removeCard(const std::string& instanceId);
     void shatterCard();
     void setTurnEnded(bool ended);

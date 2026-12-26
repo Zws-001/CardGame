@@ -50,6 +50,11 @@ void addIconButton(Node* parent, const std::string& asset, Vec2 position, Size s
                    std::function<void()> onClick) {
     const auto path = AssetLibrary::uiArtwork(asset);
     if (!AssetLibrary::exists(path)) return;
+    if (touchLayout) {
+        auto* icon = addSprite(parent, path, size, position, 3);
+        if (icon) bindTap(parent, centeredRect(position, Size(72, 72)), onClick);
+        return;
+    }
     auto* item = MenuItemImage::create(path, path, [onClick](Ref*) { if (onClick) onClick(); });
     if (!item) return;
     const auto original = item->getContentSize();
@@ -76,8 +81,8 @@ bool BattleHud::initWithData(
     if (!Node::init()) {
         return false;
     }
-    const Size visible = Director::getInstance()->getVisibleSize();
-    const Vec2 origin = Director::getInstance()->getVisibleOrigin();
+    const Size visible = layoutBounds().size;
+    const Vec2 origin = layoutBounds().origin;
     const float centerX = visible.width * 0.5f;
     const float top = visible.height;
     constexpr float mainHeight = 78.0f;
@@ -125,48 +130,43 @@ bool BattleHud::initWithData(
     relicLayer_ = Node::create();
     addChild(relicLayer_, 3);
 
-    tooltip_ = makeLabel("", 15.0f, kHudText);
+    tooltip_ = makeLabel("", touchLayout ? 21.f : 15.f, kHudText);
     tooltip_->enableOutline(Color4B(8, 10, 10, 230), 2.0f);
     const float tooltipOffset = data.readOnly && data.round > 0 ? std::max(96.f, relicAreaHeight) : relicAreaHeight;
     tooltip_->setPosition(Vec2(centerX, top - mainHeight - tooltipOffset - 24.f));
     tooltip_->setVisible(false);
     addChild(tooltip_, 8);
 
-    auto mouseListener = EventListenerMouse::create();
-    mouseListener->onMouseMove = [this](Event* event) {
-        auto* mouse = dynamic_cast<EventMouse*>(event);
-        if (!mouse) {
-            return;
-        }
-        const Vec2 local = convertToNodeSpace(mouse->getLocationInView());
-        for (const auto& region : hoverRegions_) {
-            if (region.area.containsPoint(local)) {
-                showTooltip(region.description);
-                return;
-            }
-        }
-        hideTooltip();
+    const auto regionAt = [this](Vec2 world) -> const HoverRegion* {
+        const auto local = convertToNodeSpace(world);
+        for (const auto& region : hoverRegions_)
+            if (region.area.containsPoint(local)) return &region;
+        return nullptr;
     };
-    _eventDispatcher->addEventListenerWithSceneGraphPriority(
-        mouseListener, this);
-
-    const auto potionAt = [this](Vec2 local) {
-        if (potionHandler_ && isVisible() && !settingsOverlay_) {
-            for (const auto& region : hoverRegions_)
-                if (region.potionIndex >= 0 && region.area.containsPoint(local)) return region.potionIndex;
-        }
-        return -1;
+    const auto describe = [this, regionAt](Vec2 world, bool visible) {
+        if (const auto* region = visible ? regionAt(world) : nullptr) showTooltip(region->description);
+        else hideTooltip();
     };
-    auto* potionListener = EventListenerTouchOneByOne::create();
-    potionListener->setSwallowTouches(true);
-    potionListener->onTouchBegan = [this, potionAt](Touch* touch, Event*) {
-        return potionAt(convertToNodeSpace(touch->getLocation())) >= 0;
+    auto* mouseListener = EventListenerMouse::create();
+    mouseListener->onMouseMove = [describe](Event* event) {
+        describe(static_cast<EventMouse*>(event)->getLocationInView(), true);
     };
-    potionListener->onTouchEnded = [this, potionAt](Touch* touch, Event*) {
-        const int slot = potionAt(convertToNodeSpace(touch->getLocation()));
-        if (slot >= 0) potionHandler_(static_cast<std::size_t>(slot));
+    _eventDispatcher->addEventListenerWithSceneGraphPriority(mouseListener, this);
+    auto* listener = EventListenerTouchOneByOne::create();
+    listener->setSwallowTouches(true);
+    listener->onTouchBegan = [this, regionAt](Touch* touch, Event*) {
+        const auto* region = regionAt(touch->getLocation());
+        return isVisible() && !settingsOverlay_ && region &&
+               (touchLayout || (potionHandler_ && region->potionIndex >= 0));
     };
-    _eventDispatcher->addEventListenerWithSceneGraphPriority(potionListener, this);
+    listener->onTouchEnded = [this, regionAt](Touch* touch, Event*) {
+        const auto* region = regionAt(touch->getLocation());
+        if (region && region == regionAt(touch->getStartLocation()) &&
+            region->potionIndex >= 0 && potionHandler_ && !settingsOverlay_)
+            potionHandler_(static_cast<std::size_t>(region->potionIndex));
+    };
+    enableHold(this, listener, describe);
+    _eventDispatcher->addEventListenerWithSceneGraphPriority(listener, this);
 
     refresh(data);
     return true;
@@ -263,7 +263,7 @@ void BattleHud::openSettings(bool multiplayer) {
     if (settingsOverlay_) {
         return;
     }
-    const Size visible = Director::getInstance()->getVisibleSize();
+    const Size visible = layoutBounds().size;
     const Vec2 center(
         visible.width * 0.5f, visible.height * 0.5f);
 
@@ -294,6 +294,7 @@ void BattleHud::openSettings(bool multiplayer) {
         Vec2(center.x + 255.0f, center.y - 52.0f),
         toColor4F(Color4B(142, 106, 61, 170)));
     settingsOverlay_->addChild(separator, 2);
+    bindBack(settingsOverlay_, [this] { closeSettings(); });
 
     const auto option = [center](const char* text, float offset, Color4B color, std::function<void()> action) {
         auto* item = makeMenuButton(text, center + Vec2(0, offset), action, 24, color);

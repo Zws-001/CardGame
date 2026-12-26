@@ -21,8 +21,9 @@ bool CharacterSelectScene::init() {
     if (!Scene::init()) {
         return false;
     }
-    const Vec2 origin = Director::getInstance()->getVisibleOrigin();
+    const Vec2 origin = ui::layoutBounds().origin;
     const Vec2 center = ui::visibleCenter();
+    ui::bindBack(this, [this] { returnToMenu(); });
     Director::getInstance()->setClearColor(ui::toColor4F(ui::background()));
 
     ui::addLabel(

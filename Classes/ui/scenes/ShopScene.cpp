@@ -96,9 +96,9 @@ bool ShopScene::initWithOptions(bool multiplayer, bool localPlayerIsHost,
     localPlayerIsHost_ = localPlayerIsHost;
     if (!replay_) request_.bind(multiplayer_);
     const Size visible =
-        Director::getInstance()->getVisibleSize();
+        ui::layoutBounds().size;
     const Vec2 origin =
-        Director::getInstance()->getVisibleOrigin();
+        ui::layoutBounds().origin;
     const Vec2 center = ui::visibleCenter();
     Director::getInstance()->setClearColor(
         ui::toColor4F(Color4B(8, 10, 11, 255)));
@@ -109,13 +109,13 @@ bool ShopScene::initWithOptions(bool multiplayer, bool localPlayerIsHost,
     const auto characterId = replay_ ? ui::characterArtworkId(replay_->frame().state.characterId)
                                      : ui::adventureCharacter(multiplayer_);
     const float floorY = origin.y + visible.height * .48f;
-    ui::addSprite(this, ui::AssetLibrary::characterShop(characterId), Size(250, 310), Vec2(origin.x + 545, floorY), 0);
+    ui::addSprite(this, ui::AssetLibrary::characterShop(characterId), Size(250, 310), Vec2(center.x - 255.f, floorY), 0);
 
     const Size merchantSize(kMerchantWidth, kMerchantHeight);
     const Rect merchantHit = ui::centeredRect(Vec2::ZERO, merchantSize);
     auto* merchantRoot = Node::create();
     merchantRoot->setContentSize(merchantSize);
-    merchantRoot->setPosition(Vec2(origin.x + visible.width * .66f, floorY));
+    merchantRoot->setPosition(Vec2(center.x + 256.f, floorY));
     addChild(merchantRoot, 2);
     const char* portrait = "asset-library/characters/merchant.png";
     auto* outline = ui::addSprite(merchantRoot, portrait, Size(kMerchantWidth + 14, kMerchantHeight + 14), Vec2::ZERO, 1);
@@ -271,13 +271,13 @@ void ShopScene::refreshShop() {
 }
 
 void ShopScene::rebuildItems() {
-    itemLayer_->removeAllChildren();
     highlights_.assign(slots_.size(), nullptr);
+    itemLayer_->removeAllChildren();
     itemNames_.assign(slots_.size(), {});
     const Size visible =
-        Director::getInstance()->getVisibleSize();
+        ui::layoutBounds().size;
     const Vec2 origin =
-        Director::getInstance()->getVisibleOrigin();
+        ui::layoutBounds().origin;
     // Keep the backend indices (including sold slots) for both purchases and markers.
     const auto countType = [this](const char* type) {
         return static_cast<int>(std::count_if(slots_.begin(), slots_.end(),
@@ -391,7 +391,11 @@ void ShopScene::rebuildItems() {
         _eventDispatcher->addEventListenerWithSceneGraphPriority(
             hover, root);
 
-        if (!cardSlot) ui::bindTap(root, hit, select, [this] { return inventoryBoard_->isVisible(); });
+        if (!cardSlot) ui::bindTap(root, hit, select, [this] { return inventoryBoard_->isVisible(); },
+            [this, detail](Vec2, bool show) {
+                if (show) hint_->setString(detail);
+                else if (hint_->getString() == detail) refreshHint();
+            });
     }
 
     if (!multiplayer_) return;
@@ -479,7 +483,7 @@ void ShopScene::refreshHint() {
         return;
     }
     if (!multiplayer_) {
-        hint_->setString("悬停商品查看效果，点击购买；商品售出后保留空槽。");
+        hint_->setString(ui::touchLayout ? "长按商品查看效果，轻触购买。" : "悬停商品查看效果，点击购买。");
         return;
     }
     const bool enabled = selected_.has_value() && !request_.pending();
@@ -499,7 +503,7 @@ void ShopScene::refreshHint() {
         hint = "已选 " + itemNames_[*selected_] + "   ·   花费 " + std::to_string(cost) +
                " 金币   ·   购买后剩余 " + std::to_string(gold - cost) + " 金币";
     } else {
-        hint = "点击商品选择，再点 √ 提交购买。再次点击可取消选择。";
+        hint = ui::touchLayout ? "长按查看效果，轻触选择或取消，再点 √ 提交购买。" : "点击商品选择，再点 √ 提交购买。再次点击可取消选择。";
     }
     if (partnerLeft_) hint += "\n队友已离开商店，你可以继续购物。";
     hint_->setString(hint);

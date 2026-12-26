@@ -39,6 +39,7 @@ private:
     bool leaving_ = false;
     ui::runtime::ChapterRequest request_;
     bool networkPotionPresent_ = false;
+    cocos2d::Node* rewardHeader_ = nullptr;
     cocos2d::Label* hint_ = nullptr;
     std::string rewardPhase_;
 };
